@@ -174,7 +174,10 @@ impl App {
 
     /// The listed sessions `view` shows.
     pub fn view_count(&self, view: &WorkspaceView) -> usize {
-        self.list.every_session().filter(|s| view.shows(s)).count()
+        self.list
+            .every_session()
+            .filter(|s| s.heartbeat.is_none() && view.shows(s))
+            .count()
     }
 
     /// A click on the Workspaces tab, `w`, the Tabs layout's `⊞`, Settings →

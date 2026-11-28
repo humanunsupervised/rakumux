@@ -3719,6 +3719,74 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn heartbeat_runs_stay_out_of_the_list_and_are_gone_into_from_heartbeats() {
+        let mut h = harness(vec![view("A", "fix-login", 20)]);
+        h.fake.state.lock().unwrap().heartbeats = vec![heartbeat(
+            "HB1",
+            "nightly",
+            false,
+            "Run the tests.",
+            "claude",
+        )];
+        let run = session_core::client::SessionApi::heartbeat_run(
+            &*h.fake,
+            &session_core::ids::HeartbeatId::from_string("HB1"),
+        )
+        .unwrap();
+        h.event(
+            run.id.as_str(),
+            session_core::api::SessionEvent::Created {
+                session: run.clone(),
+            },
+        );
+
+        // Neither the list, its tabs nor the workspaces' counts have it.
+        let screen = render(&mut h.app, 160, 48);
+        assert!(!screen.contains("nightly #1"), "{screen}");
+        assert!(h.app.list.get(&run.id).is_none());
+        assert!(h.app.list.get_anywhere(&run.id).is_some());
+        assert_eq!(h.app.view_count(&crate::app::WorkspaceView::All), 1);
+        let ids = |h: &Harness| {
+            h.app
+                .list
+                .visible()
+                .iter()
+                .map(|s| s.id.as_str().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&h), ["A"]);
+
+        // Heartbeats: read whole, its run is selected and in the pane;
+        // Enter goes into it.
+        h.press(KeyCode::Char('B')).await;
+        h.press(KeyCode::Enter).await;
+        assert_eq!(h.app.beats.runs().map(<[_]>::len), Some(1));
+        assert_eq!(h.app.detail.view.session_id(), Some(&run.id));
+        h.press(KeyCode::Enter).await;
+        assert_eq!(h.app.focus, Focus::Session);
+        assert_eq!(h.app.detail.view.session_id(), Some(&run.id));
+        assert_eq!(
+            h.app.list.selected_session().map(|s| s.id.clone()),
+            Some(run.id.clone())
+        );
+
+        // Back in Rakumux mode Heartbeats is still there; showing the
+        // sessions again leaves the run out, A selected and in the pane.
+        h.app.enter_rakumux_mode();
+        assert!(h.app.beats_shown());
+        h.press(KeyCode::Char('B')).await;
+        assert!(!h.app.beats_shown());
+        assert!(h.app.list.get(&run.id).is_none());
+        assert_eq!(ids(&h), ["A"]);
+        let screen = render(&mut h.app, 160, 48);
+        assert!(!screen.contains("nightly #1"), "{screen}");
+        assert_eq!(
+            h.app.detail.view.session_id().map(|id| id.as_str()),
+            Some("A")
+        );
+    }
+
+    #[tokio::test]
     async fn beats_shows_a_heartbeat_its_agent_sets_up_and_n_starts_its_setup() {
         let mut h = harness(vec![view("A", "fix-login", 20)]);
         h.fake.state.lock().unwrap().heartbeats = vec![
@@ -3775,7 +3843,7 @@ mod tests {
             .status()
             .is_some_and(|m| m.contains("nightly runs on its schedule")));
 
-        // r runs it now; its run is among its runs, and listed with ♥.
+        // r runs it now; its run is among its runs, never in the list.
         h.press(KeyCode::Char('r')).await;
         let run = h
             .fake
@@ -3794,8 +3862,8 @@ mod tests {
             },
         );
         h.press(KeyCode::Char('B')).await;
-        let screen = render(&mut h.app, 160, 48);
-        assert!(screen.contains("♥ nightly #1"), "{screen}");
+        assert!(h.app.list.visible().iter().all(|s| s.id != run.id));
+        assert!(h.app.list.get_anywhere(&run.id).is_some());
         h.press(KeyCode::Char('B')).await;
         assert_eq!(h.app.beats.runs().map(<[_]>::len), Some(1));
         // The session pane shows the run.

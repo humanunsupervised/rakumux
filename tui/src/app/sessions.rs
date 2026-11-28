@@ -762,6 +762,8 @@ impl App {
     /// hides its folder shows that folder too (under Agent or Status,
     /// selecting it shows it), and a text filter that hides it is cleared.
     pub(super) fn reveal(&mut self, id: &SessionId) {
+        // A heartbeat's run is listed only while it's gone into.
+        self.list.open_run(id);
         let shown = |app: &Self| app.list.visible().iter().any(|s| &s.id == id);
         if shown(self) {
             return;

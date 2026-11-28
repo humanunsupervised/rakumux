@@ -635,7 +635,7 @@ fn a_heartbeats_runs_are_listed_and_watched_in_the_real_tui() {
     );
     world.ok("inner", &["heartbeat", "run", "ticker"]);
     screen.send("B", &[]);
-    // The tab's own row (the sessions list shows `ticker #1` too): read.
+    // The tab's own row: read.
     screen.shows("every 1h · work");
     screen.keys(&["enter"]);
     // Its run, and the run's output beside it as it comes.

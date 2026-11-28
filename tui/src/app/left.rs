@@ -171,6 +171,11 @@ impl App {
             self.hovered_row = None;
             self.hovered_place = None;
         }
+        // The sessions again: a heartbeat run gone into leaves the list,
+        // and the session pane follows the selection that takes its place.
+        if tab == LeftTab::Sessions && self.list.close_run() {
+            self.reconcile_detail();
+        }
         self.drawer_moved();
     }
 }

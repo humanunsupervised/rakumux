@@ -2238,9 +2238,12 @@ written; the agent's update saving them turns it on, nobody pressing `e`; and a 
 sent, asks the agent to ask the user what to run and how often and save both with
 `"$RAKUMUX_BIN" heartbeat update hb_… --prompt … --every …` (or `update_heartbeat`), then goes
 into it (`heartbeats::setup_prompt`); `Esc` goes back, then shows the sessions. A click
-selects a row, a second (a tap on a phone) does what Enter does. A heartbeat's runs show `♥`
-before their name in the list and the tab bar (`Icons::beats`). A daemon without `heartbeats`
-gets "restart it (S)".
+selects a row, a second (a tap on a phone) does what Enter does. A heartbeat's runs are never in
+the session list, its tabs, the tab bar or the workspaces' counts (`SessionList::is_here`: they
+wait aside with other workspaces' sessions); Heartbeats lists them. The run gone into (from a
+heartbeat read whole, or an Inbox card) is listed while it's worked in (`SessionList::open_run`,
+from `App::reveal`), with `♥` before its name (`Icons::beats`), until the sessions are shown again
+(`close_run`). A daemon without `heartbeats` gets "restart it (S)".
 
 **Terminal panel.** `T` in Rakumux mode or Settings → Terminal panel opens the shown session's
 terminal panel: a temporary daemon-owned login shell below or beside the main detail, without a

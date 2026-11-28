@@ -227,8 +227,13 @@ pub struct SessionList {
     /// workspace's. Only its sessions are in `sessions`; the rest wait in
     /// `elsewhere`.
     view: WorkspaceView,
-    /// Listed sessions in another workspace than the one shown.
+    /// Listed sessions in another workspace than the one shown, and
+    /// heartbeats' runs, which only Heartbeats lists.
     elsewhere: Vec<SessionView>,
+    /// The heartbeat run gone into (from Heartbeats or the Inbox): listed
+    /// while it's worked in, whatever the workspace shown, until the
+    /// sessions are shown again ([`Self::close_run`]).
+    open_run: Option<SessionId>,
 }
 
 impl SessionList {
@@ -260,6 +265,7 @@ impl SessionList {
             now: 0,
             view: WorkspaceView::All,
             elsewhere: Vec::new(),
+            open_run: None,
         }
     }
 
@@ -275,6 +281,13 @@ impl SessionList {
             return;
         }
         self.view = view;
+        self.repartition();
+    }
+
+    /// Sort every session again into those listed and those waiting aside.
+    /// The selection stays while its session is listed, else goes to the
+    /// most recently used one.
+    fn repartition(&mut self) {
         let mut every = std::mem::take(&mut self.sessions);
         every.append(&mut self.elsewhere);
         let (here, elsewhere) = every.into_iter().partition(|s| self.is_here(s));
@@ -307,9 +320,37 @@ impl SessionList {
         self.set_workspace_view(shown);
     }
 
-    /// Whether `session` is in the workspace shown.
+    /// Whether `session` is listed: in the workspace shown, never a
+    /// heartbeat's run but the one gone into.
     fn is_here(&self, session: &SessionView) -> bool {
-        self.view.shows(session)
+        match session.heartbeat {
+            Some(_) => self.open_run.as_ref() == Some(&session.id),
+            None => self.view.shows(session),
+        }
+    }
+
+    /// Going into `id`: when it's a heartbeat's run, list it while it's
+    /// worked in. Returns whether it was one.
+    pub fn open_run(&mut self, id: &SessionId) -> bool {
+        let run = self
+            .elsewhere
+            .iter()
+            .any(|s| &s.id == id && s.heartbeat.is_some());
+        if run && self.open_run.as_ref() != Some(id) {
+            self.open_run = Some(id.clone());
+            self.repartition();
+        }
+        run
+    }
+
+    /// The sessions are shown again: the run gone into leaves the list.
+    /// Returns whether one did.
+    pub fn close_run(&mut self) -> bool {
+        let open = self.open_run.take().is_some();
+        if open {
+            self.repartition();
+        }
+        open
     }
 
     /// Every listed session, in any workspace.
