@@ -17,13 +17,15 @@
 //!   `enter` move on.
 //! - **Review:** after the last question (unless the dialog is one question
 //!   taking one choice) a page lists each question with `→` its answer, then
-//!   `Ready to submit your answers?` over `1. Submit answers` and
-//!   `2. Cancel`: `enter` on the first submits.
+//!   `1. Submit answers` and `2. Cancel` (until 2.1.319 under `Ready to
+//!   submit your answers?`, gone in 2.1.332): `enter` on the first submits.
 //!
 //! A dialog taller than the terminal (long questions, a phone's screen) has
 //! its top cut off: the rule, the tab bar and the start of the question, or
 //! on the review page its title and first answers. Such a page is read from
-//! what's left, the options all there or none of it. Captured on 2.1.319.
+//! what's left, the options all there or none of it. Captured on 2.1.319;
+//! 2.1.332 also notes the rows cut off (`↑ 4 more lines`) under the last
+//! row read (`Chat about this`, or the review's last answer).
 //!
 //! Every step is planned from the screen just read, and moves the dialog one
 //! row, box, text or page on; the driver stops when the screen shows anything
@@ -186,6 +188,13 @@ fn is_rule(line: &str) -> bool {
     line.chars().count() >= 8 && line.chars().all(|c| c == '─')
 }
 
+/// `↑ 4 more lines`: what a page cut at the top says it left out (2.1.332).
+fn is_more(line: &str) -> bool {
+    line.trim()
+        .strip_prefix('↑')
+        .is_some_and(|rest| rest.ends_with("more lines") || rest.ends_with("more line"))
+}
+
 /// A line's cursor mark and the rest: `❯ 1. Red` or `  2. Green`.
 fn marked(line: &str) -> (bool, &str) {
     match line.strip_prefix('❯') {
@@ -295,30 +304,43 @@ impl View {
     }
 
     /// The review page: `Review your answers`, each `● question` and its `→
-    /// answer`, then `Ready to submit your answers?` over `1. Submit answers`
-    /// and `2. Cancel`.
+    /// answer`, then `1. Submit answers` and `2. Cancel` (until 2.1.319,
+    /// under `Ready to submit your answers?`; since 2.1.332, a page cut at
+    /// the top shows `↑ N more lines` over them).
     fn review(lines: &[&str]) -> Option<Self> {
-        let ready = lines
-            .iter()
-            .rposition(|line| line.trim() == "Ready to submit your answers?")?;
-        let title = lines[..ready]
-            .iter()
-            .rposition(|line| line.trim() == "Review your answers");
-        let options: Vec<(bool, usize, String)> = lines[ready + 1..]
+        let options = lines.iter().rposition(|line| {
+            numbered(line).is_some_and(|(_, number, _, label)| {
+                number == 1 && squash(&label) == "submitanswers"
+            })
+        })?;
+        let shown: Vec<(bool, usize, String)> = lines[options..]
             .iter()
             .filter(|line| !line.trim().is_empty())
             .map(|line| numbered(line).map(|(on, number, _, label)| (on, number, label)))
             .collect::<Option<_>>()?;
-        let [(submit, 1, first), (cancel, 2, second)] = options.as_slice() else {
+        let [(submit, 1, _), (cancel, 2, second)] = shown.as_slice() else {
             return None;
         };
-        if squash(first) != "submitanswers" || squash(second) != "cancel" || submit == cancel {
+        if squash(second) != "cancel" || submit == cancel {
             return None;
         }
+        let title = lines[..options]
+            .iter()
+            .rposition(|line| line.trim() == "Review your answers");
+        // The answers end over the options, the line asking to submit, or
+        // the note of the lines cut off.
+        let end = lines[..options]
+            .iter()
+            .rposition(|line| {
+                let line = line.trim();
+                !line.is_empty() && line != "Ready to submit your answers?" && !is_more(line)
+            })
+            .map_or(0, |last| last + 1);
         let mut answers: Vec<(String, String)> = Vec::new();
         // Whether the lines read go to the last question's answer yet.
         let mut answering = false;
-        for line in &lines[title.map_or(0, |title| title + 1)..ready] {
+        let from = title.map_or(0, |title| title + 1);
+        for line in &lines[from..end.max(from)] {
             let text = line.trim_start().trim_start_matches('│').trim();
             if let Some(question) = text.strip_prefix('●') {
                 answers.push((squash(question), String::new()));
@@ -904,6 +926,106 @@ mod tests {
         other.completed = 2;
         assert_eq!(
             other.next(&screen("tall-review-cut")),
+            Next::Stop("the review shows other answers")
+        );
+    }
+
+    /// The dialog that stopped on 2.1.332's review: two long questions, on a
+    /// screen 59 columns wide.
+    fn live_views() -> Vec<Question> {
+        vec![
+            question(
+                "Which live views should rakumux.com and the app get from the session's screen?",
+                "Views",
+                &["Both (Recommended)", "Card only", "Terminal view only"],
+                false,
+            ),
+            question(
+                "Should live screens be on for every signed-in account while someone watches, \
+                 or behind a setting? The screen can show more than the chat does (other \
+                 programs, env output), masked like chat text.",
+                "Switch",
+                &["On for everyone (Recommended)", "Behind a setting"],
+                false,
+            ),
+        ]
+    }
+
+    #[test]
+    fn a_review_with_no_line_asking_to_submit_is_read_and_submitted() {
+        // 2.1.332 dropped `Ready to submit your answers?` from the review.
+        let mut dialog = Dialog::new(
+            vec![colour(), fruits(), pet()],
+            vec![
+                answer(&[1], None),
+                answer(&[0], Some("Mango")),
+                answer(&[0], None),
+            ],
+        );
+        assert_eq!(
+            dialog.next(&screen("v332-multi-q1")),
+            Next::Keys(vec!["down"])
+        );
+        dialog.completed = 1;
+        assert_eq!(
+            dialog.next(&screen("v332-multi-q2-typed")),
+            Next::Keys(vec!["down"])
+        );
+        dialog.completed = 3;
+        assert!(dialog.shown(&screen("v332-multi-review")));
+        assert_eq!(
+            dialog.next(&screen("v332-multi-review")),
+            Next::Keys(vec!["enter"])
+        );
+        assert_eq!(dialog.next(&screen("working")), Next::Done);
+        // The dialog that stopped there: whole, then cut at the top, where
+        // `↑ 4 more lines` sits between its last answer and the options.
+        let answers = vec![answer(&[0], None), answer(&[0], None)];
+        let mut narrow = Dialog::new(live_views(), answers.clone());
+        narrow.completed = 2;
+        assert!(narrow.shown(&screen("v332-narrow-review")));
+        assert_eq!(
+            narrow.next(&screen("v332-narrow-review")),
+            Next::Keys(vec!["enter"])
+        );
+        let given = vec![answer(&[2], None), answer(&[1], None)];
+        let mut cut = Dialog::new(live_views(), given);
+        cut.completed = 2;
+        assert_eq!(
+            cut.next(&screen("v332-narrow-review-cut")),
+            Next::Keys(vec!["enter"])
+        );
+        let mut other = Dialog::new(live_views(), answers);
+        other.completed = 2;
+        assert_eq!(
+            other.next(&screen("v332-narrow-review-cut")),
+            Next::Stop("the review shows other answers")
+        );
+    }
+
+    #[test]
+    fn a_question_cut_at_the_top_with_its_note_of_lines_left_out_is_answered() {
+        let mut dialog = Dialog::new(live_views(), vec![answer(&[0], None), answer(&[1], None)]);
+        dialog.completed = 1;
+        assert!(dialog.shown(&screen("v332-narrow-q2-cut")));
+        assert_eq!(
+            dialog.next(&screen("v332-narrow-q2-cut")),
+            Next::Keys(vec!["down"])
+        );
+    }
+
+    #[test]
+    fn a_review_of_unanswered_questions_is_never_submitted() {
+        // Jumped to Submit with nothing answered: `⚠ Some questions are
+        // unanswered` and no answers.
+        let mut dialog = Dialog::new(
+            vec![colour(), fruits(), pet()],
+            vec![answer(&[1], None), answer(&[0], None), answer(&[0], None)],
+        );
+        assert!(!dialog.shown(&screen("v332-review-unanswered")));
+        dialog.completed = 3;
+        assert_eq!(
+            dialog.next(&screen("v332-review-unanswered")),
             Next::Stop("the review shows other answers")
         );
     }

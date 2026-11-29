@@ -1,0 +1,33 @@
+  setting? The screen can show more than the chat does (other programs,
+  env output), masked like chat text."="On for everyone (Recommended)"
+
+✻ Sautéed for 10s · done 10:28 am
+
+❯ Again: call AskUserQuestion exactly once with exactly the input JSON
+  in multi.json, unchanged. Read only that file. Once answered, reply
+  with one line repeating the answers and stop.
+
+  Read 1 file
+
+● Answered Claude's questions:
+  ⎿  · Which colour do you prefer? → Green
+     · Which fruits do you like? → Apple, Mango
+     · Which pet would you keep? → Cat
+
+● "Which colour do you prefer?"="Green", "Which fruits do you
+  like?"="Apple, Mango", "Which pet would you keep?"="Cat"
+
+✻ Worked for 9s · done 10:29 am
+
+❯ Once more, the same: AskUserQuestion with multi.json unchanged, then
+  one line with the answers.
+
+────────────────────────────────────────────────────────────────────────
+←  ☐ Colour  ☐ Fruits  ☐ Pet  ✔ Submit  →
+
+Review your answers
+
+⚠ Some questions are unanswered
+
+❯ 1. Submit answers
+  2. Cancel

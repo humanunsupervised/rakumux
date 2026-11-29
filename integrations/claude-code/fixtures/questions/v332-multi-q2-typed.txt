@@ -1,0 +1,40 @@
+
+● Answered Claude's questions:
+  ⎿  · Which live views should rakumux.com and the app get from the
+     session's screen? → Both (Recommended)
+     · Should live screens be on for every signed-in account while
+     someone watches, or behind a setting? The screen can show more than
+     the chat does (other programs, env output), masked like chat text.
+     → On for everyone (Recommended)
+
+● "Which live views should rakumux.com and the app get from the
+  session's screen?"="Both (Recommended)", "Should live screens be on
+  for every signed-in account while someone watches, or behind a
+  setting? The screen can show more than the chat does (other programs,
+  env output), masked like chat text."="On for everyone (Recommended)"
+
+✻ Sautéed for 10s · done 10:28 am
+
+❯ Again: call AskUserQuestion exactly once with exactly the input JSON
+  in multi.json, unchanged. Read only that file. Once answered, reply
+  with one line repeating the answers and stop.
+
+  Read 1 file
+────────────────────────────────────────────────────────────────────────
+←  ☒ Colour  ☒ Fruits  ☐ Pet  ✔ Submit  →
+
+Which fruits do you like?
+
+  1. [✔] Apple
+         Crisp
+  2. [ ] Banana
+         Soft
+  3. [ ] Cherry
+         Small
+❯ 4. [✔] Mango
+     Next
+────────────────────────────────────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · Tab/Arrow keys to navigate · ctrl+g to edit in Vim ·
+Esc to cancel

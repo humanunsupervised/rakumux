@@ -1,6 +1,6 @@
 //! `session_answer`: a question Claude Code asks in its `AskUserQuestion`
 //! dialog, answered key by key from its screen. A stand-in dialog draws the
-//! screens Claude Code 2.1.314 draws, takes the keys the daemon sends, and
+//! screens Claude Code 2.1.314 draws (or 2.1.332's review), takes the keys the daemon sends, and
 //! on submit writes the tool's result into the conversation's log, which the
 //! daemon follows.
 //!
@@ -97,6 +97,9 @@ struct Stand {
     steps: usize,
     /// Taller than its terminal: the page's top is above the screen.
     cut: bool,
+    /// Its review as 2.1.332 draws it: no `Ready to submit your answers?`,
+    /// and, cut, `↑ N more lines` over its options.
+    v332: bool,
 }
 
 impl Stand {
@@ -110,6 +113,7 @@ impl Stand {
             typed: vec![String::new(); n],
             chosen: vec![None; n],
             cut: false,
+            v332: false,
             closed: false,
             frozen_after: None,
             steps: 0,
@@ -194,9 +198,17 @@ impl Stand {
                 }
                 out.push(format!("   → {}", said.join(", ")));
             }
-            out.push(String::new());
-            out.push("Ready to submit your answers?".into());
-            out.push(String::new());
+            if self.v332 {
+                out.push(if self.cut {
+                    " ↑ 4 more lines".into()
+                } else {
+                    String::new()
+                });
+            } else {
+                out.push(String::new());
+                out.push("Ready to submit your answers?".into());
+                out.push(String::new());
+            }
             let cursor = self.cursor[self.page];
             out.push(format!("{} 1. Submit answers", mark(cursor == 0)));
             out.push(format!("{} 2. Cancel", mark(cursor == 1)));
@@ -564,6 +576,42 @@ fn a_dialog_taller_than_its_terminal_is_answered_question_by_question() {
             "Which pet would you keep?": "A parrot",
         })
     );
+}
+
+#[test]
+fn a_review_drawn_as_claude_code_2_1_332_draws_it_is_submitted() {
+    // 2.1.332 dropped `Ready to submit your answers?`: the daemon stopped
+    // there with `no question dialog on screen`, the answers typed in but
+    // never submitted.
+    for cut in [false, true] {
+        let claude = Claude::asking(vec![COLOUR, FRUITS, PET], None);
+        {
+            let mut stand = claude.stand.lock().unwrap();
+            stand.v332 = true;
+            stand.cut = cut;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        let answered = claude.answer(
+            "toolu_1",
+            vec![
+                answer(COLOUR.question, &["Green"], None),
+                answer(FRUITS.question, &["Banana"], Some("Mango")),
+                answer(PET.question, &["Dog"], None),
+            ],
+        );
+        assert_eq!(answered, Response::Ok, "cut: {cut}");
+        let stand = claude.stand.lock().unwrap();
+        assert!(stand.closed, "cut: {cut}");
+        assert_eq!(
+            stand.answers(),
+            json!({
+                "Which colour do you prefer?": "Green",
+                "Which fruits do you like?": "Banana, Mango",
+                "Which pet would you keep?": "Dog",
+            }),
+            "cut: {cut}"
+        );
+    }
 }
 
 #[test]

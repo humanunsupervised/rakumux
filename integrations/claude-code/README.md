@@ -35,7 +35,8 @@ of a `multiSelect` question and `enter` on `Next` (`Submit` on the last); the fr
 its `Type something.` row; then, for several questions or a `multiSelect` one, `enter` on the
 review's `1. Submit answers` once it lists the answers given. It never chooses `Chat about this`
 and stops at any screen it doesn't expect. Checked against Claude Code 2.1.314, whose screens
-are `fixtures/questions/`.
+are `fixtures/questions/`, and 2.1.332 (`v332-*`), whose review has no `Ready to submit your
+answers?` over its options and whose cut pages note the rows left out (`↑ 4 more lines`).
 
 - `hooks.rs` / `hooks.json`: native adapter and configuration.
 - `detection.rs`: screen fallback.

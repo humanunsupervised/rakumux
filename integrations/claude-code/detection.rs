@@ -71,11 +71,12 @@ pub(super) const PROFILE: Profile = Profile {
             ),
         ),
         marker(Region::Bottom(12), Test::Any(&["waiting for permission"])),
-        // A question's review page (captured 2.1.314): its answers over
-        // "1. Submit answers", with no footer.
+        // A question's review page: its answers over "1. Submit answers" and
+        // "2. Cancel", with no footer (captured 2.1.314, under "Ready to
+        // submit your answers?", which 2.1.332 dropped).
         marker(
             Region::Bottom(6),
-            Test::All(&["ready to submit your answers?", "submit answers"]),
+            Test::All(&["1. submit answers", "2. cancel"]),
         ),
     ],
     working: &[

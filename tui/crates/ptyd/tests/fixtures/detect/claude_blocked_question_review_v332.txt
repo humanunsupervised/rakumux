@@ -1,0 +1,23 @@
+# Claude Code 2.1.332's question review page, cut at the top on a short
+# screen: its last answers, "↑ 4 more lines", then "1. Submit answers"
+# and "2. Cancel" (2.1.332 dropped "Ready to submit your answers?"), with
+# no footer. Captured from 2.1.332.
+agent: claude
+expect: blocked
+process: claude
+cmdline: claude
+alternate_screen: false
+ms_since_output: 5000
+---
+
+ ● Which live views should rakumux.com and the app get from
+   the session's screen?
+   → Terminal view only
+ │ ● Should live screens be on for every signed-in account
+ │   while someone watches, or behind a setting? The screen
+ │   can show more than the chat does (other programs, env
+ │   output), masked like chat text.
+   → Behind a setting
+ ↑ 4 more lines
+❯ 1. Submit answers
+  2. Cancel

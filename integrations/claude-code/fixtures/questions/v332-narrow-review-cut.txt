@@ -1,0 +1,12 @@
+
+ ● Which live views should rakumux.com and the app get from
+   the session's screen?
+   → Terminal view only
+ │ ● Should live screens be on for every signed-in account
+ │   while someone watches, or behind a setting? The screen
+ │   can show more than the chat does (other programs, env
+ │   output), masked like chat text.
+   → Behind a setting
+ ↑ 4 more lines
+❯ 1. Submit answers
+  2. Cancel

@@ -1,0 +1,18 @@
+│ while someone watches, or behind a setting? The screen
+│ can show more than the chat does (other programs, env
+│ output), masked like chat text.
+
+❯ 1. On for everyone (Recommended)
+     Fits 'no switches': sent only while a browser or the
+     app has that session open, never for private sessions,
+     masked as chat text is.
+  2. Behind a setting
+     Off until the user turns it on (in the TUI's Settings,
+     or on rakumux.com's Account page), so nothing from
+     the screen leaves the machine by default.
+  3. Type something.
+───────────────────────────────────────────────────────────
+  4. Chat about this
+ ↑ 3 more lines
+Enter to select · Tab/Arrow keys to navigate · Esc to
+cancel
