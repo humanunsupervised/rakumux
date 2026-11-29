@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:rakumux:feed:v1:screen",
+  "title": "A session's screen, over the realtime WebSocket",
+  "description": "What a watched session's terminal shows now, as text, relayed by the worker to that session's viewers and stored nowhere. A frame is whole (`full`) or carries only the rows that changed since the previous frame of the same session (`seq` one less); a viewer that misses one asks for a whole one. Each row's text is masked as chat text is. Never a private session's.",
+  "x-maxBodyBytes": 262144,
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "type",
+    "session",
+    "seq",
+    "at",
+    "cols",
+    "rows",
+    "full",
+    "lines"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "type": {
+      "const": "screen"
+    },
+    "session": {
+      "$ref": "urn:rakumux:feed:v1:common#/$defs/ulid"
+    },
+    "seq": {
+      "description": "This session's frame number since it was last wanted, from 0.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "at": {
+      "$ref": "urn:rakumux:feed:v1:common#/$defs/timestampMs"
+    },
+    "cols": {
+      "description": "The terminal's width: rows are drawn this wide.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000
+    },
+    "rows": {
+      "description": "The terminal's height: rows are numbered 0 to `rows` − 1.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 500
+    },
+    "full": {
+      "description": "Every row is in `lines` (a row left out is blank); else only those that changed.",
+      "type": "boolean"
+    },
+    "lines": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "row",
+          "text"
+        ],
+        "properties": {
+          "row": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 499
+          },
+          "text": {
+            "description": "The row as text, trailing blanks trimmed; may be empty.",
+            "type": "string",
+            "maxLength": 2000,
+            "maxUtf8Bytes": 8192,
+            "not": {
+              "pattern": "[\u0000-\u001f\u007f-\u009f\\p{Cf}\\p{Cs}\\p{Zl}\\p{Zp}]"
+            }
+          }
+        }
+      }
+    },
+    "cursor": {
+      "description": "Where the cursor is, absent while it's hidden.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "row",
+        "col"
+      ],
+      "properties": {
+        "row": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 499
+        },
+        "col": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 999
+        }
+      }
+    },
+    "card": {
+      "description": "What the agent is doing right now, for a card under its conversation: for an agent the machine knows the screen of (Claude Code) while it works, the newest block above its input box (text being written, the tool running and its output) with lines the agent wrapped joined again, so it reflows; absent when there's none. Its spinner's line is `status`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "lines"
+      ],
+      "properties": {
+        "lines": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "description": "One paragraph or row, its indent kept; may be empty (a blank line).",
+            "type": "string",
+            "maxLength": 8000,
+            "maxUtf8Bytes": 32768,
+            "not": {
+              "pattern": "[\u0000-\u001f\u007f-\u009f\\p{Cf}\\p{Cs}\\p{Zl}\\p{Zp}]"
+            }
+          }
+        },
+        "status": {
+          "description": "The agent's spinner line (`✢ Gesticulating… (28s · ↓ 2.0k tokens)`).",
+          "type": "string",
+          "maxLength": 300,
+          "maxUtf8Bytes": 1200,
+          "not": {
+            "pattern": "[\u0000-\u001f\u007f-\u009f\\p{Cf}\\p{Cs}\\p{Zl}\\p{Zp}]"
+          },
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

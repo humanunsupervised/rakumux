@@ -1,0 +1,479 @@
+{
+  "hello": {
+    "valid": [
+      {
+        "version": 1,
+        "type": "hello",
+        "capabilities": [
+          "live_screens"
+        ]
+      },
+      {
+        "version": 1,
+        "type": "hello",
+        "capabilities": []
+      }
+    ],
+    "invalid": [
+      {
+        "note": "no capabilities",
+        "value": {
+          "version": 1,
+          "type": "hello"
+        }
+      },
+      {
+        "note": "a capability isn't a name",
+        "value": {
+          "version": 1,
+          "type": "hello",
+          "capabilities": [
+            "Live Screens"
+          ]
+        }
+      },
+      {
+        "note": "anything else",
+        "value": {
+          "version": 1,
+          "type": "hello",
+          "capabilities": [],
+          "machine": "studio"
+        }
+      }
+    ]
+  },
+  "wanted": {
+    "valid": [
+      {
+        "version": 1,
+        "type": "screen_wanted",
+        "sessions": [
+          "01M8KDCSXRQ5GMVZHZRJ50G5X7",
+          "01M8KDBD1EK95GEX3GJY4SWXS4"
+        ],
+        "resync": [
+          "01M8KDBD1EK95GEX3GJY4SWXS4"
+        ]
+      },
+      {
+        "version": 1,
+        "type": "screen_wanted",
+        "sessions": []
+      }
+    ],
+    "invalid": [
+      {
+        "note": "a session that isn't an id",
+        "value": {
+          "version": 1,
+          "type": "screen_wanted",
+          "sessions": [
+            "web"
+          ]
+        }
+      },
+      {
+        "note": "a session twice",
+        "value": {
+          "version": 1,
+          "type": "screen_wanted",
+          "sessions": [
+            "01M8KDCSXRQ5GMVZHZRJ50G5X7",
+            "01M8KDCSXRQ5GMVZHZRJ50G5X7"
+          ]
+        }
+      },
+      {
+        "note": "no sessions",
+        "value": {
+          "version": 1,
+          "type": "screen_wanted"
+        }
+      }
+    ]
+  },
+  "screen": {
+    "valid": [
+      {
+        "version": 1,
+        "type": "screen",
+        "session": "01M8KDCSXRQ5GMVZHZRJ50G5X7",
+        "seq": 0,
+        "at": 1764411900000,
+        "cols": 80,
+        "rows": 24,
+        "full": true,
+        "lines": [
+          {
+            "row": 0,
+            "text": " ▐▛███▛█   Claude Code v2.1.332"
+          },
+          {
+            "row": 18,
+            "text": "● Printing ten ticks, one second apart · 3s"
+          },
+          {
+            "row": 19,
+            "text": "  ⎿  $ for i in $(seq 1 10); do echo tick $i; sleep 1; done (3s · 4 lines)"
+          },
+          {
+            "row": 20,
+            "text": "✢ Gesticulating… (28s · ↓ 2.0k tokens)"
+          },
+          {
+            "row": 21,
+            "text": "────────────────────────────────────────────────────────────────────────────────"
+          },
+          {
+            "row": 22,
+            "text": "❯ "
+          }
+        ],
+        "cursor": {
+          "row": 22,
+          "col": 2
+        },
+        "card": {
+          "lines": [
+            "● Printing ten ticks, one second apart · 3s",
+            "  ⎿  $ for i in $(seq 1 10); do echo tick $i; sleep 1; done (3s · 4 lines)"
+          ],
+          "status": "✢ Gesticulating… (28s · ↓ 2.0k tokens)"
+        }
+      },
+      {
+        "version": 1,
+        "type": "screen",
+        "session": "01M8KDCSXRQ5GMVZHZRJ50G5X7",
+        "seq": 1,
+        "at": 1764411900500,
+        "cols": 80,
+        "rows": 24,
+        "full": false,
+        "lines": [
+          {
+            "row": 20,
+            "text": ""
+          }
+        ]
+      },
+      {
+        "version": 1,
+        "type": "screen",
+        "session": "01M8KDCSXRQ5GMVZHZRJ50G5X7",
+        "seq": 0,
+        "at": 1764411900000,
+        "cols": 80,
+        "rows": 24,
+        "full": true,
+        "lines": [
+          {
+            "row": 0,
+            "text": " ▐▛███▛█   Claude Code v2.1.332"
+          },
+          {
+            "row": 18,
+            "text": "● Printing ten ticks, one second apart · 3s"
+          },
+          {
+            "row": 19,
+            "text": "  ⎿  $ for i in $(seq 1 10); do echo tick $i; sleep 1; done (3s · 4 lines)"
+          },
+          {
+            "row": 20,
+            "text": "✢ Gesticulating… (28s · ↓ 2.0k tokens)"
+          },
+          {
+            "row": 21,
+            "text": "────────────────────────────────────────────────────────────────────────────────"
+          },
+          {
+            "row": 22,
+            "text": "❯ "
+          }
+        ],
+        "cursor": {
+          "row": 22,
+          "col": 2
+        }
+      },
+      {
+        "version": 1,
+        "type": "screen",
+        "session": "01M8KDCSXRQ5GMVZHZRJ50G5X7",
+        "seq": 0,
+        "at": 1764411900000,
+        "cols": 80,
+        "rows": 24,
+        "full": true,
+        "lines": [
+          {
+            "row": 0,
+            "text": " ▐▛███▛█   Claude Code v2.1.332"
+          },
+          {
+            "row": 18,
+            "text": "● Printing ten ticks, one second apart · 3s"
+          },
+          {
+            "row": 19,
+            "text": "  ⎿  $ for i in $(seq 1 10); do echo tick $i; sleep 1; done (3s · 4 lines)"
+          },
+          {
+            "row": 20,
+            "text": "✢ Gesticulating… (28s · ↓ 2.0k tokens)"
+          },
+          {
+            "row": 21,
+            "text": "────────────────────────────────────────────────────────────────────────────────"
+          },
+          {
+            "row": 22,
+            "text": "❯ "
+          }
+        ],
+        "card": {
+          "lines": [
+            "● Printing ten ticks, one second apart · 3s",
+            "  ⎿  $ for i in $(seq 1 10); do echo tick $i; sleep 1; done (3s · 4 lines)"
+          ],
+          "status": "✢ Gesticulating… (28s · ↓ 2.0k tokens)"
+        }
+      }
+    ],
+    "invalid": [
+      {
+        "note": "a row with an escape sequence",
+        "value": {
+          "version": 1,
+          "type": "screen",
+          "session": "01M8KDCSXRQ5GMVZHZRJ50G5X7",
+          "seq": 1,
+          "at": 1764411900500,
+          "cols": 80,
+          "rows": 24,
+          "full": false,
+          "lines": [
+            {
+              "row": 1,
+              "text": "\u001b[31mred"
+            }
+          ]
+        }
+      },
+      {
+        "note": "a row past the screen's bound",
+        "value": {
+          "version": 1,
+          "type": "screen",
+          "session": "01M8KDCSXRQ5GMVZHZRJ50G5X7",
+          "seq": 1,
+          "at": 1764411900500,
+          "cols": 80,
+          "rows": 24,
+          "full": false,
+          "lines": [
+            {
+              "row": 500,
+              "text": ""
+            }
+          ]
+        }
+      },
+      {
+        "note": "styles aren't sent",
+        "value": {
+          "version": 1,
+          "type": "screen",
+          "session": "01M8KDCSXRQ5GMVZHZRJ50G5X7",
+          "seq": 1,
+          "at": 1764411900500,
+          "cols": 80,
+          "rows": 24,
+          "full": false,
+          "lines": [
+            {
+              "row": 1,
+              "text": "x",
+              "style": "bold"
+            }
+          ]
+        }
+      },
+      {
+        "note": "no full flag",
+        "value": {
+          "version": 1,
+          "type": "screen",
+          "session": "01M8KDCSXRQ5GMVZHZRJ50G5X7",
+          "seq": 1,
+          "at": 1764411900500,
+          "cols": 80,
+          "rows": 24,
+          "lines": [
+            {
+              "row": 20,
+              "text": ""
+            }
+          ]
+        }
+      },
+      {
+        "note": "an empty status",
+        "value": {
+          "version": 1,
+          "type": "screen",
+          "session": "01M8KDCSXRQ5GMVZHZRJ50G5X7",
+          "seq": 0,
+          "at": 1764411900000,
+          "cols": 80,
+          "rows": 24,
+          "full": true,
+          "lines": [
+            {
+              "row": 0,
+              "text": " ▐▛███▛█   Claude Code v2.1.332"
+            },
+            {
+              "row": 18,
+              "text": "● Printing ten ticks, one second apart · 3s"
+            },
+            {
+              "row": 19,
+              "text": "  ⎿  $ for i in $(seq 1 10); do echo tick $i; sleep 1; done (3s · 4 lines)"
+            },
+            {
+              "row": 20,
+              "text": "✢ Gesticulating… (28s · ↓ 2.0k tokens)"
+            },
+            {
+              "row": 21,
+              "text": "────────────────────────────────────────────────────────────────────────────────"
+            },
+            {
+              "row": 22,
+              "text": "❯ "
+            }
+          ],
+          "cursor": {
+            "row": 22,
+            "col": 2
+          },
+          "card": {
+            "lines": [],
+            "status": ""
+          }
+        }
+      },
+      {
+        "note": "a card line with a newline",
+        "value": {
+          "version": 1,
+          "type": "screen",
+          "session": "01M8KDCSXRQ5GMVZHZRJ50G5X7",
+          "seq": 0,
+          "at": 1764411900000,
+          "cols": 80,
+          "rows": 24,
+          "full": true,
+          "lines": [
+            {
+              "row": 0,
+              "text": " ▐▛███▛█   Claude Code v2.1.332"
+            },
+            {
+              "row": 18,
+              "text": "● Printing ten ticks, one second apart · 3s"
+            },
+            {
+              "row": 19,
+              "text": "  ⎿  $ for i in $(seq 1 10); do echo tick $i; sleep 1; done (3s · 4 lines)"
+            },
+            {
+              "row": 20,
+              "text": "✢ Gesticulating… (28s · ↓ 2.0k tokens)"
+            },
+            {
+              "row": 21,
+              "text": "────────────────────────────────────────────────────────────────────────────────"
+            },
+            {
+              "row": 22,
+              "text": "❯ "
+            }
+          ],
+          "cursor": {
+            "row": 22,
+            "col": 2
+          },
+          "card": {
+            "lines": [
+              "a\nb"
+            ]
+          }
+        }
+      },
+      {
+        "note": "a negative seq",
+        "value": {
+          "version": 1,
+          "type": "screen",
+          "session": "01M8KDCSXRQ5GMVZHZRJ50G5X7",
+          "seq": -1,
+          "at": 1764411900500,
+          "cols": 80,
+          "rows": 24,
+          "full": false,
+          "lines": [
+            {
+              "row": 20,
+              "text": ""
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "end": {
+    "valid": [
+      {
+        "version": 1,
+        "type": "screen_end",
+        "session": "01M8KDCSXRQ5GMVZHZRJ50G5X7",
+        "reason": "not_live"
+      },
+      {
+        "version": 1,
+        "type": "screen_end",
+        "session": "01M8KDCSXRQ5GMVZHZRJ50G5X7",
+        "reason": "private"
+      },
+      {
+        "version": 1,
+        "type": "screen_end",
+        "session": "01M8KDCSXRQ5GMVZHZRJ50G5X7",
+        "reason": "unavailable"
+      }
+    ],
+    "invalid": [
+      {
+        "note": "an unknown reason",
+        "value": {
+          "version": 1,
+          "type": "screen_end",
+          "session": "01M8KDCSXRQ5GMVZHZRJ50G5X7",
+          "reason": "bored"
+        }
+      },
+      {
+        "note": "no session",
+        "value": {
+          "version": 1,
+          "type": "screen_end",
+          "reason": "not_live"
+        }
+      }
+    ]
+  }
+}

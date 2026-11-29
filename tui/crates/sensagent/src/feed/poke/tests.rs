@@ -123,6 +123,7 @@ fn a_connection_hears_pokes_until_the_server_closes_it() {
     listen(
         &token(&format!("ws://127.0.0.1:{port}/v1/connect")),
         &stop,
+        None,
         |event| {
             events.push(event);
             true
@@ -163,6 +164,7 @@ fn a_connection_stops_when_asked_and_says_nothing_more() {
     listen(
         &token(&format!("ws://127.0.0.1:{port}/v1/connect")),
         &stop,
+        None,
         |event| {
             events.push(event);
             stopper.store(true, Ordering::SeqCst);
@@ -181,7 +183,7 @@ fn nowhere_to_connect_is_closed_at_once() {
         "https://realtime.example/v1/connect",
     ] {
         let mut events = Vec::new();
-        listen(&token(url), &stop, |event| {
+        listen(&token(url), &stop, None, |event| {
             events.push(event);
             true
         });
@@ -197,6 +199,7 @@ fn nowhere_to_connect_is_closed_at_once() {
     listen(
         &token(&format!("ws://127.0.0.1:{port}/v1/connect")),
         &stop,
+        None,
         |event| {
             events.push(event);
             true
@@ -222,11 +225,11 @@ fn a_running_worker_pokes() {
         watchdog.store(true, Ordering::SeqCst);
     });
     let mut events = Vec::new();
-    listen(&token, &stop, |event| {
-        events.push(event);
+    listen(&token, &stop, None, |event| {
         if event == PokeEvent::Poked {
             stop.store(true, Ordering::SeqCst);
         }
+        events.push(event);
         true
     });
     assert_eq!(
@@ -272,4 +275,89 @@ fn a_failed_token_request_waits_its_backoff_or_up_to_half_again_never_less() {
         assert!(!pokes.next_request(NOW + Duration::from_secs(40)));
         assert!(pokes.next_request(NOW + Duration::from_secs(50)));
     });
+}
+
+#[test]
+fn only_a_screen_wanted_of_session_ids_is_one() {
+    let a = "01M8KDCSXRQ5GMVZHZRJ50G5X7";
+    let (sessions, resync) = screen_wanted(&format!(
+        r#"{{"version":1,"type":"screen_wanted","sessions":["{a}"],"resync":["{a}"]}}"#
+    ))
+    .expect("wanted");
+    assert_eq!(sessions, [SessionId::from_string(a)]);
+    assert_eq!(resync, sessions);
+    assert_eq!(
+        screen_wanted(r#"{"version":1,"type":"screen_wanted","sessions":[]}"#),
+        Some((Vec::new(), Vec::new()))
+    );
+    assert_eq!(
+        screen_wanted(r#"{"version":1,"type":"screen_wanted","sessions":["../x"]}"#),
+        None
+    );
+    assert_eq!(screen_wanted(r#"{"version":1,"type":"poke"}"#), None);
+}
+
+#[test]
+fn with_screens_it_says_hello_hears_what_is_wanted_and_sends_frames() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (heard, received) = mpsc::channel();
+    let a = "01M8KDCSXRQ5GMVZHZRJ50G5X7";
+    let server = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut socket = tungstenite::accept(stream).unwrap();
+        // The hello comes first.
+        let hello = socket.read().unwrap().into_text().unwrap().to_string();
+        heard.send(hello).unwrap();
+        socket
+            .send(tungstenite::Message::text(format!(
+                r#"{{"version":1,"type":"screen_wanted","sessions":["{a}"]}}"#
+            )))
+            .unwrap();
+        // A frame the client queued once it heard that.
+        loop {
+            let message = socket.read().unwrap();
+            if let tungstenite::Message::Text(text) = message {
+                if text.as_str() != "ping" {
+                    heard.send(text.to_string()).unwrap();
+                    break;
+                }
+            }
+        }
+        let _ = socket.close(None);
+        while socket.read().is_ok() {}
+    });
+    let stop = AtomicBool::new(false);
+    let outbox = Outbox::default();
+    outbox.set_open(true);
+    let mut events = Vec::new();
+    listen(
+        &token(&format!("ws://127.0.0.1:{port}/v1/connect")),
+        &stop,
+        Some(&outbox),
+        |event| {
+            if matches!(event, PokeEvent::ScreenWanted { .. }) {
+                outbox.push(r#"{"type":"screen"}"#.into());
+            }
+            events.push(event);
+            true
+        },
+    );
+    server.join().unwrap();
+    assert_eq!(
+        received.recv().unwrap(),
+        r#"{"version":1,"type":"hello","capabilities":["live_screens"]}"#
+    );
+    assert_eq!(received.recv().unwrap(), r#"{"type":"screen"}"#);
+    assert_eq!(
+        events,
+        [
+            PokeEvent::Connected,
+            PokeEvent::ScreenWanted {
+                sessions: vec![SessionId::from_string(a)],
+                resync: Vec::new()
+            },
+            PokeEvent::Closed
+        ]
+    );
 }

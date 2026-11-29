@@ -1,0 +1,24 @@
+  - [x] Essay
+  - [ ] Command
+
+  Now running the command:
+
+  Ran 1 shell command
+
+● The command printed tick 1 through tick 10, one second apart.
+
+  - [x] Outline
+  - [x] Essay
+  - [x] Command
+
+  There's no TodoWrite tool in this session, so the checklist above stood in for
+  the todo list.
+
+  Finished.
+
+✻ Cooked for 37s · done 10:25 am
+
+────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← 1 agent

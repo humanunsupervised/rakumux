@@ -54,5 +54,8 @@ path = "src/main.rs"
 # it makes for it (the versions reqwest already builds).
 rustls = "0.21"
 ring = "0.17"
+# tests/live_screens.rs: its local realtime worker (the version the account
+# service already builds).
+tungstenite = { version = "=0.24.0", default-features = false, features = ["handshake"] }
 # updater/signature.rs's test keys: minisign hashes a file with BLAKE2b-512.
 blake2 = "0.10"

@@ -296,6 +296,9 @@ pub struct State {
     pub update_reports: Vec<Value>,
     /// The device paired with the machine, which signs what's served.
     pub signer: Option<Arc<Phone>>,
+    /// The realtime worker's WebSocket and the token that admits the machine
+    /// there (`GET /api/v1/feed/realtime`); none: no pokes offered (404).
+    pub realtime: Option<(String, String)>,
 }
 
 impl State {
@@ -733,6 +736,14 @@ impl Served {
         }
         let body: Value = serde_json::from_slice(&request.body).unwrap_or(Value::Null);
         match (request.method.as_str(), request.path.as_str()) {
+            ("GET", "/api/v1/feed/realtime") => match &state.realtime {
+                Some((url, token)) => answer(
+                    200,
+                    json!({"version": 1, "url": url, "token": token,
+                        "expires_at": now_ms() + 5 * 60_000}),
+                ),
+                None => error(404, "invalid_request"),
+            },
             ("GET", "/api/v1/features") => {
                 let mut features = json!({"version": 1, "features":
                     {"ai_session_summaries": state.summaries, "feed": true}});

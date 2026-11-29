@@ -18,6 +18,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use session_core::ids::SessionId;
+
+use super::screens::{Outbox, LIVE_SCREENS};
 use super::wire::{realtime_url, FeedFailure, RealtimeToken};
 
 /// The first and longest waits before connecting again.
@@ -39,11 +42,14 @@ const RECONNECT_SPREAD: Duration = Duration::from_secs(10);
 /// Connecting, the TLS and WebSocket handshakes included, takes at most this.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How often the connection's thread looks up from its socket (to stop, ping
-/// or give up).
+/// or give up); while it also sends live screens' frames, more often.
 const READ_STEP: Duration = Duration::from_secs(1);
+const SCREEN_STEP: Duration = Duration::from_millis(50);
+/// The most session ids a `screen_wanted` names (the contract's bound).
+const MAX_WANTED: usize = 16;
 
 /// What a connection did.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum PokeEvent {
     /// It's open: replies need only be read when poked.
     Connected,
@@ -51,6 +57,12 @@ pub(crate) enum PokeEvent {
     Poked,
     /// It closed (or never opened): read as `poll_ms` says until it's back.
     Closed,
+    /// The worker says which sessions' screens are watched now
+    /// (`screen_wanted`), and which of them need a whole frame next.
+    ScreenWanted {
+        sessions: Vec<SessionId>,
+        resync: Vec<SessionId>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -274,20 +286,71 @@ fn is_poke(text: &str) -> bool {
     serde_json::from_str::<Poke>(text).is_ok_and(|poke| poke.version == 1 && poke.r#type == "poke")
 }
 
+/// `screen_wanted`'s sessions and those to send whole, when `text` is one
+/// (`screen-wanted.schema.json`).
+fn screen_wanted(text: &str) -> Option<(Vec<SessionId>, Vec<SessionId>)> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Wanted {
+        version: u8,
+        r#type: String,
+        sessions: Vec<String>,
+        #[serde(default)]
+        resync: Vec<String>,
+    }
+    let wanted = serde_json::from_str::<Wanted>(text).ok()?;
+    if wanted.version != 1 || wanted.r#type != "screen_wanted" {
+        return None;
+    }
+    let ids = |list: Vec<String>| -> Option<Vec<SessionId>> {
+        (list.len() <= MAX_WANTED && list.iter().all(|id| super::is_entry_id(id)))
+            .then(|| list.into_iter().map(SessionId::from_string).collect())
+    };
+    Some((ids(wanted.sessions)?, ids(wanted.resync)?))
+}
+
+/// The hello that says this machine sends live screens (`realtime-hello`).
+fn hello() -> String {
+    #[derive(serde::Serialize)]
+    struct Hello {
+        version: u8,
+        r#type: &'static str,
+        capabilities: [&'static str; 1],
+    }
+    serde_json::to_string(&Hello {
+        version: 1,
+        r#type: "hello",
+        capabilities: [LIVE_SCREENS],
+    })
+    .unwrap_or_default()
+}
+
 /// Hold the connection `token` opens until `stop`, the server closes it, it
 /// goes silent or a day is up, saying what happens through `event` (which
-/// returns false once nobody listens).
+/// returns false once nobody listens). With `screens`, it says so as it opens
+/// and sends the frames queued there as they come.
 pub(crate) fn listen(
     token: &RealtimeToken,
     stop: &AtomicBool,
+    screens: Option<&Outbox>,
     mut event: impl FnMut(PokeEvent) -> bool,
 ) {
     let Some((mut socket, handle)) = open(token) else {
         event(PokeEvent::Closed);
         return;
     };
-    if !event(PokeEvent::Connected) || handle.set_read_timeout(Some(READ_STEP)).is_err() {
+    let step = if screens.is_some() {
+        SCREEN_STEP
+    } else {
+        READ_STEP
+    };
+    if !event(PokeEvent::Connected) || handle.set_read_timeout(Some(step)).is_err() {
         let _ = socket.close(None);
+        return;
+    }
+    if screens.is_some() && socket.send(tungstenite::Message::text(hello())).is_err() {
+        let _ = socket.close(None);
+        event(PokeEvent::Closed);
         return;
     }
     let opened = Instant::now();
@@ -304,11 +367,24 @@ pub(crate) fn listen(
                 break;
             }
         }
+        if let Some(outbox) = screens {
+            let frames = outbox.take();
+            if frames
+                .into_iter()
+                .any(|frame| socket.send(tungstenite::Message::text(frame)).is_err())
+            {
+                break;
+            }
+        }
         match socket.read() {
             Ok(tungstenite::Message::Text(text)) => {
                 heard = Instant::now();
                 if is_poke(text.as_str()) {
                     listening = event(PokeEvent::Poked);
+                } else if let Some((sessions, resync)) =
+                    screens.and_then(|_| screen_wanted(text.as_str()))
+                {
+                    listening = event(PokeEvent::ScreenWanted { sessions, resync });
                 }
             }
             Ok(tungstenite::Message::Close(_)) => break,
