@@ -55,9 +55,9 @@
       }
     },
     "agent": {
-      "description": "The coding agent, by the name Rakumux gives it: Claude Code, Codex, OpenCode, GitHub Copilot CLI (`copilot`), Cursor Agent CLI (`cursor-agent`), Pi, Grok, Kimi Code (`kimi`), Droid or Amp. A machine leaves out what another agent said.",
+      "description": "The coding agent, by the name Rakumux gives it: Claude Code, Codex, OpenCode, GitHub Copilot CLI (`copilot`), Cursor Agent CLI (`cursor-agent`), Pi, Grok, Kimi Code (`kimi`), Droid, Amp or Antigravity CLI (`antigravity`, its program `agy`). A machine leaves out what another agent said.",
       "type": "string",
-      "enum": ["claude-code", "codex", "opencode", "copilot", "cursor-agent", "pi", "grok", "kimi", "droid", "amp"]
+      "enum": ["claude-code", "codex", "opencode", "copilot", "cursor-agent", "pi", "grok", "kimi", "droid", "amp", "antigravity"]
     },
     "conversationId": {
       "description": "The agent's own conversation id.",
@@ -308,7 +308,7 @@
       "enum": ["session_gone", "conversation_changed", "private", "not_accepted", "refused", "attachment_unavailable", "not_taken", "question_gone", "unsigned", "unknown_device", "bad_signature", "expired"]
     },
     "questionAnswer": {
-      "description": "What a session message answers instead of saying something: the question an agent asks in its own dialog (Claude Code's `AskUserQuestion`, GitHub Copilot's `ask_user`, Droid's `AskUser`, OpenCode's `question`, Grok Build's `ask_user_question`, Kimi Code's `AskUserQuestion`), by the tool call that asked it (`call_id`, as the chat's `tool_call` names it), and the answer to each of its questions, in the order asked: the labels of the options chosen (one for a question that takes one) and what's typed as the dialog's own free answer, if anything. Its machine gives it to that dialog, never as typed text, and only while the session shows that chat and its agent asks something; never to a prompt for permission.",
+      "description": "What a session message answers instead of saying something: the question an agent asks in its own dialog (Claude Code's `AskUserQuestion`, GitHub Copilot's `ask_user`, Droid's `AskUser`, OpenCode's `question`, Grok Build's `ask_user_question`, Kimi Code's `AskUserQuestion`, Antigravity's `ask_question`), by the tool call that asked it (`call_id`, as the chat's `tool_call` names it), and the answer to each of its questions, in the order asked: the labels of the options chosen (one for a question that takes one) and what's typed as the dialog's own free answer, if anything. Its machine gives it to that dialog, never as typed text, and only while the session shows that chat and its agent asks something; never to a prompt for permission.",
       "type": "object",
       "additionalProperties": false,
       "required": ["call_id", "answers"],

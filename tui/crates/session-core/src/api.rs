@@ -777,7 +777,8 @@ pub struct AgentReply {
     pub id: ReplyId,
     pub session_id: SessionId,
     /// The agent as the feed names it: `claude-code`, `codex`, `opencode`,
-    /// `copilot`, `cursor-agent`, `pi`, `grok`, `kimi`, `droid` or `amp`.
+    /// `copilot`, `cursor-agent`, `pi`, `grok`, `kimi`, `droid`, `amp` or
+    /// `antigravity`.
     pub agent: String,
     /// The agent's own conversation id, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -848,6 +849,8 @@ pub const CAPABILITY_ANSWER_OPENCODE: &str = "session.answer.opencode";
 pub const CAPABILITY_ANSWER_GROK: &str = "session.answer.grok";
 /// `session_answer` answers Kimi Code's `AskUserQuestion` dialog.
 pub const CAPABILITY_ANSWER_KIMI: &str = "session.answer.kimi";
+/// `session_answer` answers Antigravity CLI's `ask_question` dialog.
+pub const CAPABILITY_ANSWER_ANTIGRAVITY: &str = "session.answer.antigravity";
 
 /// The answer to one question of an agent's dialog (`session_answer`): the
 /// labels of the options chosen (one for a question that takes one), and
@@ -957,7 +960,8 @@ pub struct SubagentCursor {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TranscriptPage {
     /// The agent as the feed names it: `claude-code`, `codex`, `opencode`,
-    /// `copilot`, `cursor-agent`, `pi`, `grok`, `kimi`, `droid` or `amp`.
+    /// `copilot`, `cursor-agent`, `pi`, `grok`, `kimi`, `droid`, `amp` or
+    /// `antigravity`.
     pub agent: String,
     /// The agent's own conversation id.
     pub conversation_id: String,

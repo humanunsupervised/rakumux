@@ -53,6 +53,11 @@
 //! - **Amp**: the thread its Rakumux plugin bound to the session, else the
 //!   one the process continued, else Amp's last for the folder:
 //!   `amp threads continue <id | --last> <flags>`.
+//! - **Antigravity CLI** (`agy`): the conversation it holds a presence lock
+//!   on (`~/.gemini/antigravity-cli/presence/<id>.lock`, Linux), else the
+//!   one its hooks report, else the folder's last
+//!   (`cache/last_conversations.json`): `agy <flags> --conversation <id>`.
+//!   Its subcommands and `--print` runs are typed.
 //!
 //! Any agent's bound conversation reaches its resume plan
 //! ([`Context::bound_conversation`]): the newest the session bound for that
@@ -71,6 +76,8 @@ use std::time::Duration;
 
 #[path = "amp/recovery.rs"]
 mod amp;
+#[path = "antigravity/recovery.rs"]
+mod antigravity;
 #[path = "claude-code/recovery.rs"]
 mod claude;
 #[path = "codex/recovery.rs"]
@@ -91,6 +98,10 @@ mod opencode;
 mod pi;
 use amp::amp_resume;
 pub(crate) use amp::{amp_cache_dir, amp_data_dirs};
+pub(crate) use antigravity::{
+    antigravity_conversation, antigravity_data_dir, antigravity_transcript,
+};
+use antigravity::{antigravity_is_interactive, antigravity_resume};
 pub(crate) use claude::claude_config_dir;
 #[cfg(test)]
 use claude::claude_flags;
@@ -161,6 +172,10 @@ pub fn plan(ctx: &Context<'_>) -> Plan {
             Some(droid_resume(process, ctx.cwd, ctx.bound_conversation))
         }
         Some("amp") => amp_resume(process, ctx.bound_conversation),
+        // `agy mcp …`, `agy -p …`: typed, never run.
+        Some("antigravity") if antigravity_is_interactive(process) => {
+            Some(antigravity_resume(process, ctx.cwd, ctx.bound_conversation))
+        }
         _ => None,
     };
     match resumed {
@@ -187,6 +202,7 @@ pub fn start_command(resume: &[String]) -> Option<Vec<String>> {
         "opencode" | "opencode2" => without_option(args, &["-s", "--session"]),
         "kimi" => without_option(args, &["-r", "--resume"]),
         "pi" => without_option(args, &["--session"]),
+        "agy" => without_option(args, &["--conversation", "-r", "--resume"]),
         // `codex resume <flags> <id>`.
         "codex" => {
             let rest = args.strip_prefix(&["resume".to_string()])?;
@@ -372,6 +388,10 @@ mod tests {
         assert_eq!(
             start(&["droid", "--auto", "high", "--resume", "d"]),
             Some(args(&["droid", "--auto", "high"]))
+        );
+        assert_eq!(
+            start(&["agy", "--mode", "plan", "--conversation", "d612"]),
+            Some(args(&["agy", "--mode", "plan"]))
         );
         assert_eq!(start(&["npm", "test"]), None);
     }

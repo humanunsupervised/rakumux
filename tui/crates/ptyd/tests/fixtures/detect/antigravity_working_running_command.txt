@@ -1,0 +1,32 @@
+# Antigravity CLI 1.5.19, captured in a Rakumux session (80x24). A shell command running, timed.
+agent: antigravity
+expect: working
+process: agy
+cmdline: agy
+alternate_screen: true
+ms_since_output: 2000
+---
+      ▄▀▀▄
+     ▀▀▀▀▀▀
+    ▀▀▀▀▀▀▀▀
+   ▄▀▀    ▀▀▄
+  ▄▀▀      ▀▀▄
+
+  Antigravity CLI 1.5.19
+  me@example.com
+  Gemini 4 Neon (High)
+  /home/me/proj
+
+────────────────────────────────────────────────────────────
+> Read notes.txt, then write a file hi.txt containing hi, then run the shell
+  command `sleep 10; echo finished`, then reply with the single word DONE.
+
+○ Thought for 15.5s (Execution duration approaches upper timing bounds, rai...)
+● Explored 1 file (notes.txt)
+● Edited 1 file (hi.txt)
+○ Running (sleep 10; echo finished) (ctrl+o to expand)
+⣽  Running command... 6s
+────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────
+esc to cancel                                        auto · Gemini 4 Neon · high

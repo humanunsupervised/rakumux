@@ -48,7 +48,7 @@ fn the_daemons_features_are_read_again_at_each_resubscribe() {
             resources: true,
             guards_prompts: false,
             answers: false,
-            agent_answers: [false; 5],
+            agent_answers: [false; 6],
             choices: false,
             heartbeats: false,
             workspaces: false,
@@ -61,8 +61,9 @@ fn the_daemons_features_are_read_again_at_each_resubscribe() {
             resources: true,
             guards_prompts: true,
             answers: true,
-            // Grok Build's and Kimi Code's, not Copilot's, Droid's or OpenCode's.
-            agent_answers: [false, false, false, true, true],
+            // Grok Build's and Kimi Code's, not Copilot's, Droid's, OpenCode's
+            // or Antigravity's.
+            agent_answers: [false, false, false, true, true, false],
             choices: false,
             heartbeats: false,
             workspaces: false,

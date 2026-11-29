@@ -54,6 +54,10 @@ fn install_file(
     };
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(failed)?;
+        // What makes Antigravity load the folder as a plugin.
+        for (name, content) in adapters::companions(agent.name()) {
+            std::fs::write(dir.join(name), format!("{}\n", content.trim_end())).map_err(failed)?;
+        }
     }
     std::fs::write(&path, format!("{}\n", config.trim_end())).map_err(failed)?;
     Ok(path)
@@ -64,6 +68,7 @@ fn agent_name(agent: HookAgent) -> &'static str {
     match agent {
         HookAgent::Copilot => "GitHub Copilot",
         HookAgent::Grok => "Grok",
+        HookAgent::Antigravity => "Antigravity (agy)",
         other => other.name(),
     }
 }
@@ -233,6 +238,43 @@ mod tests {
             configuration(agent, false, &mut out).unwrap();
             assert_eq!(String::from_utf8(out).unwrap(), format!("{config}\n"));
         }
+    }
+
+    #[test]
+    fn install_writes_antigravitys_plugin_of_its_own() {
+        let home = tempfile::tempdir().unwrap();
+        let plugins = home.path().join(".gemini/config/plugins");
+        std::fs::create_dir_all(plugins.join("mine")).unwrap();
+        std::fs::write(
+            home.path().join(".gemini/config/plugins/mine/hooks.json"),
+            "{}",
+        )
+        .unwrap();
+        let var = |name: &str| (name == "HOME").then(|| home.path().to_string_lossy().into_owned());
+        let agent = HookAgent::Antigravity;
+        let config = adapters::config(agent.name()).unwrap();
+        for _ in 0..2 {
+            let path = install_file(agent, config, var).unwrap();
+            assert_eq!(path, plugins.join("rakumux/hooks.json"));
+            let hooks: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            assert!(hooks["rakumux"]["Stop"].is_array());
+            let manifest: serde_json::Value = serde_json::from_str(
+                &std::fs::read_to_string(plugins.join("rakumux/plugin.json")).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(manifest["name"], "rakumux");
+        }
+        let mut names: Vec<_> = std::fs::read_dir(&plugins)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["mine", "rakumux"]);
+        assert_eq!(
+            std::fs::read_to_string(plugins.join("mine/hooks.json")).unwrap(),
+            "{}"
+        );
     }
 
     #[test]

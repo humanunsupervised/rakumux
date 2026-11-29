@@ -1,0 +1,32 @@
+# Antigravity CLI 1.5.19, captured in a Rakumux session (80x24). At rest after its first start, its welcome banner still up.
+agent: antigravity
+expect: idle
+process: agy
+cmdline: agy
+alternate_screen: true
+ms_since_output: 2000
+---
+
+      ▄▀▀▄
+     ▀▀▀▀▀▀
+    ▀▀▀▀▀▀▀▀
+   ▄▀▀    ▀▀▄
+  ▄▀▀      ▀▀▄
+
+  Antigravity CLI 1.5.19
+  me@example.com
+  Gemini 4 Neon (High)
+  /home/me/proj
+
+
+
+
+
+ ┃ Introducing Gemini 4 Neon
+ ┃ Our best balance of intelligence, cost, and latency. Get building today
+ ┃ with Neon.
+ ┃ esc to dismiss
+────────────────────────────────────────────────────────────────────────────────
+> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)
+────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                      auto · Gemini 4 Neon · high

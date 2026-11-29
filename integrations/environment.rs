@@ -1,6 +1,8 @@
 //! Agent markers that must not leak from a parent terminal into a new session.
 #[path = "amp/environment.rs"]
 mod amp;
+#[path = "antigravity/environment.rs"]
+mod antigravity;
 #[path = "claude-code/environment.rs"]
 mod claude;
 #[path = "codex/environment.rs"]
@@ -35,6 +37,7 @@ pub(crate) fn inherited_marker(name: &str) -> bool {
         || kimi::VARIABLES.contains(&name)
         || droid::VARIABLES.contains(&name)
         || amp::VARIABLES.contains(&name)
+        || antigravity::VARIABLES.contains(&name)
         || HOOK_HOSTS.contains(&name)
 }
 

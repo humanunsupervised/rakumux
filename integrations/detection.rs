@@ -34,6 +34,8 @@ use session_core::model::Lifecycle;
 
 #[path = "amp/detection.rs"]
 mod amp;
+#[path = "antigravity/detection.rs"]
+mod antigravity;
 #[path = "claude-code/detection.rs"]
 mod claude;
 #[path = "codex/detection.rs"]
@@ -53,6 +55,7 @@ mod opencode;
 #[path = "pi/detection.rs"]
 mod pi;
 use amp::PROFILE as AMP;
+use antigravity::PROFILE as ANTIGRAVITY;
 use claude::PROFILE as CLAUDE;
 #[cfg(test)]
 use claude::{is_claude_activity_line, is_numbered_yes_option};
@@ -192,6 +195,7 @@ static PROFILES: &[Profile] = &[
     KIMI,
     AMP,
     DROID,
+    ANTIGRAVITY,
     generic("crush", &["crush"], &[&["@charmland", "crush"]]),
     generic("kiro", &["kiro-cli"], &[]),
     generic("cline", &["cline"], &[]),
@@ -1434,7 +1438,15 @@ mod tests {
     #[test]
     fn agents_whose_screens_show_their_prompt_are_known_by_label() {
         for agent in [
-            "claude", "codex", "opencode", "pi", "copilot", "grok", "kimi", "aider",
+            "claude",
+            "codex",
+            "opencode",
+            "pi",
+            "copilot",
+            "grok",
+            "kimi",
+            "aider",
+            "antigravity",
         ] {
             assert!(knows_its_prompt(agent), "{agent}");
         }
@@ -1471,6 +1483,7 @@ mod tests {
             ("kimi", &[Working, Blocked, Idle]),
             ("droid", &[Working, Blocked, Idle]),
             ("amp", &[Working, Blocked, Idle]),
+            ("antigravity", &[Working, Blocked, Idle]),
         ];
         for (agent, states) in required {
             for state in *states {

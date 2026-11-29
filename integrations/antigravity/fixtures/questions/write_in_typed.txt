@@ -1,0 +1,24 @@
+  prefer (single choice, options rust, go). Then reply with my answers.
+
+▸ Thought for 7s, 234 tokens
+  Targeting a single invocation to gather both fruit preferences and languag...
+
+? Which fruits do you like?
+? Which language do you prefer?
+
+Question
+────────────────────────────────────────────────────────────────────────────────
+
+Question 2/2: Which language do you prefer?
+
+  1. rust
+  2. go
+> 3. Write-in...
+
+  Your answer:
+  zig
+
+
+
+  enter Submit All · esc Back
+esc to cancel                                accept-edits · Gemini 4 Neon · high

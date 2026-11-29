@@ -58,7 +58,7 @@ conformance tests, not an HTTP server, database or local runtime.
   `truncated` says the reply was longer. `finished_at` is the machine's clock (Unix ms);
   the cloud may clamp it to its own receipt time.
 - **Agents:** `agent` (`agent` in common) is one of `claude-code`, `codex`, `opencode`,
-  `copilot`, `cursor-agent`, `pi`, `grok`, `kimi`, `droid` and `amp`, wherever it's named
+  `copilot`, `cursor-agent`, `pi`, `grok`, `kimi`, `droid`, `amp` and `antigravity` (Antigravity CLI, `agy`), wherever it's named
   (replies, chats, session lists, new sessions). A machine leaves out the replies and chats of
   any other agent, and lists its sessions with a `program` instead; the cloud must take an agent
   before machines send it.
@@ -138,7 +138,7 @@ conformance tests, not an HTTP server, database or local runtime.
   reply; the agent's next finished reply answers it (`reply_to`) and starts its own thread.
 - **Answers to questions:** while an agent asks the user something in a dialog of its own (Claude
   Code's `AskUserQuestion`, GitHub Copilot's `ask_user`, Droid's `AskUser`, OpenCode's
-  `question`, Grok Build's `ask_user_question` and Kimi Code's `AskUserQuestion`: questions, each
+  `question`, Grok Build's `ask_user_question`, Kimi Code's `AskUserQuestion` and Antigravity's `ask_question`: questions, each
   with its options, one or several to choose, and a free answer), the chat shows the question's `tool_call` without a result, and the session list shows
   the session `blocked`. On rakumux.com the user can then answer it: a session
   message with `answer` (`questionAnswer` in common), in that chat (`conversation_id`), naming the
@@ -148,7 +148,7 @@ conformance tests, not an HTTP server, database or local runtime.
   asks with `question_answers=1` and whose machine advertises `question_answers` (below), so a
   machine that would type it as text never gets one; it takes one to another agent's question than
   Claude Code's only for a machine that also advertises that agent's `question_answers.<agent>`
-  (`copilot`, `droid`, `opencode`, `grok`, `kimi`). Rakumux 0.1.39 answers Copilot's and Droid's
+  (`copilot`, `droid`, `opencode`, `grok`, `kimi`, `antigravity`). Rakumux 0.1.39 answers Copilot's and Droid's
   under `question_answers` alone, so the cloud sends it no answers to theirs; it answers them
   again once updated. The machine gives it to the dialog only while
   the session shows that chat and its agent asks something, never to a prompt for permission or any
@@ -226,12 +226,13 @@ conformance tests, not an HTTP server, database or local runtime.
   (below); `workspaces`, it lists its workspaces and moves sessions between them (below);
   `new_sessions`, it takes new sessions asked of it on
   rakumux.com (below); `new_session_agents`, it starts every agent in them, not only Claude
-  Code, Codex and OpenCode (below); `new_session_args`, it starts the agent with the request's
+  Code, Codex and OpenCode (below); `new_session_agents.antigravity`, beside it, Antigravity
+  too (below); `new_session_args`, it starts the agent with the request's
   arguments (below); `question_answers`, it gives answers written on rakumux.com to
   the questions Claude Code asks in its own dialog (above); `question_answers.copilot`,
-  `question_answers.droid`, `question_answers.opencode`, `question_answers.grok` and
-  `question_answers.kimi`, beside it, to those GitHub Copilot, Droid, OpenCode, Grok Build and Kimi
-  Code ask too; `choice_answers`, it lists the prompts with numbered options its sessions' agents
+  `question_answers.droid`, `question_answers.opencode`, `question_answers.grok`,
+  `question_answers.kimi` and `question_answers.antigravity`, beside it, to those GitHub Copilot,
+  Droid, OpenCode, Grok Build, Kimi Code and Antigravity ask too; `choice_answers`, it lists the prompts with numbered options its sessions' agents
   show and picks the option a session message names (above). The cloud keeps the latest list and
   ignores names it doesn't know.
 - **Resources (rtop):** while someone has rtop open on rakumux.com, every machine of the account
@@ -254,7 +255,7 @@ conformance tests, not an HTTP server, database or local runtime.
   in common, under an id it makes, so a request sent again is stored once) `pending` for that
   machine, and gives it only to a machine whose latest session list advertises `new_sessions`
   (and, for an agent other than `claude-code`, `codex` and `opencode`, `new_session_agents`
-  too, so an older Rakumux is never asked for one it would leave pending, and, for a request with
+  too, and for `antigravity` also `new_session_agents.antigravity`, so an older Rakumux is never asked for one it would leave pending, and, for a request with
   `args`, `new_session_args`, so none starts the agent without them):
   its replies read (naming itself with `machine`) carries `new_sessions`, the requests still
   pending for it, oldest first, at most 20, with every read until reported or expired, whatever

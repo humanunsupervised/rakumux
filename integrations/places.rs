@@ -35,6 +35,8 @@
 //! - **Amp**: each message's workspace, and its tool calls' file paths (the
 //!   files Amp says they change, when the plugin recorded them), search
 //!   roots and commands, from the copy of the thread its plugin keeps.
+//! - **Antigravity CLI**: its tool calls' files (`write_file`, `edit_file`
+//!   change them), a workflow's folder and its `run_command` commands.
 
 use super::transcript::{scan, TranscriptSource};
 use super::LogAgent;
@@ -44,6 +46,8 @@ use std::path::{Component, Path, PathBuf};
 
 #[path = "amp/places.rs"]
 mod amp;
+#[path = "antigravity/places.rs"]
+mod antigravity;
 #[path = "claude-code/places.rs"]
 mod claude;
 #[path = "codex/places.rs"]
@@ -164,6 +168,9 @@ impl PlaceScan {
                         LogAgent::Kimi => kimi::entry(entry, cwd, home, at, &mut touches),
                         LogAgent::Droid => droid::entry(entry, cwd, home, at, &mut touches),
                         LogAgent::Amp => amp::entry(entry, cwd, home, at, &mut touches),
+                        LogAgent::Antigravity => {
+                            antigravity::entry(entry, cwd, home, at, &mut touches)
+                        }
                     }
                 });
                 let Some((offset, more)) = read else {
@@ -219,6 +226,8 @@ pub fn agent_data_dirs() -> Vec<PathBuf> {
         crate::resume::kimi_home(),
         // Its worktrees (`droid -w`, `~/.factory/worktrees`) are the user's.
         crate::resume::droid_home(),
+        // Its conversations' scratch folders and artifacts.
+        crate::resume::antigravity_data_dir(),
     ]
     .into_iter()
     .flatten()

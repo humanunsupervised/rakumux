@@ -8,8 +8,8 @@
 
 ![Rakumux: the session list with where each session works, a live Claude Code session and the Inbox](assets/rakumux-screenshot.png)
 
-Run Claude Code, Codex, OpenCode, GitHub Copilot, Cursor, Pi, Grok, Kimi Code, Droid and Amp side
-by side, on your own subscriptions, along with any other program. Rakumux shows which agent is working, which needs you and which has finished. Your
+Run Claude Code, Codex, OpenCode, GitHub Copilot, Cursor, Pi, Grok, Kimi Code, Droid, Amp and
+Antigravity side by side, on your own subscriptions, along with any other program. Rakumux shows which agent is working, which needs you and which has finished. Your
 sessions keep running when you close the window, lose SSH or reboot.
 
 - **Every session in one list.** Group it by status, folder or app, with live previews. Pin,
@@ -180,7 +180,7 @@ or a phone.
 - **Restart:** `rakumux daemon restart` swaps in a new version without stopping your programs.
 - **Recovery:** after a crash or a reboot, the sessions that were running come back by
   themselves. Claude Code, Codex, OpenCode, GitHub Copilot, Cursor, Pi, Grok Build, Kimi Code,
-  Droid and Amp return in the same conversation. Other programs have their command typed at the
+  Droid, Amp and Antigravity return in the same conversation. Other programs have their command typed at the
   prompt.
 
 ## Command line
@@ -220,6 +220,7 @@ rakumux session hook-config --agent cursor-agent       # Cursor: merge into ~/.c
 rakumux session hook-config --agent droid              # Droid: merge into ~/.factory/hooks.json
 rakumux session hook-config --agent copilot --install  # GitHub Copilot: writes ~/.copilot/hooks/rakumux.json
 rakumux session hook-config --agent grok --install     # Grok Build: writes ~/.grok/hooks/rakumux.json
+rakumux session hook-config --agent antigravity --install  # Antigravity: a plugin in ~/.gemini/config/plugins/rakumux
 rakumux-mcp opencode-plugin --install                  # OpenCode
 rakumux-mcp pi-plugin --install                        # Pi
 rakumux-mcp kimi-plugin --install                      # Kimi Code
@@ -263,8 +264,8 @@ and press `y`. A machine carries out only what a paired device signed. `rakumux 
 
 **Writing back:** you can answer an agent from rakumux.com. Rakumux types your
 message into the session once the agent is waiting for you, or while it works when it's Claude
-Code, Codex, OpenCode, Pi, GitHub Copilot, Grok or Kimi Code, which take it at their next step
-or turn, and never into a permission prompt or question.
+Code, Codex, OpenCode, Pi, GitHub Copilot, Grok, Kimi Code or Antigravity, which take it at their
+next step or turn, and never into a permission prompt or question.
 
 **New sessions from the web:** start a shell or any of those agents in one of a machine's folders
 from rakumux.com. The machine starts it only in a folder it already lists there, and never

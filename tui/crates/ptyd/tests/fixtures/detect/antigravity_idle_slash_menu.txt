@@ -1,0 +1,32 @@
+# Antigravity CLI 1.5.19, captured in a Rakumux session (80x24). The slash menu open: its footer says `esc to cancel`, but nothing runs.
+agent: antigravity
+expect: idle
+process: agy
+cmdline: agy
+alternate_screen: true
+ms_since_output: 2000
+---
+> First run the shell command `env | sort > env.txt`. Then use invoke_subagent
+  to have a subagent run the shell command `echo sub > sub.txt` and report
+  back. Then reply FIN.
+
+● Ran (env | sort > env.txt)
+● Spawned 1 subagent (ctrl+o to expand)
+
+  Started the subagent to run echo sub > sub.txt; waiting for it to report
+  back.
+
+  FIN
+
+────────────────────────────────────────────────────────────────────────────────
+> /
+────────────────────────────────────────────────────────────────────────────────
+> /add-dir             Add a directory to the workspace
+  /agents              List available custom agents
+  /artifact            View and review artifacts
+  /btw                 Ask a side question without interrupting the current ...
+  /changelog           Show release notes and changes
+   ↓ 46 more
+
+  ↑/↓ Navigate · enter Select · tab Complete
+esc to cancel                                accept-edits · Gemini 4 Neon · high

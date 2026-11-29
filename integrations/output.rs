@@ -31,6 +31,10 @@
 //!   count from the end of its first line, which Droid rewrites.
 //! - **Amp**: the copy of the thread its Rakumux plugin bound to the
 //!   session, which the plugin keeps under Amp's cache (Amp keeps none).
+//! - **Antigravity CLI**: `~/.gemini/antigravity-cli/brain/<id>/
+//!   .system_generated/logs/transcript_full.jsonl`, the conversation being
+//!   the one the process holds a presence lock on, else the one its hooks
+//!   name; checked on every read.
 //!
 //! For the agent feed, the follower also keeps the current turn's reply
 //! whole ([`Reply`]): what the agent said after its last tool call, or the
@@ -52,6 +56,8 @@ use std::path::{Path, PathBuf};
 
 #[path = "amp/output.rs"]
 mod amp;
+#[path = "antigravity/output.rs"]
+pub(crate) mod antigravity;
 #[path = "choices.rs"]
 pub mod choices;
 #[path = "claude-code/output.rs"]
@@ -227,6 +233,8 @@ pub enum LogAgent {
     Droid,
     /// The copy of a thread the Rakumux plugin for Amp keeps.
     Amp,
+    /// Antigravity CLI's conversation log.
+    Antigravity,
 }
 
 /// Where an agent's output is read from.
@@ -319,6 +327,8 @@ impl Follower {
             "droid" => log(LogAgent::Droid, None, PathBuf::new()),
             // The thread is the one bound: `follow` opens its copy.
             "amp" => log(LogAgent::Amp, None, amp::threads_dir()?),
+            // Its conversation is found on every read (`antigravity::switch`).
+            "antigravity" => log(LogAgent::Antigravity, None, PathBuf::new()),
             "opencode" | "opencode2" => Source::OpenCode {
                 database: crate::resume::opencode_database()?,
                 cwd: crate::procinfo::cwd_of(process.pid),
@@ -387,6 +397,10 @@ impl Follower {
                 agent: LogAgent::Amp,
                 ..
             } => "amp",
+            Source::Log {
+                agent: LogAgent::Antigravity,
+                ..
+            } => "antigravity",
             Source::OpenCode { .. } => "opencode",
         }
     }
@@ -405,7 +419,8 @@ impl Follower {
                     | LogAgent::Cursor
                     | LogAgent::Kimi
                     | LogAgent::Droid
-                    | LogAgent::Amp,
+                    | LogAgent::Amp
+                    | LogAgent::Antigravity,
                 conversation,
                 ..
             } => conversation.clone()?,
@@ -553,6 +568,9 @@ impl Follower {
                         droid::switch(self.pid, bound, conversation, path, offset, partial)
                     }
                     LogAgent::Amp => amp::switch(bound, conversation, path, offset, partial),
+                    LogAgent::Antigravity => {
+                        antigravity::switch(self.pid, bound, conversation, path, offset, partial)
+                    }
                     LogAgent::Codex => false,
                 };
                 if switched {
@@ -579,6 +597,7 @@ impl Follower {
                         LogAgent::Kimi => kimi::may_be_typed(line),
                         LogAgent::Droid => droid::may_be_typed(line),
                         LogAgent::Amp => amp::may_be_typed(line),
+                        LogAgent::Antigravity => antigravity::may_be_typed(line),
                     };
                     candidate
                         && serde_json::from_slice::<Value>(line)
@@ -593,6 +612,7 @@ impl Follower {
                                 LogAgent::Kimi => kimi::typed(&entry),
                                 LogAgent::Droid => droid::typed(&entry),
                                 LogAgent::Amp => amp::typed(&entry),
+                                LogAgent::Antigravity => antigravity::typed(&entry),
                             })
                             .is_some_and(|typed| prompt_line(&typed).is_some())
                 };
@@ -634,6 +654,9 @@ impl Follower {
                         LogAgent::Kimi => (kimi::typed(entry), kimi::messages(entry)),
                         LogAgent::Droid => (droid::typed(entry), droid::messages(entry)),
                         LogAgent::Amp => (amp::typed(entry), amp::messages(entry)),
+                        LogAgent::Antigravity => {
+                            (antigravity::typed(entry), antigravity::messages(entry))
+                        }
                     };
                     let typed = typed.filter(|typed| prompt_line(typed).is_some());
                     let at = entry_time(agent, entry).or(written);
@@ -653,6 +676,7 @@ impl Follower {
                         LogAgent::Kimi => kimi::reply_step(entry),
                         LogAgent::Droid => droid::reply_step(entry),
                         LogAgent::Amp => amp::reply_step(entry),
+                        LogAgent::Antigravity => antigravity::reply_step(entry),
                     };
                     // A prompt or a message, or the user's side starting the
                     // reply over (a tool's result, an interruption).
@@ -706,6 +730,9 @@ impl Follower {
                     LogAgent::Kimi => (newest(kimi::line), newest(kimi::prompt)),
                     LogAgent::Droid => (newest(droid::line), newest(droid::prompt)),
                     LogAgent::Amp => (newest(amp::line), newest(amp::prompt)),
+                    LogAgent::Antigravity => {
+                        (newest(antigravity::line), newest(antigravity::prompt))
+                    }
                 }
             }
             Source::OpenCode {
@@ -831,6 +858,7 @@ fn entry_time(agent: LogAgent, entry: &Value) -> Option<i64> {
     match agent {
         LogAgent::Grok => grok::timestamp(entry),
         LogAgent::Kimi => kimi::at(entry),
+        LogAgent::Antigravity => antigravity::timestamp(entry),
         _ => entry
             .get("timestamp")
             .and_then(Value::as_str)

@@ -1,5 +1,6 @@
 //! Question dialogs whose options are picked by their number (OpenCode,
-//! Grok Build, Kimi Code), answered from what their screen shows.
+//! Grok Build, Kimi Code, Antigravity CLI), answered from what their screen
+//! shows.
 //!
 //! Each of these agents draws one question at a time: its text, its options
 //! numbered (boxes for a question that takes several), and a free answer
@@ -101,8 +102,12 @@ pub(super) struct Style {
     /// The free answer's key (Grok Build's `z`); none: the number after the
     /// options.
     pub free_key: Option<&'static str>,
-    /// Leaves a page of boxes: `enter` (Grok Build) or `tab`.
+    /// Leaves a page of boxes: `enter` (Grok Build), `tab` or `right`
+    /// (Antigravity).
     pub leave: &'static str,
+    /// Leaves the last question's page of boxes, when that's another key
+    /// (Antigravity's Enter, which submits there).
+    pub leave_last: Option<&'static str>,
     /// Saving the free answer on a page of boxes leaves it too (Grok Build);
     /// else the page stays and is left with [`Self::leave`].
     pub free_leaves: bool,
@@ -327,6 +332,10 @@ impl Dialog {
         if !page.leaves {
             return Next::Stop("the page can't be left now");
         }
-        self.leave(index, self.style.leave)
+        let key = match self.style.leave_last {
+            Some(key) if index + 1 == self.questions.len() => key,
+            _ => self.style.leave,
+        };
+        self.leave(index, key)
     }
 }

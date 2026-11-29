@@ -28,9 +28,12 @@
 //!   here"), see `grok/questions.rs`.
 //! - **Kimi Code**: `AskUserQuestion` (`multi_select`; "Other"), see
 //!   `kimi/questions.rs`.
+//! - **Antigravity CLI**: `ask_question` (`is_multi_select`; "Write-in..."),
+//!   see `antigravity/questions.rs`.
 //!
-//! OpenCode's, Grok's and Kimi's dialogs pick an option by its number, and
-//! share one driver (`numbered.rs`) with a reader of each one's screen.
+//! OpenCode's, Grok's, Kimi's and Antigravity's dialogs pick an option by its
+//! number, and share one driver (`numbered.rs`) with a reader of each one's
+//! screen.
 //!
 //! Another agent is added with its log's question calls and results in
 //! [`logged`] and a driver for its dialog in [`Dialog`].
@@ -40,6 +43,8 @@ use serde_json::Value;
 use session_core::api::{QuestionAnswer, MAX_ANSWER_TEXT_CHARS};
 use std::collections::VecDeque;
 
+#[path = "antigravity/questions.rs"]
+mod antigravity;
 #[path = "claude-code/questions.rs"]
 mod claude;
 #[path = "copilot/questions.rs"]
@@ -92,6 +97,7 @@ pub fn logged(agent: LogAgent, entry: &Value) -> Vec<Logged> {
         LogAgent::Droid => droid::logged(entry),
         LogAgent::Grok => grok::logged(entry),
         LogAgent::Kimi => kimi::logged(entry),
+        LogAgent::Antigravity => antigravity::logged(entry),
         _ => Vec::new(),
     }
 }
@@ -313,12 +319,13 @@ enum Driver {
     Claude(claude::Dialog),
     Copilot(copilot::Dialog),
     Droid(droid::Dialog),
-    /// OpenCode's, Grok Build's or Kimi Code's.
+    /// OpenCode's, Grok Build's, Kimi Code's or Antigravity's.
     Numbered(numbered::Dialog),
 }
 impl Dialog {
     /// A driver for `agent`'s dialog (`claude`, `copilot`, `droid`,
-    /// `opencode`, `grok` or `kimi`, as detected or named by its hooks)
+    /// `opencode`, `grok`, `kimi` or `antigravity`, as detected or named by
+    /// its hooks)
     /// asking `open`, to answer it with `answers`; none for an agent Rakumux
     /// doesn't answer for.
     pub fn new(agent: &str, open: &OpenQuestion, answers: Vec<Answer>) -> Option<Self> {
@@ -339,6 +346,7 @@ impl Dialog {
             "opencode" | "opencode2" => numbered(&opencode::STYLE),
             "grok" => numbered(&grok::STYLE),
             "kimi" | "kimi-code" => numbered(&kimi::STYLE),
+            "antigravity" => numbered(&antigravity::STYLE),
             _ => return None,
         };
         Some(Self(driver))

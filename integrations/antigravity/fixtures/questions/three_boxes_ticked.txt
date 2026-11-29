@@ -1,0 +1,24 @@
+> Use the ask_question tool once with three questions: 1) which editor I use
+  (single choice: vim, emacs); 2) which pets I have (multi-select: cat, dog,
+  fish); 3) which OS I run (single choice: linux, mac). Then reply with my
+  answers.
+
+▸ Thought for 5s, 215 tokens
+  Request matches the multi-question schema parameters. Structuring three di...
+
+? Which editor do you use?
+? Which pets do you have?
+? Which OS do you run?
+
+Question
+────────────────────────────────────────────────────────────────────────────────
+
+Question 2/3: Which pets do you have?
+
+  1. [x] cat
+  2. [ ] dog
+> 3. [x] fish
+  4. Write-in...
+
+  ↑/↓ Navigate · ← Back · → Next · space Toggle · enter Submit · esc Skip
+esc to cancel                                accept-edits · Gemini 4 Neon · high

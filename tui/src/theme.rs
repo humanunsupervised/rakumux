@@ -46,6 +46,8 @@ pub struct Palette {
     pub label_graphite: Color,
     /// Cursor.
     pub label_stone: Color,
+    /// Antigravity CLI.
+    pub label_sage: Color,
     pub accent_primary: Color,
     pub accent_green: Color,
     pub accent_orange: Color,
@@ -331,6 +333,7 @@ impl Theme {
                 label_orchid: Color::Rgb(206, 116, 196),
                 label_graphite: Color::Rgb(140, 150, 150),
                 label_stone: Color::Rgb(176, 162, 148),
+                label_sage: Color::Rgb(120, 170, 100),
                 accent_primary: Color::Rgb(122, 162, 247),
                 accent_green: Color::Rgb(158, 206, 106),
                 accent_orange: Color::Rgb(255, 158, 100),
@@ -373,6 +376,7 @@ impl Theme {
                 label_orchid: Color::Indexed(176),     // #d787d7
                 label_graphite: Color::Indexed(245),   // #8a8a8a
                 label_stone: Color::Indexed(249),      // #b2b2b2
+                label_sage: Color::Indexed(107),       // #87af5f
                 accent_primary: Color::Indexed(111),   // ≈ blue
                 accent_green: Color::Indexed(149),     // #afd75f ≈ green
                 accent_orange: Color::Indexed(215),    // #ffaf5f ≈ orange
@@ -405,6 +409,7 @@ impl Theme {
                 label_orchid: Color::LightMagenta,
                 label_graphite: Color::Gray,
                 label_stone: Color::White,
+                label_sage: Color::Green,
                 accent_primary: Color::LightBlue,
                 accent_green: Color::LightGreen,
                 accent_orange: Color::Yellow,
@@ -564,7 +569,7 @@ mod tests {
     }
 
     /// Each agent's app label, as its `presentation.rs` picks it.
-    fn agent_labels(p: &Palette) -> [(&'static str, Color); 10] {
+    fn agent_labels(p: &Palette) -> [(&'static str, Color); 11] {
         [
             ("claude", p.label_blue),
             ("codex", p.label_steel_blue),
@@ -576,6 +581,7 @@ mod tests {
             ("amp", p.label_orchid),
             ("grok", p.label_graphite),
             ("cursor-agent", p.label_stone),
+            ("antigravity", p.label_sage),
         ]
     }
 

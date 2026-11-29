@@ -75,6 +75,7 @@ pub const CAPABILITIES: &[&str] = &[
     session_core::api::CAPABILITY_ANSWER_OPENCODE,
     session_core::api::CAPABILITY_ANSWER_GROK,
     session_core::api::CAPABILITY_ANSWER_KIMI,
+    session_core::api::CAPABILITY_ANSWER_ANTIGRAVITY,
     session_core::api::CAPABILITY_PLACES,
     session_core::api::CAPABILITY_RESOURCES,
     session_core::api::CAPABILITY_PREFILL,

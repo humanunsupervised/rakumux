@@ -1,0 +1,32 @@
+# Antigravity CLI 1.5.19, captured in a Rakumux session (80x24). A question that takes several options, two ticked.
+agent: antigravity
+expect: blocked
+process: agy
+cmdline: agy
+alternate_screen: true
+ms_since_output: 2000
+---
+
+────────────────────────────────────────────────────────────
+> Use the ask_question tool once, with two questions: first, which fruits I
+  like (multi-select, options apple, pear, plum); second, which language I
+  prefer (single choice, options rust, go). Then reply with my answers.
+
+▸ Thought for 7s, 234 tokens
+  Targeting a single invocation to gather both fruit preferences and languag...
+
+? Which fruits do you like?
+? Which language do you prefer?
+
+Question
+────────────────────────────────────────────────────────────────────────────────
+
+Question 1/2: Which fruits do you like?
+
+  1. [x] apple
+  2. [ ] pear
+> 3. [x] plum
+  4. Write-in...
+
+  ↑/↓ Navigate · → Next · space Toggle · enter Submit · esc Skip
+esc to cancel                                accept-edits · Gemini 4 Neon · high

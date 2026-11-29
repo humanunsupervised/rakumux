@@ -6,9 +6,9 @@ const RELEASES = `${GITHUB}/releases`;
 
 const REASONS = [
   {
-    tag: "claude · codex · opencode",
+    tag: "claude · codex · opencode · agy",
     title: "Bring your own subscription",
-    body: "Your Claude Code, Codex and OpenCode plans, with every native feature. No extra model costs.",
+    body: "Your Claude Code, Codex, OpenCode and Antigravity plans, with every native feature. No extra model costs.",
   },
   {
     tag: "≡ Feed",
@@ -146,7 +146,7 @@ export default function Home() {
               <span className="accent">One terminal.</span>
             </h1>
             <p className="lede">
-              Run Claude Code, Codex and OpenCode side by side, on your own subscriptions. See which one needs you.
+              Run Claude Code, Codex, OpenCode and Antigravity side by side, on your own subscriptions. See which one needs you.
               Answer it from anywhere.
             </p>
             <div className="hero-actions">
@@ -306,7 +306,10 @@ export default function Home() {
                 Working, waiting for you, or done: Rakumux tracks every agent, so you answer the right one first.
               </p>
               <ul className="checks">
-                <li>Claude Code, Codex and OpenCode as they are, plus any other program.</li>
+                <li>
+                  Claude Code, Codex, OpenCode, Antigravity, GitHub Copilot, Cursor, Pi, Grok, Kimi Code, Droid and Amp as
+                  they are, plus any other program.
+                </li>
                 <li>Agents start their own sessions over MCP.</li>
                 <li>A local, token-protected API for your scripts.</li>
               </ul>
@@ -425,8 +428,8 @@ export default function Home() {
                   <span className="step-n">2</span>
                   <div>
                     <p>
-                      Press <kbd>n</kbd> and start an agent: <code>claude</code>, <code>codex</code> or{" "}
-                      <code>opencode</code>.
+                      Press <kbd>n</kbd> and start an agent: <code>claude</code>, <code>codex</code>,{" "}
+                      <code>opencode</code> or <code>agy</code>.
                     </p>
                   </div>
                 </li>

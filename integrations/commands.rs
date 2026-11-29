@@ -10,6 +10,8 @@
 
 #[path = "amp/command.rs"]
 mod amp;
+#[path = "antigravity/command.rs"]
+mod antigravity;
 #[path = "claude-code/command.rs"]
 mod claude;
 #[path = "codex/command.rs"]
@@ -148,6 +150,7 @@ pub const AGENTS: &[AgentCommand] = &[
     kimi::COMMAND,
     droid::COMMAND,
     amp::COMMAND,
+    antigravity::COMMAND,
     AIDER,
 ];
 
@@ -253,6 +256,11 @@ mod tests {
         assert_eq!(with("grok -p").as_deref(), Some("grok -p \"$P\""));
         assert_eq!(with("amp -x").as_deref(), Some("amp -x \"$P\""));
         assert_eq!(
+            with("agy --mode auto").as_deref(),
+            Some("agy --mode auto --prompt-interactive \"$P\"")
+        );
+        assert_eq!(with("agy -p").as_deref(), Some("agy -p \"$P\""));
+        assert_eq!(
             with("opencode run --auto").as_deref(),
             Some("opencode run --auto -- \"$P\"")
         );
@@ -288,7 +296,7 @@ mod tests {
 
     /// The agents a new session asked for on rakumux.com starts, by the feed
     /// contract's name for each and Rakumux's, in the contract's order.
-    const CONTRACT_AGENTS: [(&str, &str); 10] = [
+    const CONTRACT_AGENTS: [(&str, &str); 11] = [
         ("claude-code", "claude"),
         ("codex", "codex"),
         ("opencode", "opencode"),
@@ -299,6 +307,7 @@ mod tests {
         ("kimi", "kimi"),
         ("droid", "droid"),
         ("amp", "amp"),
+        ("antigravity", "antigravity"),
     ];
 
     /// `contracts/feed/agent-commands.json` as these tables make it.

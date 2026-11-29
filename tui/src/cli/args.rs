@@ -719,6 +719,7 @@ pub enum HookAgent {
     Kimi,
     Droid,
     Amp,
+    Antigravity,
 }
 
 impl HookAgent {
@@ -734,6 +735,7 @@ impl HookAgent {
             Self::Kimi => "kimi",
             Self::Droid => "droid",
             Self::Amp => "amp",
+            Self::Antigravity => "antigravity",
         }
     }
 }
@@ -909,6 +911,7 @@ mod tests {
             "kimi",
             "droid",
             "amp",
+            "antigravity",
         ] {
             let Command::Session {
                 command: SessionCommand::Hook { agent, event },

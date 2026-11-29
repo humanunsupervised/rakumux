@@ -1,0 +1,24 @@
+▸ Thought for 5s, 215 tokens
+  Request matches the multi-question schema parameters. Structuring three di...
+
+? Which editor do you use?
+? Which pets do you have?
+? Which OS do you run?
+
+Question
+────────────────────────────────────────────────────────────────────────────────
+
+Question 2/3: Which pets do you have?
+
+  1. [x] cat
+  2. [ ] dog
+  3. [x] fish
+> 4. Write-in...
+
+  Your answer:
+
+
+
+
+  enter Submit · esc Back
+esc to cancel                                accept-edits · Gemini 4 Neon · high

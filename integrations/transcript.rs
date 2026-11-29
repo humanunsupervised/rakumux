@@ -27,6 +27,8 @@
 //!   role's.
 //! - **Amp**: one message per line of the copy of the thread its Rakumux
 //!   plugin keeps, at its byte offset; tool results are the `tool` role's.
+//! - **Antigravity CLI**: one message per step of its `transcript_full.jsonl`,
+//!   at its byte offset; each tool call is named by its result's step.
 //!
 //! With `subagents`, the conversation's subagents' own conversations come
 //! too, each message marked with its subagent (`subagents.rs`): Claude Code's
@@ -48,6 +50,8 @@ use std::path::{Path, PathBuf};
 
 #[path = "amp/transcript.rs"]
 mod amp;
+#[path = "antigravity/transcript.rs"]
+pub(crate) mod antigravity;
 #[path = "claude-code/transcript.rs"]
 mod claude;
 #[path = "codex/transcript.rs"]
@@ -93,7 +97,7 @@ pub enum TranscriptSource {
 
 impl TranscriptSource {
     /// `claude-code`, `codex`, `opencode`, `pi`, `copilot`, `cursor-agent`,
-    /// `grok`, `kimi`, `droid` or `amp`.
+    /// `grok`, `kimi`, `droid`, `amp` or `antigravity`.
     pub fn agent(&self) -> &'static str {
         match self {
             TranscriptSource::Log {
@@ -132,6 +136,10 @@ impl TranscriptSource {
                 agent: LogAgent::Amp,
                 ..
             } => "amp",
+            TranscriptSource::Log {
+                agent: LogAgent::Antigravity,
+                ..
+            } => "antigravity",
             TranscriptSource::OpenCode { .. } => "opencode",
         }
     }
@@ -275,6 +283,7 @@ fn read_log(
             LogAgent::Kimi => kimi::message(entry, start),
             LogAgent::Droid => droid::message(entry, start),
             LogAgent::Amp => amp::message(entry, start),
+            LogAgent::Antigravity => antigravity::message(entry, start),
         };
         messages.extend(message);
     })?;

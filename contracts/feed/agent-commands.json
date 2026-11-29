@@ -740,6 +740,68 @@
           "about": "No notifications"
         }
       ]
+    },
+    {
+      "agent": "antigravity",
+      "program": "agy",
+      "arguments": [
+        {
+          "flag": "--dangerously-skip-permissions",
+          "about": "Approve every tool without asking"
+        },
+        {
+          "flag": "--mode",
+          "value": "mode",
+          "values": [
+            "auto",
+            "accept-edits",
+            "plan"
+          ],
+          "about": "How it asks before it acts"
+        },
+        {
+          "flag": "--model",
+          "value": "model",
+          "about": "The model"
+        },
+        {
+          "flag": "--effort",
+          "value": "level",
+          "values": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "about": "How hard it thinks"
+        },
+        {
+          "flag": "--agent",
+          "value": "name",
+          "about": "Run as this agent"
+        },
+        {
+          "flag": "--add-dir",
+          "value": "folder",
+          "about": "Another folder it may work in",
+          "repeats": true
+        },
+        {
+          "flag": "--project",
+          "value": "project",
+          "about": "Run in this project"
+        },
+        {
+          "flag": "--sandbox",
+          "about": "Restrict what its commands may touch"
+        },
+        {
+          "flag": "--settings",
+          "value": "settings",
+          "about": "Settings for this session only"
+        }
+      ]
     }
   ]
 }

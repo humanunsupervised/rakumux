@@ -1344,24 +1344,30 @@ pub fn turn_lines(messages: &[TranscriptMessage], width: usize) -> Vec<Line<'sta
 
 /// The fields of a tool call's JSON input that say what it works on, in
 /// order: a description first (Claude Code's and Kimi Code's Bash, Grok's
-/// shell, Droid's `Execute` `summary`), then a command, a file or folder (Grok's
+/// shell, Droid's `Execute` `summary`, Antigravity's `toolSummary`), then a
+/// command (Antigravity's `CommandLine`), a file or folder (Antigravity's
+/// `Path`, Grok's
 /// and Cursor's `target_*`, Droid's `directory_path`), a pattern (Droid's
 /// `patterns`, Cursor's `glob_pattern`, Amp's `filePattern`), a URL or query,
 /// and last a patch (Amp's `patchText`, Droid's `input`). rakumux.com's chats
 /// (`toolSubject`) read the same fields in the same order, a blank one saying
 /// nothing there too.
-const SUBJECT_FIELDS: [&str; 22] = [
+const SUBJECT_FIELDS: [&str; 26] = [
     "description",
     "summary",
+    "toolSummary",
     "command",
     "cmd",
+    "CommandLine",
     "file_path",
     "filePath",
     "path",
+    "Path",
     "pattern",
     "url",
     "query",
     "prompt",
+    "Prompt",
     "target_file",
     "target_notebook",
     "target_directory",
@@ -1509,6 +1515,20 @@ mod tests {
             (
                 r#"{"task":"Review the parser","files":["a.rs"]}"#,
                 "Review the parser",
+            ),
+            // Antigravity: run_command's summary, else its command; a file's Path.
+            (
+                r#"{"CommandLine":"cargo test","toolSummary":"Run the tests"}"#,
+                "Run the tests",
+            ),
+            (
+                r#"{"CommandLine":"ls -la","WaitMsBeforeAsync":5000}"#,
+                "ls -la",
+            ),
+            (r#"{"Path":"/repo/hi.txt","Content":"hi"}"#, "/repo/hi.txt"),
+            (
+                r#"{"Prompt":"Run the tests","Role":"Runner"}"#,
+                "Run the tests",
             ),
             // Pi and Kimi Code: a command, a path, a pattern.
             (r#"{"path":"@src/lib.rs"}"#, "@src/lib.rs"),

@@ -244,7 +244,7 @@ secret/history audit. See `PUBLISHING.md` for that release boundary.
    replies (`reply_capture`), takes them from its `replies` subscription (and `reply_list` after
    reconnecting or starting late), leaves out private sessions and agents rakumux.com doesn't
    take (the feed contract's agent list, `feed/agents.rs`: `claude-code`, `codex`, `opencode`,
-   `copilot`, `cursor-agent`, `pi`, `grok`, `kimi`, `droid`, `amp`; never queued, so one can't
+   `copilot`, `cursor-agent`, `pi`, `grok`, `kimi`, `droid`, `amp`, `antigravity`; never queued, so one can't
    hold back a batch; the same goes for chats, and the session list names such a session's
    `program`), masks keys, credential assignments, URLs' passwords and tokens (`cloud/context.rs`: services' key formats, AWS, Slack, Google, Hugging Face and npm among them, and upper-case variables named for a secret, `DB_PASS`), and uploads them with the session's name, folder name and git
    branch (`POST /api/v1/feed/entries`, batches of up to 50,
@@ -297,7 +297,7 @@ secret/history audit. See `PUBLISHING.md` for that release boundary.
    pending one addressed to
    this machine into the entry's session with `session_submit` (a bracketed paste, then
    Enter; the same for Claude Code, Codex, OpenCode, Pi, GitHub Copilot, Cursor, Grok Build,
-   Kimi Code, Droid and Amp, which have no API for a running interactive session (Amp's plugin
+   Kimi Code, Droid, Amp and Antigravity CLI, which have no API for a running interactive session (Amp's plugin
    isn't asked to add a message)), only while it's live, not private, shows the entry's conversation
    (`agent_turn.conversation_id`) and its agent waits (`idle`/`done`; `working`, `blocked` or an
    unknown chat waits, the cloud expires a reply after an hour; `working` doesn't for an agent
@@ -337,10 +337,11 @@ secret/history audit. See `PUBLISHING.md` for that release boundary.
    (below), once it was taken and the agent works on. Typed in but its session
    ended or chat changed first, it fails. **Mid-turn** (`QUEUES_INPUT` in `feed/replies.rs`,
    the one list, by the daemon's agent names: Claude Code, Codex, OpenCode, Pi, GitHub Copilot,
-   Grok Build and Kimi Code, whose input box stays open while they work, Enter there queuing the
-   text, or steering it in, for the next step (Pi once the response and tool calls under way are
-   done; Copilot between tool steps, a shell command then going on in the background; Grok and
-   Kimi as the next turn's prompt once the turn ends), and whose chat logs it as a
+   Grok Build, Kimi Code and Antigravity CLI, whose input box stays open while they work, Enter
+   there queuing the text, or steering it in, for the next step (Pi once the response and tool
+   calls under way are done; Copilot between tool steps, a shell command then going on in the
+   background; Grok and Kimi as the next turn's prompt once the turn ends; Antigravity at its
+   next step), and whose chat logs it as a
    prompt once taken, each checked end to end with the real agent; any other agent, and one
    whose turns the daemon doesn't follow, gets replies only while it waits): a reply goes in while such an
    agent is `working` too, never while it's `blocked` (a permission prompt, question or menu
@@ -388,7 +389,8 @@ secret/history audit. See `PUBLISHING.md` for that release boundary.
    `question_answers=1`, so rakumux.com sends this machine the answers the user picks there for
    the question an agent asks in its own dialog (Claude Code's `AskUserQuestion`; GitHub
    Copilot's `ask_user`, Droid's `AskUser`, OpenCode's `question`, Grok Build's
-   `ask_user_question` and Kimi Code's `AskUserQuestion` only while the daemon also says
+   `ask_user_question`, Kimi Code's `AskUserQuestion` and Antigravity CLI's `ask_question` only
+   while the daemon also says
    `session.answer.<agent>` for that agent, and the list then says `question_answers.<agent>`:
    `wire::AGENT_ANSWERS`, so a release that answers fewer agents is never sent one it can't
    give; 0.1.39, which said `question_answers` alone for Copilot and Droid too, gets none of
@@ -497,7 +499,8 @@ secret/history audit. See `PUBLISHING.md` for that release boundary.
    `contracts/feed/`, "New sessions"): on rakumux.com the user can ask one of their machines
    for a new session in a folder its session list names, a login shell or one agent (any of the
    feed contract's agents; GitHub Copilot, Cursor, Pi, Grok, Kimi Code, Droid and Amp only of a
-   machine whose list also says `new_session_agents`, as this one's does). Because its list says
+   machine whose list also says `new_session_agents`, and Antigravity CLI only of one that also
+   says `new_session_agents.antigravity`, as this one's does). Because its list says
    `new_sessions`, the machine's replies read
    brings the requests pending for it (`new_sessions`, with every read until reported, so
    pokes and the replies read's pace serve them too), while the feed is on and once its name
@@ -508,7 +511,8 @@ secret/history audit. See `PUBLISHING.md` for that release boundary.
    never a path or a program from the cloud. The session is a login shell in that folder with
    a generated name, the daemon's environment and default size, and for an agent its own
    command (`claude`, `codex`, `opencode`, `copilot`, `cursor-agent` (never `agent`, which Grok
-   installs too), `pi`, `grok`, `kimi`, `droid`, `amp`) typed in as a startup command, as
+   installs too), `pi`, `grok`, `kimi`, `droid`, `amp`, `agy` for Antigravity CLI) typed in as a
+   startup command, as
    `rakumux new --cmd` would, with the request's `args` after it when it has them (its list
    says `new_session_args`, so rakumux.com sends arguments to no machine that would drop them;
    1 to 32, each one visible line of at most 1024 characters and bytes, signed with the rest):
@@ -725,7 +729,7 @@ Agent-specific hooks, detection profiles, resume code, question dialogs' drivers
 readers (`choices.rs`)
 (`questions.rs`), command lines (`command.rs`), the OpenCode, Kimi Code and Amp plugins and the Pi extension (each with its
 installer) live under
-`integrations/{open-code,claude-code,codex,pi,copilot,cursor-agent,grok,kimi,droid,amp}/`. Shared engines live in `integrations/`.
+`integrations/{open-code,claude-code,codex,pi,copilot,cursor-agent,grok,kimi,droid,amp,antigravity}/`. Shared engines live in `integrations/`.
 See [integration boundaries and protocol](integrations/README.md). New integrations go there,
 not in UI handlers, API/MCP transport or control policy. Optional version-1 `Report.activity`
 is self-only (`session.activity` capability). The daemon validates, timestamps and expires
@@ -849,7 +853,7 @@ newest the daemon's follower of `agent_output` saw, kept after the agent exits a
 registry; the session row's age shows it, else `last_active_at`), `pinned`, `git` (`GitInfo {repo_root, branch, detached_at, worktree, repo}` of
 the current cwd; `repo`: the `origin` remote URL's last path component without `.git`, from the
 common git dir's `config`, else the main working tree's folder name (a bare repository's own,
-`x.git` → `x`); a submodule names itself), `agent_output` (a live Claude Code, Codex, OpenCode, Pi, GitHub Copilot, Cursor, Grok Build, Kimi Code, Droid or Amp session's latest reasoning,
+`x.git` → `x`); a submodule names itself), `agent_output` (a live Claude Code, Codex, OpenCode, Pi, GitHub Copilot, Cursor, Grok Build, Kimi Code, Droid, Amp or Antigravity CLI session's latest reasoning,
 tool call or reply as one line, from its conversation log or database, Amp's from the copy of its
 thread its Rakumux plugin keeps: `integrations/output.rs`),
 `user_prompt` (what the user last typed to that agent, read the same way), `agent_turn` (`{id,
@@ -872,7 +876,7 @@ last_active_at, added_at, git}` on the wire.
   `Delete`, `EditNotebook`; Grok Build's finished edits' diffs; Kimi Code's `Write`, `Edit` and
   the files it tracks before changing them, its subagents' too; Droid's `Create`, `Edit`,
   `MultiEdit`; Amp's `edit_file`, `create_file`, or any call Amp itself says changed files, its
-  `sed -i` too) or patched (`apply_patch` however Codex or Amp calls it, OpenCode's `patch`,
+  `sed -i` too; Antigravity CLI's `write_file`, `edit_file`) or patched (`apply_patch` however Codex or Amp calls it, OpenCode's `patch`,
   Droid's `ApplyPatch`). Working trees it only worked in (started in, `cd`'d into, searched, read
   from) are kept in memory and the registry, never listed, so one becomes a place, at its latest
   touch's time, once files there change: a session started in a main checkout that made a
@@ -892,13 +896,14 @@ last_active_at, added_at, git}` on the wire.
   Kimi Code's tools' resolved paths and Bash working directories and commands; Droid's session
   summary's `cwd` and `lastCwd`, and its tools' file paths, search roots, patches and `Execute`
   commands (a Task subagent's calls, in a session file of its own, aren't read); Amp's
-  workspace, tools' paths and commands (`Bash`'s `cwd`), from its plugin's thread copy. Its agent's working-directory reports and its terminal's directories count
+  workspace, tools' paths and commands (`Bash`'s `cwd`), from its plugin's thread copy;
+  Antigravity CLI's tools' paths, a workflow's `Cwd` and `run_command` commands. Its agent's working-directory reports and its terminal's directories count
   as worked in. Times are the conversation's own, so reading it again changes nothing, and a
   working tree's moves on a minute at a time; each session keeps 32 of each kind (changed, only
   worked in). Working trees in the agents' own data directories
   (`~/.claude`, `~/.codex`, `~/.copilot`, OpenCode's, `~/.cursor`, `~/.grok` and `~/.factory`
   but their worktrees, `~/.kimi-code`, `~/.amp` and Amp's cache and config, Claude Code's
-  `/tmp/claude-<uid>`, Pi's `~/.pi/agent`) and
+  `/tmp/claude-<uid>`, Pi's `~/.pi/agent`, `~/.gemini/antigravity-cli`) and
   in `/proc`, `/sys`, `/dev` are never places. Kept in the registry, so ended sessions keep
   theirs; only paths are read. A working tree gone from disk (a worktree removed once its
   branch was merged, a checkout deleted) is forgotten, every session's, ended ones too: the
@@ -972,7 +977,10 @@ conversation its hooks report, else the newest top-level session file of the fol
 `~/.factory/sessions` → `droid <flags> --resume <id>`; `droid exec`, `droid mcp` and its other
 commands are typed, never run) and Amp (the thread its plugin bound, else the one the process
 continued, else Amp's last for the folder → `amp threads continue <id | --last> <flags>`;
-`amp --no-tui`, a runner, is a command); each keeps the
+`amp --no-tui`, a runner, is a command) and Antigravity CLI (the conversation the process holds
+its presence lock on, `~/.gemini/antigravity-cli/presence/<id>.lock`, else its hooks', else the
+folder's last in `cache/last_conversations.json` → `agy <flags> --conversation <id>`; its
+subcommands and `-p` runs are typed, never run); each keeps the
 flags that shape an interactive session (permissions, model, …). Pi (the conversation its
 extension bound, else the folder's newest file under `~/.pi/agent/sessions/` → `pi --session
 <file>`) hides its arguments, so only what its conversation keeps (model, thinking level) comes
@@ -1027,7 +1035,7 @@ Defined in `session-core/src/{api.rs, frame.rs}`.
   daemon has it or as detection (`detect::detect`) reads its screen and foreground process then,
   and the same while detection reads `unknown` for an agent whose profile knows its prompt and
   doesn't take a screen without markers for idle (`detect::knows_its_prompt`: Claude Code, Codex,
-  OpenCode, Pi, GitHub Copilot, Grok Build, Kimi Code, Aider): it's starting, though its hooks
+  OpenCode, Pi, GitHub Copilot, Grok Build, Kimi Code, Aider, Antigravity CLI): it's starting, though its hooks
   may say idle, and would lose the Enter, or shows a screen of its own;
   and its Enter is written only if detection, run again on the terminal's writer thread when the
   Enter is due (`host::EnterCheck`, asked without any lock), still sees no such prompt, so one
@@ -1052,10 +1060,11 @@ Defined in `session-core/src/{api.rs, frame.rs}`.
   capability `session.answer`; `control/answers.rs`, `integrations/questions.rs`): answers the
   question the session's agent asks in a dialog of its own, never a prompt for permission (those are `session_choose`'s). Claude
   Code's `AskUserQuestion` (`integrations/claude-code/questions.rs`), and, each with a capability
-  of its own (`session.answer.copilot`, `.droid`, `.opencode`, `.grok`, `.kimi`), GitHub
+  of its own (`session.answer.copilot`, `.droid`, `.opencode`, `.grok`, `.kimi`, `.antigravity`), GitHub
   Copilot's `ask_user` (a form; `integrations/copilot/questions.rs`), Droid's `AskUser` (a
   questionnaire; `integrations/droid/questions.rs`), OpenCode's `question` (1.x and 2, read from
-  its database), Grok Build's `ask_user_question` and Kimi Code's `AskUserQuestion`, whose dialogs
+  its database), Grok Build's `ask_user_question`, Kimi Code's `AskUserQuestion` and Antigravity
+  CLI's `ask_question` (`session.answer.antigravity`), whose dialogs
   pick an option by its number (`integrations/numbered.rs`, a reader of each one's screen in its
   folder); other agents get `unsupported`. The daemon follows the
   conversation's questions as it reads the log (`agent_output::questions::Asked`: the newest
@@ -1134,12 +1143,13 @@ Defined in `session-core/src/{api.rs, frame.rs}`.
 - Agent replies (user only, capability `session.replies`; `control/replies.rs`,
   `integrations/output.rs`): `reply_capture {enabled}` turns capture on or off (off at every
   daemon start and restart; off forgets what was kept). While it's on, a live Claude Code, Codex,
-  GitHub Copilot, Cursor, Kimi Code or Droid session whose lifecycle turns `Done` after it was seen working has its reply
+  GitHub Copilot, Cursor, Kimi Code, Droid or Antigravity CLI session whose lifecycle turns `Done` after it was seen working has its reply
   read from the conversation log the daemon already follows for `agent_output` (Claude Code,
   GitHub Copilot and Droid: the main conversation's text after its last tool call; Codex:
   `task_complete`'s `last_agent_message`; Cursor: its transcript's text after its last tool
   call, the reasoning Cursor writes after it included; Kimi Code: the main agent's text after
-  its last tool call, in a turn that completed), within 10 s, never twice and never for a private session:
+  its last tool call, in a turn that completed; Antigravity CLI: what it said after its last
+  tool call or wake-up), within 10 s, never twice and never for a private session:
   `AgentReply {id, session_id, agent, conversation_id?, text (≤ 32 KiB), truncated,
   finished_at}`. Replies are kept in daemon memory only (the last 200, 2 MiB of text, an
   hour), listed by `reply_list {after?}` and delivered as `reply` events only to
@@ -1193,7 +1203,9 @@ Defined in `session-core/src/{api.rs, frame.rs}`.
   Droid: one message per session-file line, at its offset past the file's first line (which
   Droid rewrites in place when it names the session), its hook rows and notices left out.
   Amp: one message per line of its plugin's thread copy, at its byte offset (Amp's notices and
-  turn ends left out).
+  turn ends left out). Antigravity CLI: one message per step of its `transcript_full.jsonl` at
+  its byte offset, each tool call named by its result's step (`p + 1 + n`; its log names no
+  calls), what wakes it left out.
   About 512 KiB of log is read per request (at most 2 MiB); `more` says ask again. A cursor of
   another conversation reads the current one from its start. With `subagents: true` (capability
   `session.transcript.subagents`; a daemon without it ignores the flag) the conversation's
@@ -1780,7 +1792,7 @@ and offers a restart: in place when the daemon has `daemon.restart` (sessions ke
 | `rakumux --new-server` | Replace the running daemon with this Rakumux's (in place: sessions keep running), or start one; then the TUI |
 | `rakumux daemon start\|status\|stop\|restart\|logs` | Daemon management: `start` only when none runs; `restart` in place (an older daemon is stopped after asking); `stop` ends every session (not revived) |
 | `rakumux session list\|get\|read\|wait\|report` | JSON commands for agents and scripts |
-| `rakumux session hook --agent A [--event NAME]` / `hook-config --agent A [--install]` | An agent's hook (JSON on stdin, always exit 0 and `{}`, Droid's `{"suppressOutput":true}`; `--event` for input that doesn't name its event) / print its hook configuration, or write it as a file of Rakumux's own the agent loads (`--install`: GitHub Copilot's `~/.copilot/hooks/rakumux.json`, Grok Build's `~/.grok/hooks/rakumux.json`; refused for agents whose hooks are merged into their settings) (`integrations/README.md`) |
+| `rakumux session hook --agent A [--event NAME]` / `hook-config --agent A [--install]` | An agent's hook (JSON on stdin, always exit 0 and `{}`, Droid's `{"suppressOutput":true}`; `--event` for input that doesn't name its event) / print its hook configuration, or write it as a file of Rakumux's own the agent loads (`--install`: GitHub Copilot's `~/.copilot/hooks/rakumux.json`, Grok Build's `~/.grok/hooks/rakumux.json`, Antigravity CLI's plugin `~/.gemini/config/plugins/rakumux/` with its `plugin.json`; refused for agents whose hooks are merged into their settings) (`integrations/README.md`) |
 | `rakumux account login \| logout \| status [--json]` | The Rakumux account for AI session titles and the agent feed (also Settings → Account): `login` prints a link, a code and (on a terminal) a QR code and waits for approval in any browser; `logout` also revokes the sign-in at Clerk (it says when it couldn't); `status` shows who is signed in and each live session's AI description (`--json` still carries `ai_session_titles`, `ai_session_summaries` and `feed` for scripts) |
 | `rakumux devices pair \| ls [--json] \| rm DEVICE \| log [--json]` | Devices that sign what rakumux.com asks of this machine (also Settings → Paired devices; `D` in the TUI pairs at once): `pair` shows a one-time code, the signer site's link and its QR code, then asks to pair the device sent with it, by name and fingerprint; only what a paired device signed is carried out (until one is, nothing); `rm` forgets one (by name or key id); `log` shows what became of each signed command: the device that signed it, or why it was refused |
 | `rakumux remote on [--port N] \| off \| pair \| status [--json] \| token [--rotate]` | Remote access for the phone app over Tailscale (the TUI offers it once): `on` saves it in `remote.json` (stays on), restarts the API and prints the URLs, the token, an `rakumux://connect` link and (on a terminal) its QR code; `pair` shows them again; `off` turns it off; `token --rotate` makes a new token (re-pair the app) |

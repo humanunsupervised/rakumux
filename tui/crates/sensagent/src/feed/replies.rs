@@ -143,7 +143,8 @@ const ANSWER_GONE_AFTER: Duration = Duration::from_secs(10);
 /// answers and steers it in between tool steps (a shell command running
 /// then goes on in the background); Grok Build and Kimi Code queue it and
 /// log it as the next turn's prompt as soon as the turn ends (each checked
-/// end to end with the real CLI, offline). Every other agent gets replies
+/// end to end with the real CLI, offline); Antigravity CLI queues it and
+/// takes it at its next step (checked with the real CLI, 1.5.19). Every other agent gets replies
 /// only while it waits.
 ///
 /// An agent goes here once its integration reads what's typed during a
@@ -160,6 +161,7 @@ const QUEUES_INPUT: &[&str] = &[
     "copilot",
     "grok",
     "kimi",
+    "antigravity",
 ];
 
 /// Whether the daemon follows the turns of the agent it names `kind`, as a

@@ -2,6 +2,8 @@
 use ratatui::style::Color;
 #[path = "amp/presentation.rs"]
 mod amp;
+#[path = "antigravity/presentation.rs"]
+mod antigravity;
 #[path = "claude-code/presentation.rs"]
 mod claude;
 #[path = "codex/presentation.rs"]
@@ -33,6 +35,8 @@ pub(super) fn color(agent: &str) -> Option<Color> {
         "grok" => Some(grok::color()),
         "kimi" => Some(kimi::color()),
         "amp" => Some(amp::color()),
+        // By its label, or its program.
+        "antigravity" | "agy" => Some(antigravity::color()),
         _ => None,
     }
 }

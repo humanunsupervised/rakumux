@@ -1,0 +1,24 @@
+  edit_file: ArtifactMetadata, Path, Replacement, Target
+  search_web: domain, query
+  run_workflow: Args, Cwd, Description, Script, ScriptPath, WaitMsBeforeAsync
+  swarm: action, all, brief, fork, model, n, name, tasks, title, workspace
+  ask_question: questions
+
+────────────────────────────────────────────────────────────
+> Use the ask_question tool to ask me one question: which colour I prefer, with
+  the options red, green and blue. Then reply with my answer.
+
+? Which colour do you prefer?
+
+Question
+────────────────────────────────────────────────────────────────────────────────
+
+Question 1/1: Which colour do you prefer?
+
+> 1. red
+  2. green
+  3. blue
+  4. Write-in...
+
+  ↑/↓ Navigate · enter Select · esc Skip
+esc to cancel                                        auto · Gemini 4 Neon · high

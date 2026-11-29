@@ -7,6 +7,8 @@ use std::path::PathBuf;
 
 #[path = "amp/hooks.rs"]
 mod amp;
+#[path = "antigravity/hooks.rs"]
+mod antigravity;
 #[path = "claude-code/hooks.rs"]
 mod claude;
 #[path = "codex/hooks.rs"]
@@ -43,6 +45,7 @@ pub fn normalize(agent: &str, input: &Value) -> Result<Option<ActivityUpdate>, S
         }
         "pi" => pi::normalize(input),
         "amp" => amp::normalize(input),
+        "antigravity" => antigravity::normalize(input),
         _ => Err("unknown hook adapter".into()),
     }
 }
@@ -86,6 +89,8 @@ pub fn report(agent: &str, input: &Value) -> Result<Option<Report>, String> {
             .transpose()?
     } else if agent == "amp" {
         amp::working_directory(input)?
+    } else if agent == "antigravity" {
+        antigravity::working_directory(input)
     } else {
         input
             .get("cwd")
@@ -169,20 +174,32 @@ pub fn config(agent: &str) -> Option<&'static str> {
         "cursor-agent" => Some(include_str!("cursor-agent/hooks.json")),
         "droid" => Some(include_str!("droid/hooks.json")),
         "grok" => Some(include_str!("grok/hooks.json")),
+        "antigravity" => Some(include_str!("antigravity/hooks.json")),
         _ => None,
     }
 }
 
 /// Where `hook-config --install` writes `agent`'s configuration: a file of
 /// Rakumux's own that the agent loads beside the user's (GitHub Copilot's
-/// `~/.copilot/hooks/rakumux.json`, Grok's `~/.grok/hooks/rakumux.json`).
+/// `~/.copilot/hooks/rakumux.json`, Grok's `~/.grok/hooks/rakumux.json`,
+/// Antigravity's plugin `~/.gemini/config/plugins/rakumux/hooks.json`).
 /// `None` for agents whose configuration is merged into the user's settings
 /// by hand. `var` reads the environment.
 pub fn install_path(agent: &str, var: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
     match agent {
         "copilot" => copilot::install_path(var),
         "grok" => grok::install_path(var),
+        "antigravity" => antigravity::install_path(var),
         _ => None,
+    }
+}
+
+/// The files `hook-config --install` writes beside `agent`'s configuration,
+/// by name: Antigravity's plugin manifest.
+pub fn companions(agent: &str) -> &'static [(&'static str, &'static str)] {
+    match agent {
+        "antigravity" => &[("plugin.json", antigravity::PLUGIN_MANIFEST)],
+        _ => &[],
     }
 }
 

@@ -79,6 +79,7 @@ pub(super) static STYLE: Style = Style {
     read,
     free_key: Some("z"),
     leave: "enter",
+    leave_last: None,
     free_leaves: true,
     submit: "enter",
     back: "left",

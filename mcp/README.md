@@ -107,7 +107,9 @@ own process with its environment, so they do; Grok Build starts them with its ow
 so both reach them (checked with 1.0.70); Kimi Code starts them with its whole environment, so
 both reach it (verified); Droid starts stdio servers with its own environment, so both do (read
 in Droid 1.0.0's code, not verified in a running Droid); for Amp it's unverified, so map both
-explicitly in the server's `env` (below); OpenCode 2.x runs MCP servers in a
+explicitly in the server's `env` (below); Antigravity CLI starts them from its own process,
+whose tools' shells and hooks get both (checked with 1.5.19; its MCP servers themselves not yet
+checked); OpenCode 2.x runs MCP servers in a
 background service shared by every conversation, so they don't.
 
 **OpenCode 2.x** tags every tool call with its conversation (`_meta["ai.opencode/sessionID"]`). The
@@ -326,6 +328,17 @@ servers by itself is unverified, hence the explicit `env`.)
 
 Amp's state, resume and conversation need the Rakumux plugin, not MCP:
 `rakumux-mcp amp-plugin --install` (see [Amp integration](../integrations/amp/README.md)).
+
+### Antigravity CLI
+
+```bash
+agy mcp add rakumux rakumux-mcp
+```
+
+This writes `{"mcpServers": {"rakumux": {"command": "rakumux-mcp"}}}` to
+`~/.gemini/config/mcp_config.json`. A plugin's `mcp_config.json` in a folder's
+`.agents/plugins/` isn't loaded for a server like this one. Its state, resume and conversation
+need no MCP (see [Antigravity integration](../integrations/antigravity/README.md)).
 
 ## Environment
 

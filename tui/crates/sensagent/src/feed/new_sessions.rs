@@ -47,6 +47,10 @@ pub(crate) const NEW_SESSIONS: &str = "new_sessions";
 /// ([`Agent`]), not only Claude Code, Codex and OpenCode: rakumux.com asks a
 /// machine without it for none of the others, which it would leave pending.
 pub(crate) const NEW_SESSION_AGENTS: &str = "new_session_agents";
+/// What it says too when it starts Antigravity CLI: rakumux.com asks for an
+/// Antigravity session only a machine that says so (a release before it
+/// would leave the request pending).
+pub(crate) const NEW_SESSION_ANTIGRAVITY: &str = "new_session_agents.antigravity";
 /// What it says too when it starts the agent with a request's `args`:
 /// rakumux.com sends arguments to no machine without it, which would start
 /// the agent without them.
@@ -78,6 +82,7 @@ pub(crate) enum Agent {
     Kimi,
     Droid,
     Amp,
+    Antigravity,
 }
 
 impl Agent {
@@ -94,6 +99,7 @@ impl Agent {
             Self::Kimi => "kimi",
             Self::Droid => "droid",
             Self::Amp => "amp",
+            Self::Antigravity => "antigravity",
         }
     }
 
@@ -109,13 +115,15 @@ impl Agent {
             "kimi" => Some(Self::Kimi),
             "droid" => Some(Self::Droid),
             "amp" => Some(Self::Amp),
+            "antigravity" => Some(Self::Antigravity),
             _ => None,
         }
     }
 
     /// The command that starts it, typed into the new session's shell as
     /// `rakumux new --cmd` would: this machine's own, never text from the cloud.
-    /// Cursor's is `cursor-agent`, never `agent`, which Grok installs too.
+    /// Cursor's is `cursor-agent`, never `agent`, which Grok installs too;
+    /// Antigravity's is `agy`.
     fn command(self) -> &'static str {
         match self {
             Self::ClaudeCode => "claude",
@@ -128,6 +136,7 @@ impl Agent {
             Self::Kimi => "kimi",
             Self::Droid => "droid",
             Self::Amp => "amp",
+            Self::Antigravity => "agy",
         }
     }
 }

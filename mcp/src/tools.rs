@@ -493,7 +493,7 @@ pub fn catalogue() -> Vec<ToolSpec> {
                     "name": {"type": "string", "minLength": 1, "maxLength": 64, "description": "A short name, unique in the folder; runs are named `<name> #<n>`."},
                     "prompt": {"type": "string", "minLength": 1, "description": "The task given to each run's agent."},
                     "schedule": schedule_input(),
-                    "agent": {"type": "string", "description": "The agent to run (claude, codex, opencode, copilot, cursor-agent, pi, grok, kimi, droid, amp). Default: the one last run in the folder."},
+                    "agent": {"type": "string", "description": "The agent to run (claude, codex, opencode, copilot, cursor-agent, pi, grok, kimi, droid, amp, antigravity). Default: the one last run in the folder."},
                     "command": {"type": "string", "description": "The exact command line that starts the agent, flags included; the prompt is added to it. Default: the agent as the user last ran it there."}
                 }),
                 &["prompt", "schedule"],

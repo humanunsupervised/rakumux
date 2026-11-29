@@ -15,6 +15,7 @@ pub(crate) const AGENTS: &[&str] = &[
     "kimi",
     "droid",
     "amp",
+    "antigravity",
 ];
 
 /// The feed's name for an agent the daemon names (a detected agent, a
@@ -51,6 +52,8 @@ mod tests {
             ("opencode2", Some("opencode")),
             ("cursor-agent", Some("cursor-agent")),
             ("kimi", Some("kimi")),
+            ("antigravity", Some("antigravity")),
+            ("agy", None),
             ("gemini", None),
             ("cursor", None),
             ("Codex", None),

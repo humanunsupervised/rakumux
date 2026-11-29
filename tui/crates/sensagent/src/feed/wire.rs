@@ -57,7 +57,7 @@ pub(crate) const CHOICE_ANSWERS: &str = "choice_answers";
 /// daemon's capability for each, and what the session list says beside
 /// `question_answers` while it does, so rakumux.com offers to answer that
 /// agent's questions only of a machine that gives the answers.
-pub(crate) const AGENT_ANSWERS: [(&str, &str); 5] = [
+pub(crate) const AGENT_ANSWERS: [(&str, &str); 6] = [
     (
         session_core::api::CAPABILITY_ANSWER_COPILOT,
         "question_answers.copilot",
@@ -77,6 +77,10 @@ pub(crate) const AGENT_ANSWERS: [(&str, &str); 5] = [
     (
         session_core::api::CAPABILITY_ANSWER_KIMI,
         "question_answers.kimi",
+    ),
+    (
+        session_core::api::CAPABILITY_ANSWER_ANTIGRAVITY,
+        "question_answers.antigravity",
     ),
 ];
 /// Questions answered at once, options chosen per question, and the longest

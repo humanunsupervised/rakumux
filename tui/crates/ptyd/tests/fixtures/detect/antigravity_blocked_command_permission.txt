@@ -1,0 +1,32 @@
+# Antigravity CLI 1.5.19, captured in a Rakumux session (80x24). A shell command's permission prompt (accept-edits mode).
+agent: antigravity
+expect: blocked
+process: agy
+cmdline: agy
+alternate_screen: true
+ms_since_output: 2000
+---
+  Gemini 4 Neon (High)
+  /home/me/proj
+
+────────────────────────────────────────────────────────────
+> Run the shell command `ls -la` and then reply OK.
+
+● Ran (ls -la) (ctrl+o to expand)
+
+Command
+────────────────────────────────────────────────────────────────────────────────
+
+Requesting permission for:
+   ls -la
+
+Run this command?
+> 1. Yes, run command
+  2. Yes, and always allow in this conversation for commands that start with
+'ls'
+  3. Yes, and always allow for commands that start with 'ls' (Persist to
+settings.json)
+  4. No, cancel
+
+  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command
+esc to cancel                                accept-edits · Gemini 4 Neon · high

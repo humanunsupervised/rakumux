@@ -1,0 +1,8 @@
+{
+  "rakumux": {
+    "SessionStart": [{"type": "command", "command": "\"${RAKUMUX_BIN:-rakumux}\" session hook --agent antigravity", "timeout": 3}],
+    "PreInvocation": [{"type": "command", "command": "\"${RAKUMUX_BIN:-rakumux}\" session hook --agent antigravity", "timeout": 3}],
+    "PostInvocation": [{"type": "command", "command": "\"${RAKUMUX_BIN:-rakumux}\" session hook --agent antigravity", "timeout": 3}],
+    "Stop": [{"type": "command", "command": "\"${RAKUMUX_BIN:-rakumux}\" session hook --agent antigravity", "timeout": 3}]
+  }
+}

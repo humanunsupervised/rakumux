@@ -1,0 +1,22 @@
+# Antigravity CLI 1.5.19, captured in a Rakumux session (80x24). The folder trust question at its first start in a folder.
+agent: antigravity
+expect: blocked
+process: agy
+cmdline: agy
+alternate_screen: true
+ms_since_output: 2000
+---
+Accessing workspace:
+
+/home/me/proj
+
+
+Do you trust the contents of this project?
+
+Antigravity CLI requires permission to read, edit, and execute files here.
+
+> Yes, I trust this folder
+  No, exit
+
+  ↑/↓ Navigate · enter Confirm
+                                                     auto · Gemini 4 Neon · high

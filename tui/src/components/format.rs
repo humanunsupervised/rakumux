@@ -599,6 +599,8 @@ mod tests {
             ("kimi", p.label_azure),
             ("droid", p.label_cyan),
             ("amp", p.label_orchid),
+            ("agy", p.label_sage),
+            ("antigravity", p.label_sage),
             ("gemini", p.label_blue),
             ("cargo", p.label_blue),
             ("OpenCode", p.label_slate_blue),

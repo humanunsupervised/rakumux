@@ -130,6 +130,7 @@ pub(super) static STYLE: Style = Style {
     read,
     free_key: None,
     leave: "tab",
+    leave_last: None,
     free_leaves: false,
     submit: "enter",
     back: "left",

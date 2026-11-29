@@ -12,6 +12,7 @@ integrations/
   kimi/          # Kimi Code: plugin (hooks + MCP) and installer, detection, its log
   droid/         # Native command hooks, detection, recovery, output, offline e2e
   amp/           # Plugin (state, binding, thread copy), detection, recovery, installer, tests
+  antigravity/   # Antigravity CLI (agy): hooks as a plugin of its own, detection, its log, e2e
   detection.rs   # Shared process/screen engine and retained older profiles
   recovery.rs    # Shared resume dispatch and safe argument/file helpers
   commands.rs    # Agents' command lines (each one's command.rs): arguments, unattended ones, prompts
@@ -44,10 +45,12 @@ Older detection profiles remain supported.
 - [Droid](droid/README.md): `rakumux session hook-config --agent droid`, merged into
   `~/.factory/hooks.json`
 - [Amp](amp/README.md): `rakumux-mcp amp-plugin --install`
+- [Antigravity CLI](antigravity/README.md): `rakumux session hook-config --agent antigravity
+  --install` (a plugin of Rakumux's own in `~/.gemini/config/plugins/rakumux/`)
 
 `hook-config` prints an agent's hook configuration. With `--install` it writes it as a file of
 Rakumux's own, replacing only an earlier copy, for the agents that load every file in their
-hooks folder (GitHub Copilot, Grok Build); the others' hooks are merged into their own settings
+hooks folder (GitHub Copilot, Grok Build) or every plugin in their plugins folder (Antigravity CLI); the others' hooks are merged into their own settings
 by hand, so `--install` refuses them.
 
 Hooks require a daemon advertising `session.activity`. They are opt-in and are not installed
@@ -83,7 +86,7 @@ fallback; Rakumux does not guess from another conversation's most-recent directo
 `rakumux session hook --agent <agent> [--event <name>]` reads one hook's JSON on stdin and
 always answers `{}` with exit 0 (Droid: `{"suppressOutput":true}`, since Droid adds any other
 stdout to the conversation as context and shows the hook's row in its chat). Agents: `claude`, `codex`, `opencode`, `copilot`,
-`cursor-agent`, `pi`, `grok`, `kimi`, `droid`, `amp`; one without an adapter yet reports
+`cursor-agent`, `pi`, `grok`, `kimi`, `droid`, `amp`, `antigravity`; one without an adapter yet reports
 nothing. `--event` names the hook's event for agents whose input doesn't (GitHub Copilot's
 camelCase hooks); adapters read it as `hookEventName`.
 
@@ -189,7 +192,7 @@ answered the query never asked, and reports nothing until it's restarted.
 
 ## Latest output and prompt
 
-`output.rs` gives each live Claude Code, Codex, OpenCode, Pi, GitHub Copilot, Cursor, Grok Build, Kimi Code, Droid or Amp session two lines: what its agent
+`output.rs` gives each live Claude Code, Codex, OpenCode, Pi, GitHub Copilot, Cursor, Grok Build, Kimi Code, Droid, Amp or Antigravity CLI session two lines: what its agent
 last said or did (`SessionView.agent_output`) and what the user last typed to it
 (`SessionView.user_prompt`). The session list shows neither.
 - **Where it comes from:** the daemon reads it from the agent's own conversation on this
@@ -231,6 +234,9 @@ last said or did (`SessionView.agent_output`) and what the user last typed to it
     each thread it sees, `<Amp cache>/plugin-cache/rakumux-session/threads/<thread>.jsonl`
     (owner only, removed after 30 days), in Amp's plugin schema; the daemon follows the copy of
     the thread the plugin bound. Without the plugin there is nothing to read.
+  - Antigravity CLI: `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl`,
+    for the conversation the process holds its presence lock on (`presence/<id>.lock`, Linux),
+    else the one its hooks named; checked on every read. It appends a step once it finishes.
 - **What's taken:** the last entry the main conversation's assistant wrote (its reasoning, a
   tool call as `Tool: description` or a short path, or its reply), and the user's last typed
   message (a slash command as `/name args`; the agents' own insertions such as reminders,
@@ -278,8 +284,9 @@ message's reasoning after its text, so a reply can end with it. For Grok Build, 
 since the last prompt or tool call, keyed by the turn's `promptId`. For Kimi Code, the main
 agent's text after its last tool call, keyed by the part's `uuid`, in a turn that completed
 (`turn.ended`; a cancelled or failed turn has none). For Amp, its thread copy's text after the
-last tool call (keyed by Amp's message id), once the plugin reported the turn done. Each
-reply also says where its turn ends in the conversation (`position`, as below).
+last tool call (keyed by Amp's message id), once the plugin reported the turn done. For
+Antigravity CLI, what it said after its last tool call or wake-up (keyed by the step's index and
+time). Each reply also says where its turn ends in the conversation (`position`, as below).
 
 ## Whole conversations
 
@@ -326,6 +333,10 @@ reasoning, its tool calls with their input, and the tools' output (the `tool` ro
 - **Amp:** one message per line of the plugin's thread copy, at its byte offset, with Amp's
   message id: what was typed, the agent's text, thinking and tool calls (`tool_use`), and the
   tools' results (the `tool` role). Amp's own notices (`info`) and turn ends are left out.
+- **Antigravity CLI:** one message per step of its `transcript_full.jsonl`, at its byte offset:
+  what was typed (its `<USER_REQUEST>`), the model's thinking, text and tool calls, and each
+  call's result (the `tool` role). Its log names no calls: call `n` of step `p` is named
+  `p + 1 + n`, the step its result is written as. What wakes it (`SYSTEM_MESSAGE`) is left out.
 
 A log line longer than 8 MiB is passed over. Text is cut at 64 KiB per part and otherwise left
 as written: the status service cleans it before it leaves the machine.
@@ -348,8 +359,8 @@ starting with the subagent's, their parts cut at 16 KiB, at most 2 MiB of text p
   `parentToolCallId` (or the call `subagent.started` names), named as that event names them.
 - Not yet: Kimi Code (links in the main log's `subagent.spawned` records, read only once), Grok
   Build (its spawn record names no call), Droid (a subagent's session is found only by reading
-  the first line of every session file in its folder), Codex, Pi, Cursor and Amp (no subagent
-  logs Rakumux reads).
+  the first line of every session file in its folder), Antigravity CLI (its subagents'
+  conversations name no parent), Codex, Pi, Cursor and Amp (no subagent logs Rakumux reads).
 
 ## Replies written back
 
@@ -364,7 +375,9 @@ Build is the same: its headless and agent modes are processes of their own, and 
 bracketed paste and Enter as one prompt. Kimi Code too (`kimi acp`, `kimi web` and `kimi rc` run
 processes of their own); typed during a turn, it queues the reply and logs it as a prompt when
 the turn ends. Amp is typed into the same way (its plugin isn't asked to append a message), and
-its plugin's copy shows the typed reply as the thread's next prompt. So nothing here is
+its plugin's copy shows the typed reply as the thread's next prompt. Antigravity CLI takes a
+bracketed paste and Enter as one prompt; typed during a turn, it queues the reply and logs it as
+a prompt at its next step. So nothing here is
 agent-specific beyond what's already read: the conversation id
 (`agent_turn.conversation_id`) the reply must still match, and the lifecycle that says the
 agent waits for input, or works for one that takes what's typed during a turn and logs it as a
@@ -384,7 +397,8 @@ generic diagnostic and empty JSON with success; activity cannot approve/deny/con
 
 An agent that asks the user something in a dialog of its own (Claude Code's `AskUserQuestion`,
 GitHub Copilot's `ask_user`, Droid's `AskUser`, OpenCode's `question`, Grok Build's
-`ask_user_question`, Kimi Code's `AskUserQuestion`) can be answered from rakumux.com: the status
+`ask_user_question`, Kimi Code's `AskUserQuestion`, Antigravity CLI's `ask_question`) can be
+answered from rakumux.com: the status
 service hands the answer to the daemon (`session_answer`), which works the dialog key by key from
 the screen. Never a prompt for permission. Shared code is `questions.rs`; each agent adds, in its
 own folder:
@@ -405,7 +419,7 @@ own folder:
   styles (`Dialog::styled`, `StyledLine`). Its keys are checked against the real agent first and
   listed in its file, with its screens kept as fixtures (`<agent>/fixtures/questions/`; `.ansi`
   for a styled one). A dialog that picks an option by its number (OpenCode, Grok Build, Kimi
-  Code) needs only a reader of its screen and its keys (`numbered::Style`): the shared driver
+  Code, Antigravity CLI) needs only a reader of its screen and its keys (`numbered::Style`): the shared driver
   (`numbered.rs`) plans every step.
 - **Detection** that reads every page of the dialog as `blocked`, also once its free answer
   holds text (answering checks the agent asks something before each key).
@@ -426,6 +440,7 @@ own folder:
 | OpenCode (1.x, 2) | `question` | an option's digit picks (or ticks) it; the number after the options, the text and `enter` for its own answer; `tab` leaves a page of boxes; `enter` on the review |
 | Grok Build | `ask_user_question` | an option's digit picks (or ticks) it; `z`, the text and `enter` for its own answer; `enter` leaves a page of boxes; no review |
 | Kimi Code | `AskUserQuestion` | an option's digit picks (or ticks) it; the number after the options (`Other`), the text and `enter`; `tab` leaves a page of boxes; `1` on the review |
+| Antigravity CLI | `ask_question` | an option's digit picks (or ticks) it; the number after the options (`Write-in...`), the text and `enter`; `right` leaves a page of boxes, `enter` on the last one submits; no review |
 
 Not answered yet: Cursor's `AskQuestion` (its transcript keeps no call ids or results, which
 answering goes by), Codex's `request_user_input` (in Plan mode) and Amp's `ask_user_choice`; Pi
@@ -493,6 +508,8 @@ cargo test -p rakumux-ptyd --test pi_e2e --locked -- --ignored
 cargo test -p rakumux-ptyd amp --locked
 cargo test -p rakumux-mcp amp --locked
 node --test '../integrations/amp/activity.test.mjs'
+cargo test -p rakumux-ptyd antigravity --locked
+cargo test -p rakumux-ptyd --test antigravity_e2e --locked
 ```
 
 Fixtures/fake clients do not replace real-agent or native macOS verification. Verify those

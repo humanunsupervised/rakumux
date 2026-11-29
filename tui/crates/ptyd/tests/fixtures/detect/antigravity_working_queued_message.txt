@@ -1,0 +1,32 @@
+# Antigravity CLI 1.5.19, captured in a Rakumux session (80x24). A message typed while it works waits in its queue.
+agent: antigravity
+expect: working
+process: agy
+cmdline: agy
+alternate_screen: true
+ms_since_output: 2000
+---
+  command `sleep 10; echo finished`, then reply with the single word DONE.
+
+○ Thought for 15.5s (Execution duration approaches upper timing bounds, rai...)
+● Explored 1 file (notes.txt)
+● Edited 1 file (hi.txt)
+● Ran (sleep 10; echo finished) (ctrl+o to expand)
+
+▸ Thought for 5s, 224 tokens
+
+  Waiting for the command to finish.
+
+  DONE
+
+────────────────────────────────────────────────────────────
+> Run the shell command `sleep 15; echo two` and wait for it, then reply with
+  the single word TWO.
+
+○ Running (sleep 15; echo two) (ctrl+o to expand)
+⣻  Running command... 7s
+▸ Also reply with the word THREE. (alt+m to send immediately)
+────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────
+  Press up to edit queued messages                   auto · Gemini 4 Neon · high
