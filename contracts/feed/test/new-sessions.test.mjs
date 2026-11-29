@@ -65,9 +65,18 @@ test("agent-commands.json names each agent a new session starts, with its progra
   const commands = JSON.parse(readFileSync(new URL("../agent-commands.json", import.meta.url), "utf8"));
   assert.equal(commands.version, 1);
   assert.deepEqual(commands.agents.map(({ agent }) => agent), schemas.common.$defs.agent.enum);
-  for (const { agent, program, arguments: args } of commands.agents) {
+  for (const { agent, program, arguments: args, options } of commands.agents) {
     assert.match(program, /^[a-z][a-z-]*$/, agent);
     assert.ok(args.length > 0, agent);
+    assert.ok(options.length > 0, agent);
+    const names = options.flatMap((option) => option.names);
+    assert.equal(new Set(names).size, names.length, agent);
+    for (const option of options) {
+      assert.deepEqual(Object.keys(option).filter((key) => !["names", "takes"].includes(key)), [], agent);
+      for (const name of option.names) assert.match(name, /^-[^\s=]+$/, agent);
+      assert.ok(option.takes === undefined || ["value", "optional", "values", "optional-values"].includes(option.takes), agent);
+    }
+    for (const argument of args) assert.ok(names.includes(argument.flag), `${agent} ${argument.flag}`);
     for (const argument of args) {
       assert.deepEqual(Object.keys(argument).filter((key) => !["flag", "value", "values", "about", "repeats"].includes(key)), [], agent);
       assert.match(argument.flag, /^-/, agent);

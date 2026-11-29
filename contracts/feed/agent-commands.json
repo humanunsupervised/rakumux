@@ -112,6 +112,400 @@
           "flag": "--verbose",
           "about": "Show every turn in full"
         }
+      ],
+      "options": [
+        {
+          "names": [
+            "--add-dir"
+          ],
+          "takes": "values"
+        },
+        {
+          "names": [
+            "--agent"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--agents"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--allow-dangerously-skip-permissions"
+          ]
+        },
+        {
+          "names": [
+            "--allowedTools",
+            "--allowed-tools"
+          ],
+          "takes": "values"
+        },
+        {
+          "names": [
+            "--append-system-prompt"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--autocompact"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--ax-screen-reader"
+          ]
+        },
+        {
+          "names": [
+            "--bg",
+            "--background"
+          ]
+        },
+        {
+          "names": [
+            "--bare"
+          ]
+        },
+        {
+          "names": [
+            "--betas"
+          ],
+          "takes": "values"
+        },
+        {
+          "names": [
+            "--brief"
+          ]
+        },
+        {
+          "names": [
+            "--chrome"
+          ]
+        },
+        {
+          "names": [
+            "--cloud"
+          ],
+          "takes": "optional"
+        },
+        {
+          "names": [
+            "-c",
+            "--continue"
+          ]
+        },
+        {
+          "names": [
+            "--dangerously-skip-permissions"
+          ]
+        },
+        {
+          "names": [
+            "-d",
+            "--debug"
+          ],
+          "takes": "optional"
+        },
+        {
+          "names": [
+            "--debug-file"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--desktop"
+          ]
+        },
+        {
+          "names": [
+            "--disable-slash-commands"
+          ]
+        },
+        {
+          "names": [
+            "--disallowedTools",
+            "--disallowed-tools"
+          ],
+          "takes": "values"
+        },
+        {
+          "names": [
+            "--effort"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--environment"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--exclude-dynamic-system-prompt-sections"
+          ]
+        },
+        {
+          "names": [
+            "--fallback-model"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--file"
+          ],
+          "takes": "values"
+        },
+        {
+          "names": [
+            "--fork-session"
+          ]
+        },
+        {
+          "names": [
+            "--forward-subagent-text"
+          ]
+        },
+        {
+          "names": [
+            "--from-pr"
+          ],
+          "takes": "optional"
+        },
+        {
+          "names": [
+            "-h",
+            "--help"
+          ]
+        },
+        {
+          "names": [
+            "--ide"
+          ]
+        },
+        {
+          "names": [
+            "--include-hook-events"
+          ]
+        },
+        {
+          "names": [
+            "--include-partial-messages"
+          ]
+        },
+        {
+          "names": [
+            "--input-format"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--json-schema"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--max-budget-usd"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--mcp-config"
+          ],
+          "takes": "values"
+        },
+        {
+          "names": [
+            "--model"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "-n",
+            "--name"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--no-chrome"
+          ]
+        },
+        {
+          "names": [
+            "--no-session-persistence"
+          ]
+        },
+        {
+          "names": [
+            "--output-format"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--permission-mode"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--permission-prompts"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--plugin-dir"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--plugin-url"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "-p",
+            "--print"
+          ]
+        },
+        {
+          "names": [
+            "--prompt-suggestions"
+          ],
+          "takes": "optional"
+        },
+        {
+          "names": [
+            "--remote-control"
+          ],
+          "takes": "optional"
+        },
+        {
+          "names": [
+            "--remote-control-session-name-prefix"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--replay-user-messages"
+          ]
+        },
+        {
+          "names": [
+            "--restricted"
+          ]
+        },
+        {
+          "names": [
+            "-r",
+            "--resume"
+          ],
+          "takes": "optional"
+        },
+        {
+          "names": [
+            "--safe-mode"
+          ]
+        },
+        {
+          "names": [
+            "--session-id"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--setting-sources"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--settings"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--strict-mcp-config"
+          ]
+        },
+        {
+          "names": [
+            "--system-prompt"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--system-prompt-snapshot"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--teleport"
+          ],
+          "takes": "optional"
+        },
+        {
+          "names": [
+            "--tmux"
+          ]
+        },
+        {
+          "names": [
+            "--tools"
+          ],
+          "takes": "values"
+        },
+        {
+          "names": [
+            "--verbose"
+          ]
+        },
+        {
+          "names": [
+            "-v",
+            "--version"
+          ]
+        },
+        {
+          "names": [
+            "-w",
+            "--worktree"
+          ],
+          "takes": "optional"
+        },
+        {
+          "names": [
+            "--system-prompt-file"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--append-system-prompt-file"
+          ],
+          "takes": "value"
+        }
       ]
     },
     {
@@ -210,6 +604,150 @@
           "flag": "--no-alt-screen",
           "about": "Keep the terminal's scrollback"
         }
+      ],
+      "options": [
+        {
+          "names": [
+            "-c",
+            "--config"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--enable"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--disable"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--remote"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--remote-auth-token-env"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--strict-config"
+          ]
+        },
+        {
+          "names": [
+            "-i",
+            "--image"
+          ],
+          "takes": "values"
+        },
+        {
+          "names": [
+            "-m",
+            "--model"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--oss"
+          ]
+        },
+        {
+          "names": [
+            "--local-provider"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "-p",
+            "--profile"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "-s",
+            "--sandbox"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--approve-for-me"
+          ]
+        },
+        {
+          "names": [
+            "--dangerously-bypass-approvals-and-sandbox"
+          ]
+        },
+        {
+          "names": [
+            "--dangerously-bypass-hook-trust"
+          ]
+        },
+        {
+          "names": [
+            "-C",
+            "--cd"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--worktree"
+          ]
+        },
+        {
+          "names": [
+            "--add-dir"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "-a",
+            "--ask-for-approval"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--search"
+          ]
+        },
+        {
+          "names": [
+            "--no-alt-screen"
+          ]
+        },
+        {
+          "names": [
+            "--no-daemon"
+          ]
+        },
+        {
+          "names": [
+            "-h",
+            "--help"
+          ]
+        },
+        {
+          "names": [
+            "-V",
+            "--version"
+          ]
+        }
       ]
     },
     {
@@ -243,6 +781,129 @@
             "error"
           ],
           "about": "Which logs"
+        }
+      ],
+      "options": [
+        {
+          "names": [
+            "--standalone"
+          ]
+        },
+        {
+          "names": [
+            "--server"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--auto"
+          ]
+        },
+        {
+          "names": [
+            "--continue",
+            "-c"
+          ]
+        },
+        {
+          "names": [
+            "--session",
+            "-s"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--prompt"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--help",
+            "-h"
+          ]
+        },
+        {
+          "names": [
+            "--version",
+            "-v"
+          ]
+        },
+        {
+          "names": [
+            "--wizard"
+          ]
+        },
+        {
+          "names": [
+            "--completions"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--log-level"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--print-logs"
+          ]
+        },
+        {
+          "names": [
+            "--fork"
+          ]
+        },
+        {
+          "names": [
+            "--model",
+            "-m"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--agent"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--port"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--hostname"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--mdns"
+          ]
+        },
+        {
+          "names": [
+            "--mdns-domain"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--cors"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--pure"
+          ]
         }
       ]
     },
@@ -349,6 +1010,437 @@
           "flag": "--no-custom-instructions",
           "about": "Ignore instruction files"
         }
+      ],
+      "options": [
+        {
+          "names": [
+            "--acp"
+          ]
+        },
+        {
+          "names": [
+            "--add-dir"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--add-github-mcp-tool"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--add-github-mcp-toolset"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--additional-mcp-config"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--agent"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--allow-all"
+          ]
+        },
+        {
+          "names": [
+            "--allow-all-mcp-server-instructions"
+          ]
+        },
+        {
+          "names": [
+            "--allow-all-paths"
+          ]
+        },
+        {
+          "names": [
+            "--allow-all-tools"
+          ]
+        },
+        {
+          "names": [
+            "--allow-all-urls"
+          ]
+        },
+        {
+          "names": [
+            "--allow-tool"
+          ],
+          "takes": "optional-values"
+        },
+        {
+          "names": [
+            "--allow-url"
+          ],
+          "takes": "optional-values"
+        },
+        {
+          "names": [
+            "--assisted-approval"
+          ]
+        },
+        {
+          "names": [
+            "--attachment"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--auto-tier"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--autopilot"
+          ]
+        },
+        {
+          "names": [
+            "--available-tools"
+          ],
+          "takes": "optional-values"
+        },
+        {
+          "names": [
+            "--banner"
+          ]
+        },
+        {
+          "names": [
+            "--bash-env"
+          ],
+          "takes": "optional"
+        },
+        {
+          "names": [
+            "-C"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--connect"
+          ],
+          "takes": "optional"
+        },
+        {
+          "names": [
+            "--context"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--continue"
+          ]
+        },
+        {
+          "names": [
+            "--deny-tool"
+          ],
+          "takes": "optional-values"
+        },
+        {
+          "names": [
+            "--deny-url"
+          ],
+          "takes": "optional-values"
+        },
+        {
+          "names": [
+            "--disable-builtin-mcps"
+          ]
+        },
+        {
+          "names": [
+            "--disable-client-telemetry"
+          ]
+        },
+        {
+          "names": [
+            "--disable-mcp-server"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--disallow-temp-dir"
+          ]
+        },
+        {
+          "names": [
+            "--dynamic-retrieval"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--enable-all-github-mcp-tools"
+          ]
+        },
+        {
+          "names": [
+            "--enable-mcp-server"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--enable-memory"
+          ]
+        },
+        {
+          "names": [
+            "--excluded-tools"
+          ],
+          "takes": "optional-values"
+        },
+        {
+          "names": [
+            "--experimental"
+          ]
+        },
+        {
+          "names": [
+            "--extension-sdk-path"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--fleet"
+          ]
+        },
+        {
+          "names": [
+            "-h",
+            "--help"
+          ]
+        },
+        {
+          "names": [
+            "-i",
+            "--interactive"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--log-dir"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--log-level"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--max-ai-credits"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--max-autopilot-continues"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--mcp-github-auth"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--mode"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--model"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--mouse"
+          ],
+          "takes": "optional"
+        },
+        {
+          "names": [
+            "-n",
+            "--name"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--no-ask-user"
+          ]
+        },
+        {
+          "names": [
+            "--no-auto-update"
+          ]
+        },
+        {
+          "names": [
+            "--no-bash-env"
+          ]
+        },
+        {
+          "names": [
+            "--no-color"
+          ]
+        },
+        {
+          "names": [
+            "--no-custom-instructions"
+          ]
+        },
+        {
+          "names": [
+            "--no-eager-powershell-resolution"
+          ]
+        },
+        {
+          "names": [
+            "--no-experimental"
+          ]
+        },
+        {
+          "names": [
+            "--no-mouse"
+          ]
+        },
+        {
+          "names": [
+            "--output-format"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--plan"
+          ]
+        },
+        {
+          "names": [
+            "--plugin-dir"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "-p",
+            "--prompt"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--reasoning-effort"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "-r",
+            "--resume"
+          ],
+          "takes": "optional"
+        },
+        {
+          "names": [
+            "--sandbox"
+          ]
+        },
+        {
+          "names": [
+            "--screen-reader"
+          ]
+        },
+        {
+          "names": [
+            "--secret-env-vars"
+          ],
+          "takes": "optional-values"
+        },
+        {
+          "names": [
+            "--session-id"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--share"
+          ],
+          "takes": "optional"
+        },
+        {
+          "names": [
+            "--share-gist"
+          ]
+        },
+        {
+          "names": [
+            "-s",
+            "--silent"
+          ]
+        },
+        {
+          "names": [
+            "--stream"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--sync-session"
+          ],
+          "takes": "optional"
+        },
+        {
+          "names": [
+            "--trust-folder"
+          ]
+        },
+        {
+          "names": [
+            "--usage-output-file"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "-v",
+            "--version"
+          ]
+        },
+        {
+          "names": [
+            "--yolo"
+          ]
+        }
       ]
     },
     {
@@ -419,6 +1511,158 @@
         {
           "flag": "--print",
           "about": "Print the answer and exit"
+        }
+      ],
+      "options": [
+        {
+          "names": [
+            "-v",
+            "--version"
+          ]
+        },
+        {
+          "names": [
+            "--api-key"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "-H",
+            "--header"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "-e",
+            "--endpoint"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "-p",
+            "--print"
+          ]
+        },
+        {
+          "names": [
+            "--output-format"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--stream-partial-output"
+          ]
+        },
+        {
+          "names": [
+            "--mode"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--plan"
+          ]
+        },
+        {
+          "names": [
+            "--resume"
+          ],
+          "takes": "optional"
+        },
+        {
+          "names": [
+            "--continue"
+          ]
+        },
+        {
+          "names": [
+            "--model"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--list-models"
+          ]
+        },
+        {
+          "names": [
+            "-f",
+            "--force"
+          ]
+        },
+        {
+          "names": [
+            "--yolo"
+          ]
+        },
+        {
+          "names": [
+            "--auto-review"
+          ]
+        },
+        {
+          "names": [
+            "--sandbox"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--approve-mcps"
+          ]
+        },
+        {
+          "names": [
+            "--trust"
+          ]
+        },
+        {
+          "names": [
+            "--workspace"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--add-dir"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--plugin-dir"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "-w",
+            "--worktree"
+          ],
+          "takes": "optional"
+        },
+        {
+          "names": [
+            "--worktree-base"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--skip-worktree-setup"
+          ]
+        },
+        {
+          "names": [
+            "-h",
+            "--help"
+          ]
         }
       ]
     },
@@ -496,6 +1740,253 @@
         {
           "flag": "--print",
           "about": "Print the answer and exit"
+        }
+      ],
+      "options": [
+        {
+          "names": [
+            "--provider"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--model"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--api-key"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--system-prompt"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--append-system-prompt"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--mode"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--print",
+            "-p"
+          ]
+        },
+        {
+          "names": [
+            "--continue",
+            "-c"
+          ]
+        },
+        {
+          "names": [
+            "--resume",
+            "-r"
+          ]
+        },
+        {
+          "names": [
+            "--session"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--session-id"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--fork"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--session-dir"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--no-session"
+          ]
+        },
+        {
+          "names": [
+            "--name",
+            "-n"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--models"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--no-tools",
+            "-nt"
+          ]
+        },
+        {
+          "names": [
+            "--no-builtin-tools",
+            "-nbt"
+          ]
+        },
+        {
+          "names": [
+            "--tools",
+            "-t"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--exclude-tools",
+            "-xt"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--thinking"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--extension",
+            "-e"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--no-extensions",
+            "-ne"
+          ]
+        },
+        {
+          "names": [
+            "--no-mcp"
+          ]
+        },
+        {
+          "names": [
+            "--skill"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--no-skills",
+            "-ns"
+          ]
+        },
+        {
+          "names": [
+            "--prompt-template"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--no-prompt-templates",
+            "-np"
+          ]
+        },
+        {
+          "names": [
+            "--theme"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--use-theme"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--no-themes"
+          ]
+        },
+        {
+          "names": [
+            "--no-context-files",
+            "-nc"
+          ]
+        },
+        {
+          "names": [
+            "--export"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--list-models"
+          ],
+          "takes": "optional"
+        },
+        {
+          "names": [
+            "--verbose"
+          ]
+        },
+        {
+          "names": [
+            "--tui-mode"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--approve",
+            "-a"
+          ]
+        },
+        {
+          "names": [
+            "--no-approve",
+            "-na"
+          ]
+        },
+        {
+          "names": [
+            "--offline"
+          ]
+        },
+        {
+          "names": [
+            "--help",
+            "-h"
+          ]
+        },
+        {
+          "names": [
+            "--version",
+            "-v"
+          ]
         }
       ]
     },
@@ -590,6 +2081,274 @@
           "value": "name",
           "about": "Work in a new git worktree"
         }
+      ],
+      "options": [
+        {
+          "names": [
+            "--add-dir"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--agent"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--agents"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--allow",
+            "--allowedTools",
+            "--allowed-tools"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--always-approve"
+          ]
+        },
+        {
+          "names": [
+            "-c",
+            "--continue"
+          ]
+        },
+        {
+          "names": [
+            "--cwd"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--debug"
+          ]
+        },
+        {
+          "names": [
+            "--debug-file"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--deny",
+            "--disallowedTools"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--disable-web-search"
+          ]
+        },
+        {
+          "names": [
+            "--disallowed-tools"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--fork-session"
+          ]
+        },
+        {
+          "names": [
+            "--fullscreen"
+          ]
+        },
+        {
+          "names": [
+            "-h",
+            "--help"
+          ]
+        },
+        {
+          "names": [
+            "--include-partial-messages"
+          ]
+        },
+        {
+          "names": [
+            "--json-schema"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--leader-socket"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "-m",
+            "--model"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--max-turns"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--memory-flush"
+          ]
+        },
+        {
+          "names": [
+            "--minimal"
+          ]
+        },
+        {
+          "names": [
+            "--no-alt-screen"
+          ]
+        },
+        {
+          "names": [
+            "--no-memory"
+          ]
+        },
+        {
+          "names": [
+            "--no-plan"
+          ]
+        },
+        {
+          "names": [
+            "--no-subagents"
+          ]
+        },
+        {
+          "names": [
+            "--oauth"
+          ]
+        },
+        {
+          "names": [
+            "--output-format"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "-p",
+            "--single"
+          ],
+          "takes": "optional"
+        },
+        {
+          "names": [
+            "--permission-mode"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--prompt-file"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--prompt-json"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "-r",
+            "--resume"
+          ],
+          "takes": "optional"
+        },
+        {
+          "names": [
+            "--reasoning-effort",
+            "--effort"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--restore-code"
+          ]
+        },
+        {
+          "names": [
+            "--rules"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "-s",
+            "--session-id"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--sandbox"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--system-prompt-file"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--system-prompt-override",
+            "--system-prompt"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--tools"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "-v",
+            "--version"
+          ]
+        },
+        {
+          "names": [
+            "--verbatim"
+          ]
+        },
+        {
+          "names": [
+            "-w",
+            "--worktree"
+          ],
+          "takes": "optional"
+        },
+        {
+          "names": [
+            "--worktree-ref",
+            "--ref"
+          ],
+          "takes": "value"
+        }
       ]
     },
     {
@@ -635,6 +2394,109 @@
           "about": "Load skills from here",
           "repeats": true
         }
+      ],
+      "options": [
+        {
+          "names": [
+            "-V",
+            "--version"
+          ]
+        },
+        {
+          "names": [
+            "-h",
+            "--help"
+          ]
+        },
+        {
+          "names": [
+            "-S",
+            "--session",
+            "-r",
+            "--resume"
+          ],
+          "takes": "optional"
+        },
+        {
+          "names": [
+            "-c",
+            "--continue"
+          ]
+        },
+        {
+          "names": [
+            "-m",
+            "--model"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "-p",
+            "--prompt"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--output-format"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "-y",
+            "--yolo",
+            "--yes",
+            "--auto-approve"
+          ]
+        },
+        {
+          "names": [
+            "--auto"
+          ]
+        },
+        {
+          "names": [
+            "--plan"
+          ]
+        },
+        {
+          "names": [
+            "--skills-dir"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--agent"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--agent-file"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--add-dir"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--environment"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--environment-cwd"
+          ],
+          "takes": "value"
+        }
       ]
     },
     {
@@ -678,6 +2540,91 @@
         {
           "flag": "--disable-builtin-skills",
           "about": "No built-in skills"
+        }
+      ],
+      "options": [
+        {
+          "names": [
+            "-v",
+            "--version"
+          ]
+        },
+        {
+          "names": [
+            "--settings"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--append-system-prompt"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--append-system-prompt-file"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "-r",
+            "--resume"
+          ],
+          "takes": "optional"
+        },
+        {
+          "names": [
+            "--last"
+          ]
+        },
+        {
+          "names": [
+            "--fork"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--cwd"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "-w",
+            "--worktree"
+          ],
+          "takes": "optional"
+        },
+        {
+          "names": [
+            "--worktree-dir"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--auto"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--use-spec"
+          ]
+        },
+        {
+          "names": [
+            "--disable-builtin-skills"
+          ]
+        },
+        {
+          "names": [
+            "-h",
+            "--help"
+          ]
         }
       ]
     },
@@ -738,6 +2685,221 @@
         {
           "flag": "--no-notifications",
           "about": "No notifications"
+        }
+      ],
+      "options": [
+        {
+          "names": [
+            "--visibility"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "-V",
+            "-v",
+            "--version"
+          ]
+        },
+        {
+          "names": [
+            "--notifications"
+          ]
+        },
+        {
+          "names": [
+            "--no-notifications"
+          ]
+        },
+        {
+          "names": [
+            "--color"
+          ]
+        },
+        {
+          "names": [
+            "--no-color"
+          ]
+        },
+        {
+          "names": [
+            "--settings-file"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--log-level"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--log-file"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--ide"
+          ]
+        },
+        {
+          "names": [
+            "--no-ide"
+          ]
+        },
+        {
+          "names": [
+            "--mcp-config"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "-m",
+            "--mode"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--features"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--fast"
+          ]
+        },
+        {
+          "names": [
+            "--executor"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--runner-dir"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--no-tui"
+          ]
+        },
+        {
+          "names": [
+            "--share"
+          ]
+        },
+        {
+          "names": [
+            "--desktop"
+          ]
+        },
+        {
+          "names": [
+            "--share-network"
+          ]
+        },
+        {
+          "names": [
+            "--amp-env"
+          ]
+        },
+        {
+          "names": [
+            "--remote-control-terminal"
+          ]
+        },
+        {
+          "names": [
+            "--no-remote-control-terminal"
+          ]
+        },
+        {
+          "names": [
+            "-x",
+            "--execute"
+          ],
+          "takes": "optional"
+        },
+        {
+          "names": [
+            "-ox",
+            "--orb-execute"
+          ]
+        },
+        {
+          "names": [
+            "--attach"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--project"
+          ],
+          "takes": "optional"
+        },
+        {
+          "names": [
+            "--orb-size"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--orb-provider"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--title"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--stream-json"
+          ]
+        },
+        {
+          "names": [
+            "--stream-json-thinking"
+          ]
+        },
+        {
+          "names": [
+            "--stream-json-input"
+          ]
+        },
+        {
+          "names": [
+            "--plugin-ready-timeout"
+          ],
+          "takes": "optional"
+        },
+        {
+          "names": [
+            "--timings"
+          ]
+        },
+        {
+          "names": [
+            "--no-archive-after-execute"
+          ]
+        },
+        {
+          "names": [
+            "-l",
+            "--label"
+          ],
+          "takes": "value"
         }
       ]
     },
@@ -800,6 +2962,139 @@
           "flag": "--settings",
           "value": "settings",
           "about": "Settings for this session only"
+        }
+      ],
+      "options": [
+        {
+          "names": [
+            "--add-dir"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--agent"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "-c",
+            "--continue"
+          ]
+        },
+        {
+          "names": [
+            "-r",
+            "--conversation",
+            "--resume"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--dangerously-skip-permissions"
+          ]
+        },
+        {
+          "names": [
+            "--disable-slash-commands"
+          ]
+        },
+        {
+          "names": [
+            "--effort"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--input-format"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--json-schema"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--log-file"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--mode"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--model"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--new-project"
+          ]
+        },
+        {
+          "names": [
+            "--output-format"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "-p",
+            "--print",
+            "--prompt"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--print-timeout"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--project"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "-i",
+            "--prompt-interactive"
+          ],
+          "takes": "value"
+        },
+        {
+          "names": [
+            "--remote-agent"
+          ]
+        },
+        {
+          "names": [
+            "--remote-control"
+          ]
+        },
+        {
+          "names": [
+            "--sandbox"
+          ]
+        },
+        {
+          "names": [
+            "--settings"
+          ],
+          "takes": "value"
         }
       ]
     }

@@ -533,8 +533,9 @@ secret/history audit. See `PUBLISHING.md` for that release boundary.
    1 to 32, each one visible line of at most 1024 characters and bytes, signed with the rest):
    each one word, bare when it's only `[A-Za-z0-9_@%+=:,./-]`, else in single quotes, a leading
    `~/` left outside them (`shell_word`), so the shell expands nothing else in it. The
-   arguments rakumux.com suggests are the contract's `agent-commands.json`, generated from
-   `integrations/commands.rs` (a session-core test fails when they differ;
+   arguments rakumux.com suggests, and the options it checks them against (every one each
+   agent's `--help` lists, `AgentCommand::accepts`), are the contract's `agent-commands.json`,
+   generated from `integrations/commands.rs` (a session-core test fails when they differ;
    `RAKUMUX_UPDATE_CONTRACTS=1` rewrites it). It reports `created` with the session's id and name
    (`POST /api/v1/feed/new-sessions/status`), or `failed`: `folder_unknown` (no listed folder
    of that name, or several without `folder_session` saying which), `refused` (the daemon's

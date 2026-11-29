@@ -1,7 +1,8 @@
 //! The coding agents' command lines, for heartbeats: the program that starts
 //! each, how it takes a prompt as it starts, the arguments worth suggesting,
-//! and those that let it run with nobody there to answer it. Each agent's are
-//! in `integrations/<agent>/command.rs`, from its own `--help`.
+//! those that let it run with nobody there to answer it, and every option it
+//! takes. Each agent's are in `integrations/<agent>/command.rs`, from its own
+//! `--help`.
 //!
 //! A run's command is the heartbeat's with its prompt as the last argument
 //! ([`with_prompt`]): `claude --dangerously-skip-permissions -- "<prompt>"`.
@@ -85,6 +86,63 @@ impl Argument {
     }
 }
 
+/// What an option takes after it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Takes {
+    /// Nothing: a switch.
+    Nothing,
+    /// One value.
+    Value,
+    /// One value, or none.
+    Optional,
+    /// One value or more.
+    Values,
+    /// Any number of values, none too.
+    OptionalValues,
+}
+
+/// An option an agent's command line takes, by every name it has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Accepted {
+    pub names: &'static [&'static str],
+    pub takes: Takes,
+}
+
+const fn bare(names: &'static [&'static str]) -> Accepted {
+    Accepted {
+        names,
+        takes: Takes::Nothing,
+    }
+}
+
+const fn valued(names: &'static [&'static str]) -> Accepted {
+    Accepted {
+        names,
+        takes: Takes::Value,
+    }
+}
+
+const fn maybe(names: &'static [&'static str]) -> Accepted {
+    Accepted {
+        names,
+        takes: Takes::Optional,
+    }
+}
+
+const fn many(names: &'static [&'static str]) -> Accepted {
+    Accepted {
+        names,
+        takes: Takes::Values,
+    }
+}
+
+const fn maybe_many(names: &'static [&'static str]) -> Accepted {
+    Accepted {
+        names,
+        takes: Takes::OptionalValues,
+    }
+}
+
 /// An agent's command line.
 #[derive(Debug, PartialEq, Eq)]
 pub struct AgentCommand {
@@ -102,6 +160,11 @@ pub struct AgentCommand {
     /// Arguments with which it doesn't stop to ask.
     pub unattended: &'static str,
     pub arguments: &'static [Argument],
+    /// Every option it takes as it starts, from its own `--help` (and, where
+    /// it hides some, those it was seen to take): what rakumux.com checks the
+    /// arguments of a new session against. Empty when not known: nothing is
+    /// checked.
+    pub accepts: &'static [Accepted],
 }
 
 impl AgentCommand {
@@ -113,6 +176,13 @@ impl AgentCommand {
     /// The argument `flag` names.
     pub fn argument(&self, flag: &str) -> Option<&'static Argument> {
         self.arguments.iter().find(|known| known.flag == flag)
+    }
+
+    /// The option one of whose names is `name`.
+    pub fn accepted(&self, name: &str) -> Option<&'static Accepted> {
+        self.accepts
+            .iter()
+            .find(|known| known.names.contains(&name))
     }
 }
 
@@ -136,6 +206,7 @@ const AIDER: AgentCommand = AgentCommand {
         option("--read", "file", "A file to read").again(),
         option("--file", "file", "A file to edit").again(),
     ],
+    accepts: &[],
 };
 
 /// The agents a heartbeat runs.
@@ -322,6 +393,13 @@ mod tests {
             agent: &'static str,
             program: &'static str,
             arguments: Vec<Listed>,
+            options: Vec<Taken>,
+        }
+        #[derive(serde::Serialize)]
+        struct Taken {
+            names: &'static [&'static str],
+            #[serde(skip_serializing_if = "Option::is_none")]
+            takes: Option<&'static str>,
         }
         #[derive(serde::Serialize)]
         struct Listed {
@@ -350,6 +428,20 @@ mod tests {
                             values: argument.values,
                             about: argument.about,
                             repeats: argument.repeats,
+                        })
+                        .collect(),
+                    options: known
+                        .accepts
+                        .iter()
+                        .map(|accepted| Taken {
+                            names: accepted.names,
+                            takes: match accepted.takes {
+                                Takes::Nothing => None,
+                                Takes::Value => Some("value"),
+                                Takes::Optional => Some("optional"),
+                                Takes::Values => Some("values"),
+                                Takes::OptionalValues => Some("optional-values"),
+                            },
                         })
                         .collect(),
                 }
@@ -397,6 +489,45 @@ mod tests {
             flags.sort();
             flags.dedup();
             assert_eq!(flags.len(), known.arguments.len(), "{}", known.label);
+        }
+    }
+
+    /// Every option an agent the feed starts takes is listed once, and what's
+    /// suggested for it is among them, a value where it takes one.
+    #[test]
+    fn the_options_agents_take_hold_what_is_suggested() {
+        for (_, label) in CONTRACT_AGENTS {
+            let known = agent(label).unwrap_or_else(|| panic!("{label}"));
+            assert!(!known.accepts.is_empty(), "{label}");
+            let mut names: Vec<_> = known.accepts.iter().flat_map(|a| a.names).collect();
+            assert!(
+                names
+                    .iter()
+                    .all(|name| name.starts_with('-') && !name.contains(['=', ' '])),
+                "{label}"
+            );
+            let all = names.len();
+            names.sort();
+            names.dedup();
+            assert_eq!(names.len(), all, "{label}: a name listed twice");
+            for argument in known.arguments {
+                let accepted = known
+                    .accepted(argument.flag)
+                    .unwrap_or_else(|| panic!("{label} {}", argument.flag));
+                match argument.value {
+                    Some(_) => {
+                        assert_ne!(accepted.takes, Takes::Nothing, "{label} {}", argument.flag)
+                    }
+                    None => assert!(
+                        matches!(
+                            accepted.takes,
+                            Takes::Nothing | Takes::Optional | Takes::OptionalValues
+                        ),
+                        "{label} {}",
+                        argument.flag
+                    ),
+                }
+            }
         }
     }
 }

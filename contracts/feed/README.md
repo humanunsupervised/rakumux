@@ -267,7 +267,7 @@ conformance tests, not an HTTP server, database or local runtime.
   visible line of at most 1024 characters and bytes, signed with the rest): the machine passes
   each to the agent as one argument, quoted so its shell expands nothing in it but a leading `~`
   (`~/notes` is the home folder's). What each agent takes is in `agent-commands.json` (below),
-  for pages to suggest; a machine passes any argument on, known or not. It reports `new-session-status` (only the request's own machine, only a pending
+  for pages to suggest and check; a machine passes any argument on, known or not. It reports `new-session-status` (only the request's own machine, only a pending
   request, or one that expired while the machine was starting it, whose first prompt went
   when it expired): `created` with the session it started (`{id, name}`), which its next session list
   shows, or `failed` with why: `folder_unknown` (no listed folder of that name now, or several
@@ -539,14 +539,19 @@ token's subject, never a body field.
 ## Agents' arguments
 
 [`agent-commands.json`](agent-commands.json) lists, for each agent a new session can start, the
-program the machine runs for it and the arguments worth suggesting as the user writes them
-(`{version: 1, agents: [{agent, program, arguments: [{flag, value?, values?, about, repeats?}]}]}`:
+program the machine runs for it, the arguments worth suggesting as the user writes them, and
+every option its command line takes
+(`{version: 1, agents: [{agent, program, arguments: [{flag, value?, values?, about, repeats?}], options: [{names, takes?}]}]}`:
 `value` names what an option takes, absent for a switch; `values`, the values it's known to take;
-`repeats`, it may be given more than once). It is generated from Rakumux's own table
+`repeats`, it may be given more than once). `options` holds each option the agent's own `--help`
+lists (and the few it hides that it was seen to take), by all its names (`["-m", "--model"]`),
+with what follows it: `value`, `optional` (a value or none), `values` (one or more), `optional-values`
+(any number), absent for a switch; pages refuse an argument that isn't one of them, or a word
+that isn't one's value, and take `--name=value` too. It is generated from Rakumux's own table
 (`integrations/commands.rs`, the one the TUI's New heartbeat form suggests from), and a Rakumux
 test fails when they differ (`RAKUMUX_UPDATE_CONTRACTS=1` rewrites it). It is not part of the
-wire: pages show agents by their program's name and suggest from it, and a machine passes any
-argument on.
+wire: pages show agents by their program's name, suggest from it and check against it, and a
+machine passes any argument on.
 
 ## What is not in it
 
