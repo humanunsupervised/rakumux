@@ -1561,6 +1561,8 @@ impl App {
                         FooterKey::Account => self.open_account_dialog(),
                         FooterKey::Feed => self.toggle_feed(),
                         FooterKey::Workspace => self.open_workspaces(),
+                        FooterKey::Upgrade => self.open_link(super::links::LinkDialog::Upgrade),
+                        FooterKey::GitHub => self.open_link(super::links::LinkDialog::GitHub),
                     }
                     return;
                 }

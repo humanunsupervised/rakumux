@@ -1982,8 +1982,11 @@ column isn't on screen (hidden, or the Tabs layout), `f ≡ Inbox` (it does what
 arrived since the feed was last on screen: memory only, `FeedStore::unseen`, counted while the
 account's feed is on), `? Help` and `, Settings`, then the
 Rakumux account: `a Sign in` while signed out (a tap asks for a sign-in code
-at once), `a ✓ Signed in` while signed in (a tap opens the account dialog); `Ctrl-\` alone in
-session mode; and last, quieter, this Rakumux's version (`v0.1.37`, a
+at once), `a ✓ Signed in` while signed in (a tap opens the account dialog), then two links
+without keys, coloured apart from the buttons (`components/footer.rs::link_style`): `Upgrade plan`
+(the accent) and `GitHub` (a dark chip), each a dialog (`AppMode::Link`, `app/links.rs`): Upgrade to
+Pro, what Pro adds and `https://rakumux.com/plan`, or the repository's URL; `c` copies it over OSC 52
+(a terminal can't open a browser for us); `Ctrl-\` alone in session mode; and last, quieter, this Rakumux's version (`v0.1.37`, a
 local build's `v0.1.0`). In Rakumux mode, just left of the buttons, a **tip** (`app/tips.rs`, `App::tip`): a key and what it does (`T terminal
 panel`, `f every agent's replies`, `t rtop: what sessions use`, the Rakumux key's `session or
 Rakumux mode`, `U update (sessions stay up)`, `e where it changed files`, `v Master detail or
@@ -1999,7 +2002,7 @@ the label off centre, as the buttons may, but never cut the session or the messa
 button (and the tip moves none): each shows only while it fits whole, a column or two clear around
 it. When the row is
 short the tip goes first (it shows only while the version does), then the version, then the session gives way (to its name alone, then nothing), then the message is cut, then
-buttons go from the right (the account, Settings, Help, then the Inbox's, which carries the
+buttons go from the right (the links, the account, Settings, Help, then the Inbox's, which carries the
 count); the label never goes, a long name cut.
 Help and Settings list every key; Settings runs them. A welcome tour
 (`components/welcome.rs`, `AppMode::Welcome`) opens on startup until its "Don't show this on

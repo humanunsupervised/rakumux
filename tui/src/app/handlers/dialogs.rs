@@ -33,6 +33,7 @@ pub async fn handle_dialog_key(app: &mut App, key: KeyEvent) -> AppResult {
         }
         AppMode::Welcome(_) => handle_welcome_key(app, key),
         AppMode::PhoneOffer => handle_phone_offer_key(app, key),
+        AppMode::Link(_) => handle_link_key(app, key),
         AppMode::Sprite(_) => handle_sprite_key(app, key),
         AppMode::Pairing(_) => handle_pairing_key(app, key),
         AppMode::Account(_) => handle_account_key(app, key),
@@ -194,6 +195,15 @@ fn handle_confirm_key(app: &mut App, key: KeyEvent) {
 /// "Use Rakumux from your phone?": `y`/Enter turns phone access on and
 /// shows how to pair, `n`/Esc declines (`rakumux remote on` can turn it on
 /// later).
+/// A footer link's dialog: `c` copies its URL, Esc (Enter, `q`) closes it.
+fn handle_link_key(app: &mut App, key: KeyEvent) {
+    match key.code {
+        KeyCode::Char('c') | KeyCode::Char('C') => app.copy_link(),
+        KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => app.mode = AppMode::Normal,
+        _ => {}
+    }
+}
+
 fn handle_phone_offer_key(app: &mut App, key: KeyEvent) {
     match key.code {
         KeyCode::Enter | KeyCode::Char('y') | KeyCode::Char('Y') => app.turn_phone_access_on(),

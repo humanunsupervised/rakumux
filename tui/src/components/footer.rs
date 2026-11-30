@@ -11,19 +11,22 @@
 //! that arrived since it was last on screen) while the left column, whose
 //! own tab shows it, isn't on screen, Help (`?`), Settings
 //! (`,`), then the Rakumux account: Sign in while signed out, `✓ Signed in`
-//! (the account dialog) while signed in. In session mode the Rakumux key
+//! (the account dialog) while signed in, then two links coloured apart
+//! from the buttons: `Upgrade plan` (Pro on rakumux.com) and `GitHub`, each
+//! a dialog with its URL to copy. In session mode the Rakumux key
 //! alone, the way out. Settings lists every key. Last, at the far right, quieter, this Rakumux's version
 //! (`v0.1.37`; a local build's says `v0.1.0`). In Rakumux mode, just left of
 //! the buttons, the day's tip (`app::tips`): a click on it shows the next
 //! one.
 //!
 //! The footer never wraps or grows: when the row is short the tip goes
-//! first (it shows only while the version does), then the version (each shows
+//! first (it shows only while the version does), then the version, then the
+//! links (before the session or the message is cut; each shows
 //! only while every button, the session and the message keep their place
 //! whole; it and the tip may take the label off centre), then the session
 //! gives way next (to its mark and name, then nothing), then the message is
 //! cut (down to [`MIN_MESSAGE`] columns), then buttons are dropped from the
-//! right (the account, Settings, Help, then the Feed's: it carries the
+//! right (the links, the account, Settings, Help, then the Feed's: it carries the
 //! count and is the one tap that shows the feed). The label always shows:
 //! centred on the row while it clears the left and what's on the right (the
 //! tip, the buttons, the version), else between them, a long name cut.
@@ -88,6 +91,11 @@ pub struct Button {
     pub target: FooterKey,
 }
 
+/// The links at the right of Rakumux mode's buttons, without keys and
+/// coloured apart from them: `Upgrade plan` and `GitHub`.
+const UPGRADE_LABEL: &str = "Upgrade plan";
+const GITHUB_LABEL: &str = "GitHub";
+
 impl Button {
     fn new(keys: impl Into<String>, label: impl Into<String>, target: FooterKey) -> Self {
         Self {
@@ -97,11 +105,23 @@ impl Button {
         }
     }
 
-    /// Columns it takes: ` keys label `, or ` keys ` without a label.
+    /// Whether it's a link (no keys), the first to go short of room.
+    fn is_link(&self) -> bool {
+        self.keys.is_empty()
+    }
+
+    /// A link: a label alone, no keys.
+    fn link(label: &str, target: FooterKey) -> Self {
+        Self::new("", label, target)
+    }
+
+    /// Columns it takes: ` keys label `, ` keys ` without a label, or
+    /// ` label ` without keys.
     fn width(&self) -> usize {
-        match str_width(&self.label) {
-            0 => str_width(&self.keys) + 2,
-            label => str_width(&self.keys) + label + 3,
+        match (str_width(&self.keys), str_width(&self.label)) {
+            (keys, 0) => keys + 2,
+            (0, label) => label + 2,
+            (keys, label) => keys + label + 3,
         }
     }
 }
@@ -324,7 +344,8 @@ pub fn centre_label(app: &App, room: usize) -> Span<'static> {
 
 /// The footer's buttons: the feed, Help and Settings in Rakumux mode, and
 /// the Rakumux account at the right (once it was checked): Sign in while
-/// signed out, `✓ Signed in` while signed in; in session mode the Rakumux
+/// signed out, `✓ Signed in` while signed in, then the links `Upgrade plan`
+/// and `GitHub` (their dialogs show the URL to copy); in session mode the Rakumux
 /// key alone, the way out (the rest are a tap away from there). Nothing while typing a filter (those keys type) or
 /// while a dialog is open.
 pub fn buttons(app: &App) -> Vec<Button> {
@@ -354,6 +375,8 @@ pub fn buttons(app: &App) -> Vec<Button> {
                 }
                 AccountStatus::Unknown => {}
             }
+            buttons.push(Button::link(UPGRADE_LABEL, FooterKey::Upgrade));
+            buttons.push(Button::link(GITHUB_LABEL, FooterKey::GitHub));
             buttons
         }
         Focus::Session | Focus::Terminal => {
@@ -383,6 +406,19 @@ fn button_styles(focus: Focus) -> (Style, Style) {
     (chip.fg(key).add_modifier(Modifier::BOLD), chip.fg(label))
 }
 
+/// A link's style, apart from the buttons with keys: `Upgrade plan` bold
+/// dark ink on the accent, `GitHub` light ink on a dark chip.
+fn link_style(target: FooterKey) -> Style {
+    let p = theme::palette();
+    match target {
+        FooterKey::Upgrade => Style::default()
+            .bg(p.accent_primary)
+            .fg(p.background)
+            .add_modifier(Modifier::BOLD),
+        _ => Style::default().bg(p.background).fg(p.text_primary),
+    }
+}
+
 /// Add `buttons` to `spans`, the first at column `x`. Returns where each
 /// one is.
 fn push_buttons(
@@ -406,7 +442,12 @@ fn push_buttons(
             Hit::FooterKey(button.target),
         ));
         x += width;
-        if button.label.is_empty() {
+        if button.keys.is_empty() {
+            spans.push(Span::styled(
+                format!(" {} ", button.label),
+                link_style(button.target),
+            ));
+        } else if button.label.is_empty() {
             spans.push(Span::styled(format!(" {} ", button.keys), key_style));
         } else {
             spans.push(Span::styled(format!(" {}", button.keys), key_style));
@@ -611,7 +652,7 @@ fn footer_on(app: &App, width: usize, day: i32) -> (Line<'static>, Vec<FooterTar
     let label = centre_label(app, width);
     let label_width = str_width(&label.content);
     let message = message(app);
-    let buttons = buttons(app);
+    let mut buttons = buttons(app);
     // In the Tabs layout, which has no left column for them, the workspaces'
     // tabs take the session's place at the left.
     let tabs = (app.session_layout() == SessionLayout::Tabs && app.has_workspaces())
@@ -637,6 +678,11 @@ fn footer_on(app: &App, width: usize, day: i32) -> (Line<'static>, Vec<FooterTar
         };
         session + separator + message
     };
+    // The links go before the session or the message would be cut.
+    let (kept, room) = keep_buttons(width, label_width, spans_width(&message), &buttons);
+    if kept < buttons.len() || room < wanted {
+        buttons.retain(|button| !button.is_link());
+    }
     // Everything keeps its place in `rest` columns with `buttons`.
     let whole = |rest: usize, buttons: &[Button]| {
         let (kept, room) = keep_buttons(rest, label_width, spans_width(&message), buttons);
@@ -944,8 +990,13 @@ mod tests {
         row
     }
 
-    /// Rakumux mode's buttons, signed in: 50 columns with the space after.
-    const ALL_BUTTONS: &str = " f ≡ Inbox   ? Help   , Settings   a ✓ Signed in  ";
+    /// Rakumux mode's buttons, signed in, and the links: 74 columns with
+    /// the space after.
+    const ALL_BUTTONS: &str =
+        " f ≡ Inbox   ? Help   , Settings   a ✓ Signed in   Upgrade plan   GitHub  ";
+
+    /// The links after the buttons, with the space after.
+    const LINKS: &str = " Upgrade plan   GitHub  ";
 
     /// The way out of session mode: 9 columns with the space after.
     const WAY_OUT: &str = " Ctrl-\\  ";
@@ -970,23 +1021,23 @@ mod tests {
         let session = " session: ● api";
         let label = " Launch plans ";
         assert_eq!(
-            line(&h, 160),
+            line(&h, 190),
             row(&[
                 (0, session),
-                (73, label),
-                (103, ALL_BUTTONS),
-                (153, VERSION)
+                (88, label),
+                (109, ALL_BUTTONS),
+                (183, VERSION)
             ])
         );
         // The version takes the label off centre…
         assert_eq!(
-            line(&h, 100),
-            row(&[(0, session), (28, label), (43, ALL_BUTTONS), (93, VERSION)])
+            line(&h, 125),
+            row(&[(0, session), (29, label), (44, ALL_BUTTONS), (118, VERSION)])
         );
         // …and goes when it doesn't fit beside everything else whole.
         assert_eq!(
-            line(&h, 86),
-            row(&[(0, session), (21, label), (36, ALL_BUTTONS)])
+            line(&h, 111),
+            row(&[(0, session), (22, label), (37, ALL_BUTTONS)])
         );
         let phone = " f ≡ Inbox   ? Help  ";
         assert_eq!(line(&h, 45), row(&[(0, " ● api"), (9, label), (24, phone)]));
@@ -1049,6 +1100,14 @@ mod tests {
                 for x in 2..width + 2 {
                     let cell = buffer.get(x, 1);
                     if buttons.iter().any(|b| x >= b.x && x < b.right()) {
+                        // The links, coloured apart from the buttons.
+                        let links = [FooterKey::Upgrade, FooterKey::GitHub].map(link_style);
+                        if links
+                            .iter()
+                            .any(|s| s.bg == Some(cell.bg) && s.fg == Some(cell.fg))
+                        {
+                            continue;
+                        }
                         // A darker orange, with the same dark ink.
                         let (key, _) = button_styles(Focus::List);
                         assert_eq!(Some(cell.bg), key.bg, "{state}: col {x}");
@@ -1098,15 +1157,15 @@ mod tests {
         let p = theme::palette();
         // Rakumux mode: the session, the label in the centre, then the
         // buttons.
-        let line = footer_line(&h.app, 120);
+        let line = footer_line(&h.app, 160);
         let shown = text(&line);
         assert!(shown.starts_with(" session: ● api "), "{shown:?}");
         assert!(centred(&shown, " Launch plans "), "{shown:?}");
         assert!(
-            without_version(&shown).ends_with(" ? Help   , Settings  "),
+            without_version(&shown).ends_with(&format!(" ? Help   , Settings  {LINKS}")),
             "{shown:?}"
         );
-        assert_eq!(str_width(&shown), 120, "{shown:?}");
+        assert_eq!(str_width(&shown), 160, "{shown:?}");
         let label = line
             .spans
             .iter()
@@ -1163,18 +1222,28 @@ mod tests {
         // The account's button has its own test.
         h.app.account = crate::app::types::AccountStatus::Unknown;
         h.app.set_status("Layout: Tabs");
-        let line = text(&footer_line(&h.app, 120));
+        let line = text(&footer_line(&h.app, 160));
         assert!(
             line.starts_with(" session: ● api  Layout: Tabs "),
             "{line:?}"
         );
         assert!(centred(&line, " Launch plans "), "{line:?}");
         assert!(
+            without_version(&line).ends_with(&format!(" ? Help   , Settings  {LINKS}")),
+            "{line:?}"
+        );
+        // Short of room the links go before the session or the message
+        // is cut…
+        let line = text(&footer_line(&h.app, 100));
+        assert!(
+            line.starts_with(" session: ● api  Layout: Tabs "),
+            "{line:?}"
+        );
+        assert!(
             without_version(&line).ends_with(" ? Help   , Settings  "),
             "{line:?}"
         );
-        // Short of room the label leaves the centre, just before the
-        // buttons…
+        // …the label leaves the centre, just before the buttons…
         let line = text(&footer_line(&h.app, 80));
         assert!(
             line.starts_with(" session: ● api  Layout: Tabs   Launch plans   f ≡ Inbox "),
@@ -1414,12 +1483,12 @@ mod tests {
         // The account's button has its own test.
         h.app.account = crate::app::types::AccountStatus::Unknown;
         h.app.connection = Connection::Connecting;
-        let line = text(&footer_line(&h.app, 120));
+        let line = text(&footer_line(&h.app, 160));
         assert!(line.starts_with(" session: ● api  "), "{line:?}");
         assert!(line.contains(" connecting "), "{line:?}");
         assert!(centred(&line, " Launch plans "), "{line:?}");
         assert!(
-            without_version(&line).ends_with(" ? Help   , Settings  "),
+            without_version(&line).ends_with(&format!(" ? Help   , Settings  {LINKS}")),
             "{line:?}"
         );
         h.app.connection = Connection::Failed(ApiError::new(
@@ -1597,7 +1666,7 @@ mod tests {
         for _ in 0..12 {
             h.app.next_tip();
             let tip = tip_text(&h.app);
-            let line = text(&footer_line_on(&h.app, 140));
+            let line = text(&footer_line_on(&h.app, 170));
             assert!(line.contains(&tip), "{line:?}");
         }
     }

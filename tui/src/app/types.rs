@@ -723,6 +723,8 @@ pub enum AppMode {
         in_session: bool,
     },
     Upgrade(UpgradeDialog),
+    /// A footer link's dialog: Upgrade to Pro, or Rakumux on GitHub.
+    Link(super::links::LinkDialog),
     /// The welcome tour (first start, or `t` in Help).
     Welcome(WelcomeState),
     /// "Use Rakumux from your phone?": offered once, when Tailscale runs

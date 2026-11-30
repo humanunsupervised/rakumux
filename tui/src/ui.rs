@@ -151,6 +151,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             crate::components::welcome::draw_welcome(f, app, *state, modal_area)
         }
         AppMode::PhoneOffer => crate::components::phone_access::draw_phone_offer(f, modal_area),
+        AppMode::Link(link) => crate::components::links::draw_link(f, *link, modal_area),
         AppMode::Sprite(dialog) => crate::components::sprite::draw_sprite(f, modal_area, dialog),
         AppMode::Pairing(dialog) => {
             crate::components::phone_access::draw_pairing(f, dialog, modal_area)
@@ -340,7 +341,25 @@ mod tests {
                         .map(|(area, _)| *area)
                         .collect();
                     assert_eq!(buttons.is_empty(), key.is_some());
+                    // The links have colours of their own.
+                    let links: Vec<Rect> = h
+                        .app
+                        .hits
+                        .iter()
+                        .filter(|(_, hit)| {
+                            matches!(
+                                hit,
+                                Hit::FooterKey(
+                                    crate::app::FooterKey::Upgrade | crate::app::FooterKey::GitHub
+                                )
+                            )
+                        })
+                        .map(|(area, _)| *area)
+                        .collect();
                     for x in 0..width {
+                        if links.iter().any(|b| x >= b.x && x < b.right()) {
+                            continue;
+                        }
                         let cell = terminal.backend().buffer().get(x, height - 1);
                         let on_button = buttons.iter().any(|b| x >= b.x && x < b.right());
                         let bg = if on_button {
@@ -386,7 +405,14 @@ mod tests {
         let p = theme::palette();
         for layout in [SessionLayout::Sidebar, SessionLayout::Tabs] {
             let mut h = with_layout(vec![view("A", "api", 10)], layout);
-            for (width, height) in [(160, 48), (120, 30), (90, 24), (60, 20), (40, 20)] {
+            for (width, height) in [
+                (200, 48),
+                (160, 48),
+                (120, 30),
+                (90, 24),
+                (60, 20),
+                (40, 20),
+            ] {
                 // All workspaces, or All where that doesn't fit (a phone).
                 let called = if width >= 64 {
                     " All workspaces "
@@ -396,7 +422,7 @@ mod tests {
                 let wide = called.chars().count() as u16;
                 // Rakumux mode: bold dark ink on the orange bar, in the
                 // centre while it's clear of the buttons and the version
-                // (from 160 columns), else just before the buttons.
+                // (from 160 columns, 200 in Tabs), else just before the buttons.
                 if h.app.focus == Focus::Session {
                     h.rakumux().await;
                 }
@@ -414,9 +440,9 @@ mod tests {
                     .expect("buttons");
                 // Master detail has no Inbox button: more room.
                 let centred = if layout == SessionLayout::Tabs {
-                    160
+                    200
                 } else {
-                    120
+                    160
                 };
                 if width >= centred {
                     assert_eq!(x, (width - wide) / 2, "{width}");
@@ -475,7 +501,7 @@ mod tests {
             );
             assert!(
                 crate::components::footer::without_version(footer)
-                    .ends_with(" ? Help   , Settings  "),
+                    .ends_with(" ? Help   , Settings   Upgrade plan   GitHub  "),
                 "{footer:?}"
             );
             // No key hints above it: the panes reach the footer.
@@ -486,7 +512,7 @@ mod tests {
             assert_eq!(detail.y + detail.height, height - 1);
         }
         h.app.set_status("Layout: Tabs");
-        let screen = render(&mut h.app, 80, 24);
+        let screen = render(&mut h.app, 104, 24);
         let footer = screen.lines().last().unwrap();
         assert!(
             footer.starts_with(" session: ● api  Layout: Tabs "),
@@ -497,7 +523,8 @@ mod tests {
             "{footer:?}"
         );
         assert!(
-            crate::components::footer::without_version(footer).ends_with(" ? Help   , Settings  "),
+            crate::components::footer::without_version(footer)
+                .ends_with(" ? Help   , Settings   Upgrade plan   GitHub  "),
             "{footer:?}"
         );
     }
@@ -1114,7 +1141,8 @@ mod tests {
                 "{footer:?}"
             );
             assert!(
-                crate::components::footer::without_version(footer).ends_with(" , Settings  "),
+                crate::components::footer::without_version(footer)
+                    .ends_with(" , Settings   Upgrade plan   GitHub  "),
                 "{footer:?}"
             );
         }
@@ -2488,6 +2516,8 @@ mod tests {
                         Hit::FooterKey(crate::app::FooterKey::Account) => " a ✓ Signed in ",
                         Hit::FooterKey(crate::app::FooterKey::Feed) => " f ≡ Inbox ",
                         Hit::FooterKey(crate::app::FooterKey::Workspace) => " m ⊞ No workspace ",
+                        Hit::FooterKey(crate::app::FooterKey::Upgrade) => " Upgrade plan ",
+                        Hit::FooterKey(crate::app::FooterKey::GitHub) => " GitHub ",
                         other => panic!("{other:?}"),
                     };
                     assert_eq!(shown, wanted);

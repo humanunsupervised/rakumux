@@ -396,8 +396,12 @@ fn the_left_columns_tabs_switch_and_help_is_searched_in_the_real_tui() {
     screen.until("help closed", |text| !text.contains("1 Overview"));
     // A session keeps the workspace there; a click on it is the way out.
     screen.send("n", &[]);
-    let session = screen.until("a session", |text| {
-        footer(text).contains("Ctrl-\\") && footer(text).contains(" All workspaces ")
+    // Its shell at its prompt: going into the new session is over, so the
+    // click isn't followed by it.
+    let session = screen.until("a session at its prompt", |text| {
+        footer(text).contains("Ctrl-\\")
+            && footer(text).contains(" All workspaces ")
+            && text.contains("work$")
     });
     let line = footer(&session);
     assert!(!line.contains("MODE"), "{line}");

@@ -745,7 +745,7 @@ async fn rakumux_mode_shows_the_mode_the_selected_session_help_and_settings_in_t
     assert!(footer.contains(" All "), "{footer:?}");
     assert!(
         crate::components::footer::without_version(&footer)
-            .ends_with(" ? Help   , Settings   a ✓ Signed in  "),
+            .ends_with(" ? Help   , Settings   a ✓ Signed in   Upgrade plan   GitHub  "),
         "{footer:?}"
     );
     let screen: String = buffer.content().iter().map(|c| c.symbol()).collect();
@@ -5376,12 +5376,14 @@ async fn signed_out_the_footer_offers_sign_in_and_a_tap_starts_it() {
     let (mut h, account) = account_harness(testing::FakeAccount::default());
     let version = crate::components::footer::version_text();
     assert!(
-        footer(&h).ends_with(&format!(" , Settings   a Sign in  {version}")),
+        footer(&h).ends_with(&format!(
+            " , Settings   a Sign in   Upgrade plan   GitHub  {version}"
+        )),
         "{:?}",
         footer(&h)
     );
-    // Drawn at the bottom right, just before the version, and a tap there
-    // asks for a code at once.
+    // Drawn at the bottom right, just before the links and the version, and
+    // a tap there asks for a code at once.
     screen_rows(&mut h, 160, 48);
     let (area, _) = *h
         .app
@@ -5393,6 +5395,7 @@ async fn signed_out_the_footer_offers_sign_in_and_a_tap_starts_it() {
     assert_eq!(
         usize::from(area.x + area.width),
         159 - crate::layout::str_width(&version)
+            - crate::layout::str_width("  Upgrade plan   GitHub ")
     );
     for kind in [
         MouseEventKind::Down(MouseButton::Left),
@@ -5415,7 +5418,7 @@ async fn signed_out_the_footer_offers_sign_in_and_a_tap_starts_it() {
     let (mut h, _) = account_harness(testing::FakeAccount::signed_in());
     assert!(
         crate::components::footer::without_version(&footer(&h))
-            .ends_with(" , Settings   a ✓ Signed in  "),
+            .ends_with(" , Settings   a ✓ Signed in   Upgrade plan   GitHub  "),
         "{:?}",
         footer(&h)
     );
@@ -5429,6 +5432,7 @@ async fn signed_out_the_footer_offers_sign_in_and_a_tap_starts_it() {
     assert_eq!(
         usize::from(area.x + area.width),
         159 - crate::layout::str_width(&version)
+            - crate::layout::str_width("  Upgrade plan   GitHub ")
     );
     for kind in [
         MouseEventKind::Down(MouseButton::Left),
@@ -5446,6 +5450,56 @@ async fn signed_out_the_footer_offers_sign_in_and_a_tap_starts_it() {
         account_state(&h),
         Some(super::types::AccountDialogState::SignedIn(_))
     ));
+}
+
+#[tokio::test]
+async fn the_footer_links_open_their_dialog_and_c_copies_the_url() {
+    use super::links::{LinkDialog, GITHUB_URL, UPGRADE_URL};
+    use base64::Engine;
+    let (mut h, _) = account_harness(testing::FakeAccount::default());
+    for (target, link, url) in [
+        (FooterKey::Upgrade, LinkDialog::Upgrade, UPGRADE_URL),
+        (FooterKey::GitHub, LinkDialog::GitHub, GITHUB_URL),
+    ] {
+        // At the bottom right, after the buttons with keys.
+        let rows = screen_rows(&mut h, 160, 48);
+        let footer = crate::components::footer::without_version(&rows[47]).to_owned();
+        assert!(footer.ends_with(" Upgrade plan   GitHub  "), "{footer:?}");
+        let (area, _) = *h
+            .app
+            .hits
+            .iter()
+            .find(|(_, hit)| *hit == Hit::FooterKey(target))
+            .expect("the link");
+        for kind in [
+            MouseEventKind::Down(MouseButton::Left),
+            MouseEventKind::Up(MouseButton::Left),
+        ] {
+            h.app.handle_mouse(MouseEvent {
+                kind,
+                column: area.x + 1,
+                row: area.y,
+                modifiers: KeyModifiers::NONE,
+            });
+        }
+        assert!(matches!(h.app.mode, AppMode::Link(shown) if shown == link));
+        // The dialog shows the URL (and, to upgrade, what Pro adds).
+        let screen = screen_rows(&mut h, 160, 48).join("\n");
+        assert!(screen.contains(url), "{screen}");
+        assert!(screen.contains(link.title()), "{screen}");
+        for point in link.points() {
+            assert!(screen.contains(point), "{screen}");
+        }
+        h.app.take_terminal_output();
+        h.press(KeyCode::Char('c')).await;
+        let data = base64::engine::general_purpose::STANDARD.encode(url);
+        assert_eq!(
+            String::from_utf8(h.app.take_terminal_output()).unwrap(),
+            format!("\x1b]52;c;{data}\x07")
+        );
+        h.press(KeyCode::Esc).await;
+        assert!(matches!(h.app.mode, AppMode::Normal));
+    }
 }
 
 #[tokio::test]

@@ -44,6 +44,7 @@ pub mod heartbeats;
 mod history;
 mod keys;
 pub mod left;
+pub mod links;
 mod list_tabs;
 mod new_session;
 pub mod path_complete;
@@ -288,6 +289,11 @@ pub enum FooterKey {
     /// The footer's `⊞` (and `+N` for tabs that don't fit): the workspaces
     /// modal, as `m` does.
     Workspace,
+    /// `Upgrade plan` (Rakumux mode): the dialog with rakumux.com's plan
+    /// page, where a Free account goes Pro.
+    Upgrade,
+    /// `GitHub` (Rakumux mode): the dialog with Rakumux's repository.
+    GitHub,
 }
 
 /// Everything `App::new` needs; tests swap the connector, executor and
