@@ -5,8 +5,10 @@
 //!
 //! With Rakumux mode's keys: `↑`/`↓` (`j`/`k`) select, `Enter` reads the
 //! selected heartbeat whole (its prompt, command and every run, from the
-//! daemon's record of them, `heartbeat_runs`; there `↑`/`↓` pick a run, the
-//! session pane shows it, live while it runs, and `Enter` goes into it; a
+//! daemon's record of them, `heartbeat_runs`, each run's sessions under it:
+//! those its session started, `SessionView::heartbeat_run`; there `↑`/`↓`
+//! pick a run or one of its sessions, the session pane shows it, live while
+//! it runs, and `Enter` goes into it; a
 //! text taller than its room scrolls with PgUp/PgDn and the wheel over it), `e`
 //! enables a paused one (from the list it first shows the heartbeat whole, so
 //! its prompt and command are read before they run), `p` pauses, `r` runs it now, `c` edits it, `d` twice deletes it, `n` (or Enter or a click on `+ New heartbeat`, the list's last
@@ -91,6 +93,8 @@ pub struct BeatsView {
     pub reading: Option<HeartbeatId>,
     /// The run selected there, by its `seq`; None: the newest.
     pub run: Option<u64>,
+    /// A session of that run selected under it; None: the run itself.
+    pub session: Option<SessionId>,
     /// The run record of the heartbeat read whole, as last read.
     pub record: Option<RunRecord>,
     /// The heartbeat read whole: its text's first row on screen (PgUp/PgDn
@@ -147,6 +151,7 @@ impl BeatsView {
     fn read_whole(&mut self, id: &HeartbeatId) {
         if self.reading.as_ref() != Some(id) {
             self.run = None;
+            self.session = None;
             self.want = RUN_PAGE;
             self.text_top = 0;
         }
@@ -216,6 +221,17 @@ impl BeatsView {
     }
 }
 
+/// A row of the runs of a heartbeat read whole: a run, or a session it
+/// started, listed under it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunRow {
+    /// The run's index among [`BeatsView::runs`].
+    pub run: usize,
+    /// A session the run started (or one of those did); None: the run's
+    /// own row.
+    pub session: Option<SessionId>,
+}
+
 /// A heartbeat's runs as the daemon recorded them (`heartbeat_runs`).
 #[derive(Debug)]
 pub struct RunRecord {
@@ -260,18 +276,32 @@ pub fn run_state(run: &HeartbeatRunRecord, view: Option<&SessionView>) -> String
     match (run.place, status, lifecycle) {
         (Some(RunPlace::History), ..) => "deleted".into(),
         (Some(RunPlace::Gone), ..) => "output gone".into(),
-        (_, Some(SessionStatus::Live), Some(Lifecycle::Working)) => "working".into(),
-        (_, Some(SessionStatus::Live), Some(Lifecycle::Blocked)) => "waiting for you".into(),
-        (_, Some(SessionStatus::Live), Some(Lifecycle::Done)) => "done".into(),
-        (_, Some(SessionStatus::Live), Some(Lifecycle::Idle)) => "idle".into(),
         (_, Some(SessionStatus::Live), Some(Lifecycle::Unknown))
             if run.run.outcome == RunOutcome::Started =>
         {
             "starting".into()
         }
-        (_, Some(SessionStatus::Live), _) => "running".into(),
-        (_, Some(SessionStatus::Exited | SessionStatus::Dead), _) => "ended".into(),
+        (_, Some(status), lifecycle) if status != SessionStatus::Unknown => {
+            state_words(status, lifecycle.unwrap_or_default()).into()
+        }
         _ => run.run.outcome.label().into(),
+    }
+}
+
+/// A few words on what a session of a run is doing.
+pub fn session_state(view: &SessionView) -> &'static str {
+    state_words(view.status, view.lifecycle)
+}
+
+fn state_words(status: SessionStatus, lifecycle: Lifecycle) -> &'static str {
+    match (status, lifecycle) {
+        (SessionStatus::Live, Lifecycle::Working) => "working",
+        (SessionStatus::Live, Lifecycle::Blocked) => "waiting for you",
+        (SessionStatus::Live, Lifecycle::Done) => "done",
+        (SessionStatus::Live, Lifecycle::Idle) => "idle",
+        (SessionStatus::Live, _) => "running",
+        (SessionStatus::Exited | SessionStatus::Dead, _) => "ended",
+        (SessionStatus::Unknown, _) => "unknown",
     }
 }
 
@@ -451,6 +481,9 @@ impl App {
         }
         self.beats.reading.as_ref()?;
         let runs = self.beats.runs()?;
+        if let Some(view) = self.beats_selected_started() {
+            return Some(RunPeek::Listed(view.clone()));
+        }
         let Some(run) = self.beats.selected_run() else {
             return Some(RunPeek::Note(match runs.is_empty() {
                 true => "No runs yet".into(),
@@ -473,11 +506,97 @@ impl App {
         }
     }
 
-    /// The listed session of the run selected in a heartbeat read whole.
+    /// The listed session of the row selected in a heartbeat read whole:
+    /// one of its run's sessions, else the run's own.
     fn selected_run_session(&self) -> Option<&SessionView> {
         self.beats.reading.as_ref()?;
+        if let Some(view) = self.beats_selected_started() {
+            return Some(view);
+        }
         let id = self.beats.selected_run()?.run.session_id.as_ref()?;
         self.list.get_anywhere(id)
+    }
+
+    /// The rows of the heartbeat read whole: each run, newest first, each
+    /// followed by the listed sessions it started (and those they did),
+    /// oldest first.
+    pub fn beats_rows(&self) -> Vec<RunRow> {
+        let Some(runs) = self.beats.runs() else {
+            return Vec::new();
+        };
+        let mut started: std::collections::HashMap<&SessionId, Vec<&SessionView>> =
+            std::collections::HashMap::new();
+        for session in self.list.every_session() {
+            if let Some(parent) = &session.heartbeat_run {
+                started.entry(&parent.session).or_default().push(session);
+            }
+        }
+        let mut rows = Vec::with_capacity(runs.len());
+        for (index, run) in runs.iter().enumerate() {
+            rows.push(RunRow {
+                run: index,
+                session: None,
+            });
+            let Some(sessions) = run
+                .run
+                .session_id
+                .as_ref()
+                .and_then(|id| started.get_mut(id))
+            else {
+                continue;
+            };
+            sessions
+                .sort_by(|a, b| (a.created_at, a.id.as_str()).cmp(&(b.created_at, b.id.as_str())));
+            rows.extend(sessions.iter().map(|session| RunRow {
+                run: index,
+                session: Some(session.id.clone()),
+            }));
+        }
+        rows
+    }
+
+    /// The selected row's index among `rows` ([`Self::beats_rows`]): its
+    /// run's own when the session selected under it is gone.
+    pub fn beats_row_index(&self, rows: &[RunRow]) -> usize {
+        let run = self.beats.run_index();
+        rows.iter()
+            .position(|row| row.run == run && row.session == self.beats.session)
+            .or_else(|| {
+                rows.iter()
+                    .position(|row| row.run == run && row.session.is_none())
+            })
+            .unwrap_or(0)
+    }
+
+    /// Select row `index` of `rows`: a run (the first follows the newest),
+    /// or a session under one (which keeps its run selected as runs come).
+    fn beats_select_row(&mut self, rows: &[RunRow], index: usize) {
+        let Some(row) = rows.get(index) else {
+            return;
+        };
+        match &row.session {
+            None => self.beats.select_run(row.run),
+            Some(_) => {
+                self.beats.run = self
+                    .beats
+                    .runs()
+                    .and_then(|runs| runs.get(row.run))
+                    .map(|run| run.seq);
+            }
+        }
+        self.beats.session = row.session.clone();
+    }
+
+    /// The session selected under a run of the heartbeat read whole, while
+    /// it's listed and still that run's.
+    fn beats_selected_started(&self) -> Option<&SessionView> {
+        let id = self.beats.session.as_ref()?;
+        let run = self.beats.selected_run()?.run.session_id.as_ref()?;
+        self.list.get_anywhere(id).filter(|view| {
+            view.heartbeat_run
+                .as_ref()
+                .is_some_and(|parent| &parent.session == run)
+        })
     }
 
     /// Rakumux mode keys while Heartbeats has them; `false` leaves the key to the
@@ -525,7 +644,8 @@ impl App {
             .min(max);
     }
 
-    /// Move the selection (or, reading one, the selected run) `delta`.
+    /// Move the selection (or, reading one, the selected run or session
+    /// under it) `delta`.
     pub fn beats_move(&mut self, delta: isize) {
         if self.beats.reading.is_some() {
             let (count, more) = self
@@ -533,13 +653,13 @@ impl App {
                 .record
                 .as_ref()
                 .map_or((0, false), |record| (record.runs.len(), record.more));
+            let rows = self.beats_rows();
             let index = self
-                .beats
-                .run_index()
+                .beats_row_index(&rows)
                 .saturating_add_signed(delta)
-                .min(count.saturating_sub(1));
-            self.beats.select_run(index);
-            if more && index + 10 >= count {
+                .min(rows.len().saturating_sub(1));
+            self.beats_select_row(&rows, index);
+            if more && self.beats.run_index() + 10 >= count {
                 self.beats.want = count + RUN_PAGE;
                 self.reread_heartbeats();
             }
@@ -560,7 +680,7 @@ impl App {
 
     /// Enter: read the selected heartbeat whole (or make a new one); reading
     /// one, go into its selected run (one in the session history is
-    /// restored first).
+    /// restored first), or the session of it selected under it.
     pub fn beats_enter(&mut self) {
         if self.beats.reading.is_none() {
             if self.beats.new_selected() {
@@ -569,6 +689,9 @@ impl App {
                 self.beats_read_whole(&id);
             }
             return;
+        }
+        if let Some(id) = self.beats_selected_started().map(|view| view.id.clone()) {
+            return self.go_into(id);
         }
         let Some(run) = self.beats.selected_run().cloned() else {
             self.set_status("No runs yet: r runs it now.");
@@ -712,25 +835,48 @@ impl App {
         });
     }
 
+    /// How many of heartbeat `id`'s listed runs, and the sessions they
+    /// started, wait for the user (a question, a permission).
+    pub fn beats_waiting(&self, id: &HeartbeatId) -> usize {
+        self.list
+            .every_session()
+            .filter(|session| {
+                let of = session
+                    .heartbeat
+                    .as_ref()
+                    .map(|run| &run.heartbeat)
+                    .or(session
+                        .heartbeat_run
+                        .as_ref()
+                        .map(|parent| &parent.heartbeat));
+                of == Some(id)
+                    && session.status == SessionStatus::Live
+                    && session.lifecycle == Lifecycle::Blocked
+            })
+            .count()
+    }
+
     /// The session the footer names while Heartbeats has the keys: the selected
     /// run's, reading a heartbeat whole.
     pub fn beats_session(&self) -> Option<&SessionView> {
         self.selected_run_session()
     }
 
-    /// A click on row `index` (a heartbeat, or reading one, a run): Heartbeats
-    /// gets the keys and it's selected; again (a tap on a phone), Enter.
+    /// A click on row `index` (a heartbeat, or reading one, a run or a
+    /// session under it): Heartbeats gets the keys and it's selected; again
+    /// (a tap on a phone), Enter.
     pub fn click_beat_row(&mut self, index: usize) {
+        let rows = self.beats_rows();
         let again = self.beats_has_keys()
             && match &self.beats.reading {
-                Some(_) => self.beats.run_index() == index,
+                Some(_) => self.beats_row_index(&rows) == index,
                 None => self.beats.selected_index() == index,
             };
         self.show_left_tab(LeftTab::Beats);
         self.beats.deleting = None;
         match self.beats.reading.clone() {
             Some(_) => {
-                self.beats.select_run(index);
+                self.beats_select_row(&rows, index);
                 self.reconcile_detail();
             }
             None => {

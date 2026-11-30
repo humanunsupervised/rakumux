@@ -224,7 +224,8 @@ pub struct LsArgs {
         conflicts_with = "all"
     )]
     pub folders: Vec<PathBuf>,
-    /// List every folder
+    /// List every folder, and the sessions heartbeat runs started (each
+    /// marked with its heartbeat and run)
     #[arg(short, long)]
     pub all: bool,
     /// Include dead sessions
@@ -369,7 +370,7 @@ pub enum HeartbeatCommand {
         target: String,
     },
     /// Every run of a heartbeat, newest first: when, what became of it,
-    /// and its session
+    /// its session, and the sessions it started under it
     Runs {
         /// Its name or `hb_` id
         target: String,
@@ -380,7 +381,7 @@ pub enum HeartbeatCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Forget a heartbeat; its runs stay as sessions
+    /// Forget a heartbeat; its runs and their sessions stay as sessions
     #[command(alias = "remove")]
     Rm {
         /// Its name or `hb_` id
@@ -483,7 +484,8 @@ pub struct NewArgs {
     #[arg(long)]
     pub name: Option<String>,
     /// Working directory (default: this folder); outside this folder it is
-    /// the session's own folder
+    /// the session's own folder (inside a session: only from a heartbeat
+    /// run's, into a linked worktree of its folder's repository)
     #[arg(long, value_name = "DIR")]
     pub cwd: Option<PathBuf>,
     /// Command typed into the shell after it starts; repeatable

@@ -176,7 +176,7 @@ impl App {
     pub fn view_count(&self, view: &WorkspaceView) -> usize {
         self.list
             .every_session()
-            .filter(|s| s.heartbeat.is_none() && view.shows(s))
+            .filter(|s| s.run_session().is_none() && view.shows(s))
             .count()
     }
 

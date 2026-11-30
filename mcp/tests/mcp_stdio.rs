@@ -185,6 +185,7 @@ fn tools_call_the_api_and_render_results() {
     assert_eq!(request.query("project"), None);
     assert_eq!(request.query("q"), Some("rev"));
     assert_eq!(request.query("include_dead"), Some("true"));
+    assert_eq!(request.query("run_sessions"), None);
     let first = &result["structuredContent"]["sessions"][0];
     assert_eq!(first["name"], "reviewer");
     assert_eq!(first["folder"], FOLDER);
@@ -194,6 +195,10 @@ fn tools_call_the_api_and_render_results() {
     assert!(text(&result).contains(&format!(
         "- \"reviewer\" ({REVIEWER}) in /repo: live, idle, claude"
     )));
+
+    // The sessions heartbeat runs started, asked for.
+    mcp.call("list_sessions", json!({"run_sessions": true}));
+    assert_eq!(stub.last().query("run_sessions"), Some("true"));
 
     // `project` still works as a deprecated alias of `folder`; both naming
     // different folders is an error before anything is sent.

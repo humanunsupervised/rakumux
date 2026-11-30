@@ -687,7 +687,8 @@ impl KeyAction {
                  the bottom of the left column. At each due time a new session (♥) in the heartbeat's folder \
                  runs its command, an agent with its arguments and the prompt; earlier runs that wait are \
                  ended. Enter shows one whole: its prompt (PgUp/PgDn or the wheel scroll a \
-                 long one), command and every run, the selected run beside it (live while it runs, its saved output once it ended); Enter there \
+                 long one), command and every run, each with the sessions it started under it \
+                 (those are in no session list), the selected one beside it (live while it runs, its saved output once it ended); Enter there \
                  goes into it. e enables a paused one (one an agent is still setting up, marked ◌, \
                  turns on once it saves its prompt and schedule), p pauses, r runs it now, c edits it (Ctrl-S saves), d twice deletes it. n or + \
                  New heartbeat makes one: its schedule, folder, agent, arguments and prompt (it \

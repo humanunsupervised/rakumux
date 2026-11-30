@@ -77,7 +77,8 @@ new-session flow, and code boundaries.
   `components/workspaces.rs`. The test fake announces `workspaces` only with
   `FakeState::keeps_workspaces`.
 - `heartbeats.rs`: the left column's Heartbeats tab (`BeatsView`, `BeatAction`: the selected heartbeat's
-  buttons; `+ New heartbeat`, `Hit::BeatNew`); `heartbeat_form.rs`: the New heartbeat form
+  buttons; `+ New heartbeat`, `Hit::BeatNew`; read whole, `App::beats_rows`: each run, then the
+  sessions it started, `RunRow`, `BeatsView::session` the one selected under its run); `heartbeat_form.rs`: the New heartbeat form
   (`AppMode::NewHeartbeat(HeartbeatForm)`, its keys, clicks (`FormHit`) and what it makes or, opened on a heartbeat, changes (`Editing`));
   `argument_suggest.rs`: the arguments it suggests, from `session_core::commands`.
   Drawing in `components/heartbeats.rs` and `components/heartbeat_form.rs`.

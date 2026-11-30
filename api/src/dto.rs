@@ -89,6 +89,11 @@ pub struct Session {
     /// The heartbeat this session is a run of.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub heartbeat: Option<SessionHeartbeat>,
+    /// The heartbeat run this session belongs to: the run's session started
+    /// it, or one of that run's sessions did. Lists leave such sessions out
+    /// unless asked (`run_sessions=true`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heartbeat_run: Option<SessionHeartbeatRun>,
 }
 
 /// Which heartbeat a session is a run of, and which run.
@@ -97,6 +102,16 @@ pub struct SessionHeartbeat {
     /// The heartbeat's id (`hb_…`).
     pub id: String,
     pub run: u32,
+}
+
+/// The heartbeat run a session belongs to (`Session::heartbeat_run`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionHeartbeatRun {
+    /// The heartbeat's id (`hb_…`).
+    pub id: String,
+    pub run: u32,
+    /// The run's own session.
+    pub session_id: String,
 }
 
 /// The coding agent detected or reported in a session.
@@ -195,6 +210,11 @@ impl From<SessionView> for Session {
             heartbeat: view.heartbeat.map(|run| SessionHeartbeat {
                 id: format!("hb_{}", run.heartbeat),
                 run: run.run,
+            }),
+            heartbeat_run: view.heartbeat_run.map(|parent| SessionHeartbeatRun {
+                id: format!("hb_{}", parent.heartbeat),
+                run: parent.run,
+                session_id: parent.session.as_str().to_owned(),
             }),
         }
     }
@@ -841,6 +861,7 @@ mod tests {
             }),
             machine: None,
             heartbeat: None,
+            heartbeat_run: None,
             workspace: None,
         }
     }

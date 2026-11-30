@@ -52,6 +52,12 @@ pub fn session(session: &Session, detail: bool) -> Value {
     if let Some(parent) = &session.parent_id {
         out.insert("parent_id".into(), json!(parent));
     }
+    if let Some(run) = &session.heartbeat_run {
+        out.insert(
+            "heartbeat_run".into(),
+            json!({"heartbeat": run.id, "run": run.run, "session_id": run.session_id}),
+        );
+    }
     if let Some(code) = session.exit_code {
         out.insert("exit_code".into(), json!(code));
     }
@@ -170,6 +176,9 @@ pub fn session_line(session: &Session) -> String {
     let cwd = relative_cwd(&session.folder, &session.cwd);
     if cwd != "." {
         facts.push(format!("cwd {cwd}"));
+    }
+    if let Some(run) = &session.heartbeat_run {
+        facts.push(format!("of {} run #{}", inline(&run.id, 64), run.run));
     }
     if session.pinned {
         facts.push("pinned".into());
@@ -301,6 +310,7 @@ mod tests {
             last_active_at: "2026-10-13T00:00:00Z".into(),
             terminal: None,
             heartbeat: None,
+            heartbeat_run: None,
         }
     }
 

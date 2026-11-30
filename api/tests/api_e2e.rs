@@ -1534,3 +1534,120 @@ fn heartbeats_are_made_changed_and_run_by_agents_over_http() {
     let reply = api.call("GET", "/v1/heartbeats", None);
     assert_eq!(reply.body["heartbeats"].as_array().unwrap().len(), 2);
 }
+
+/// The sessions a heartbeat run started over HTTP: left out of
+/// `GET /v1/sessions` (`all=true` too), but for the run's own callers;
+/// `run_sessions=true` and an exact `name` find them, each marked with its
+/// run (`heartbeat_run`). Deleting the heartbeat makes them plain sessions.
+#[test]
+fn a_heartbeat_runs_sessions_are_left_out_of_lists_but_for_its_own() {
+    let api = Api::start();
+    let folder = api.env.project.display().to_string();
+    let reply = api.call(
+        "POST",
+        "/v1/heartbeats",
+        Some(json!({
+            "folder": folder,
+            "name": "fixer",
+            "command": "echo TOKEN=$RAKUMUX_SESSION_TOKEN",
+            "prompt": "fix it",
+            "schedule": {"kind": "every", "minutes": 60},
+            "enabled": true,
+        })),
+    );
+    assert_eq!(reply.status, 201, "{:?}", reply.body);
+    let hb = reply.body["heartbeat"]["id"].as_str().unwrap().to_owned();
+    let reply = api.call("POST", &format!("/v1/heartbeats/{hb}/run"), None);
+    assert_eq!(reply.status, 201, "{:?}", reply.body);
+    let run = reply.body["session"]["id"].as_str().unwrap().to_owned();
+    let run_token = wait_for_session_token(&api, &run);
+
+    // The run's session starts one, which starts another.
+    let reply = api.call_as(
+        &run,
+        &run_token,
+        "POST",
+        "/v1/sessions",
+        Some(json!({
+            "name": "worker",
+            "command": bash(),
+            "startup_commands": ["echo TOKEN=$RAKUMUX_SESSION_TOKEN"],
+        })),
+    );
+    assert_eq!(reply.status, 201, "{:?}", reply.body);
+    let worker = reply.body["session"].clone();
+    assert_eq!(worker["heartbeat_run"]["id"], hb.as_str(), "{worker}");
+    assert_eq!(worker["heartbeat_run"]["run"], 1, "{worker}");
+    assert_eq!(
+        worker["heartbeat_run"]["session_id"],
+        run.as_str(),
+        "{worker}"
+    );
+    let worker_id = worker["id"].as_str().unwrap().to_owned();
+    let worker_token = wait_for_session_token(&api, &worker_id);
+    let reply = api.call_as(
+        &worker_id,
+        &worker_token,
+        "POST",
+        "/v1/sessions",
+        Some(json!({"name": "helper", "command": bash()})),
+    );
+    assert_eq!(reply.status, 201, "{:?}", reply.body);
+    assert_eq!(
+        reply.body["session"]["heartbeat_run"]["session_id"],
+        run.as_str()
+    );
+    let plain = create(
+        &api,
+        &api.env.project,
+        "plain",
+        &["echo TOKEN=$RAKUMUX_SESSION_TOKEN"],
+    );
+    let plain_id = plain["id"].as_str().unwrap().to_owned();
+    let plain_token = wait_for_session_token(&api, &plain_id);
+
+    let names = |reply: &HttpReply| -> Vec<String> {
+        assert_eq!(reply.status, 200, "{:?}", reply.body);
+        let mut names: Vec<String> = reply.body["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["name"].as_str().unwrap().to_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    // The user's lists, and another session's: the run, not its sessions.
+    for path in ["/v1/sessions", "/v1/sessions?all=true"] {
+        assert_eq!(
+            names(&api.call("GET", path, None)),
+            ["fixer #1", "plain"],
+            "{path}"
+        );
+    }
+    let reply = api.call_as(&plain_id, &plain_token, "GET", "/v1/sessions", None);
+    assert_eq!(names(&reply), ["fixer #1", "plain"]);
+    // Asked for, or by name.
+    let every = ["fixer #1", "helper", "plain", "worker"];
+    let reply = api.call("GET", "/v1/sessions?all=true&run_sessions=true", None);
+    assert_eq!(names(&reply), every);
+    let reply = api.call("GET", "/v1/sessions?name=worker", None);
+    assert_eq!(names(&reply), ["worker"]);
+    // The run's own callers see them.
+    let reply = api.call_as(&run, &run_token, "GET", "/v1/sessions", None);
+    assert_eq!(names(&reply), every);
+    let reply = api.call_as(&worker_id, &worker_token, "GET", "/v1/sessions", None);
+    assert_eq!(names(&reply), every);
+
+    // Without its heartbeat, they're plain sessions.
+    let reply = api.call("DELETE", &format!("/v1/heartbeats/{hb}"), None);
+    assert_eq!(reply.status, 204, "{:?}", reply.body);
+    let reply = api.call("GET", "/v1/sessions", None);
+    assert_eq!(names(&reply), every);
+    let reply = api.call("GET", &format!("/v1/sessions/{worker_id}"), None);
+    assert!(
+        reply.body["session"].get("heartbeat_run").is_none(),
+        "{:?}",
+        reply.body
+    );
+}

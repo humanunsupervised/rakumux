@@ -189,7 +189,10 @@ paths:
         Several `folder` parameters list the union, most recently active first.
         `all=true` lists every folder's sessions (the daemon's own list of every
         folder when it has the `sessions.all` capability, else as without
-        `folder`), most recently active first.
+        `folder`), most recently active first. The sessions heartbeat runs
+        started (`heartbeat_run`) are left out, but for a session caller's own
+        run's (the run's session and those it started see them), unless
+        `run_sessions=true` or an exact `name` asks for them.
       parameters:
         - name: all
           in: query
@@ -226,6 +229,12 @@ paths:
         - name: include_dead
           in: query
           description: Include sessions whose terminal is gone (status `dead`).
+          schema: { type: boolean, default: false }
+        - name: run_sessions
+          in: query
+          description: >
+            Also the sessions heartbeat runs started (`heartbeat_run`), which the
+            list otherwise leaves out.
           schema: { type: boolean, default: false }
       responses:
         "200":
@@ -1122,6 +1131,17 @@ components:
           properties:
             id: { type: string, description: The heartbeat's id (`hb_…`). }
             run: { type: integer, description: The run's number. }
+        heartbeat_run:
+          type: object
+          description: >
+            The heartbeat run this session belongs to: the run's session started it,
+            or a session of that run did. Lists leave such sessions out unless asked
+            (`run_sessions=true`); they go to the session history with their run.
+          required: [id, run, session_id]
+          properties:
+            id: { type: string, description: The heartbeat's id (`hb_…`). }
+            run: { type: integer, description: The run's number. }
+            session_id: { type: string, description: The run's own session. }
     Git:
       type: object
       required: [repo_root]
@@ -1235,7 +1255,12 @@ components:
             Deprecated alias of `folder`. With both, they must name the same
             folder (400 otherwise).
         name: { type: string, description: Omitted → generated. Unique within the folder. }
-        cwd: { type: string, description: Start directory, relative to the folder or absolute inside it. }
+        cwd:
+          type: string
+          description: >
+            Start directory, relative to the folder or absolute inside it. A session of a
+            heartbeat run that names no folder may also give a directory in a linked
+            worktree of its folder's repository, which is then the new session's folder.
         command:
           type: array
           items: { type: string }

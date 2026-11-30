@@ -237,6 +237,7 @@ impl FakeControl {
             }),
             machine: None,
             heartbeat: None,
+            heartbeat_run: None,
             workspace: None,
         }
     }

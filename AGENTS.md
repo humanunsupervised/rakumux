@@ -38,7 +38,8 @@ secret/history audit. See `PUBLISHING.md` for that release boundary.
 2. **No git operations.** No worktree creation, git status, merge helpers or env-copy, and no
    `rakumux-cli`; the product never runs `git`. The one exception is read-only **git context**:
    the daemon reads `.git` files to show a session's branch, linked worktree and repository
-   name (`ptyd/src/git.rs`): regular files only, opened without waiting, and never a `.git`
+   name (`ptyd/src/git.rs`), and to let a heartbeat run's session start one in a linked worktree
+   of its folder's repository (`git::repository`): regular files only, opened without waiting, and never a `.git`
    (or the git dir it names) another user owns, as git does. Users run git inside a session like any other program. The one
    env-copy is your Sprite's: a folder's `.env` files go to it only when the user says so,
    once per folder (component 11), and the clone that takes them is typed for the user to run.
@@ -115,7 +116,8 @@ secret/history audit. See `PUBLISHING.md` for that release boundary.
 8. **`rakumux-api`** (`api/`, workspace member through `package.workspace = "../tui"`): HTTP/1.1
    and JSON on 127.0.0.1, a thin adapter over `session_core::client` (contract:
    `api/openapi.yaml`). Routes `/v1/health`, `/v1/folders`, `/v1/sessions[/{id}[/content]]`
-   (`?all=true`: every folder), `POST /v1/sessions/{id}/revive|kill`, `POST
+   (`?all=true`: every folder; the sessions heartbeat runs started left out, but for that run's
+   own callers, unless `run_sessions=true` or an exact `name`), `POST /v1/sessions/{id}/revive|kill`, `POST
    /v1/sessions/{id}/input|submit|wait` (keys and text; a paste then Enter, refused while its
    agent asks something; until it settles), `DELETE /v1/sessions/{id}`, the heartbeats
    (`GET|POST /v1/heartbeats`, `GET|PATCH|DELETE /v1/heartbeats/{id}`, `POST
@@ -145,7 +147,7 @@ secret/history audit. See `PUBLISHING.md` for that release boundary.
    `update_heartbeat` and `run_heartbeat` (always `by_agent`, and `create_heartbeat` `enabled`:
    what an agent makes is on at once, its changes never pause one, one the user paused stays
    paused, and it runs any one, whoever the API caller is), `list_folders`, `list_sessions`
-   (`all_folders`), `get_session`, `create_session`, `read_session`, `rename_session`, and to
+   (`all_folders`, `run_sessions`), `get_session`, `create_session`, `read_session`, `rename_session`, and to
    **drive** a session: `send_prompt` (`POST …/submit`: a paste, then Enter; refused, typing
    nothing, while its agent asks something or isn't at its prompt yet, `refuse_if_blocked`, or
    while the user typed there in the last 5 s), `send_keys` (`…/input`: keys, then text),
@@ -851,6 +853,9 @@ tui/
     updater.rs, version.rs, theme.rs, icons.rs (plain / emoji / Nerd Font marks)
   tests/heartbeat_tui.rs     # the left column, Heartbeats and Help's search in the real TUI, in a
                              # session of another daemon
+  tests/heartbeat_sessions.rs # a heartbeat run's sessions through the real CLI and daemon: left
+                             # out of `ls`, under the run in `heartbeat runs`, kept across
+                             # restarts, into the history with their run, linked worktrees
   tests/mid_turn_replies.rs  # replies typed into Claude Code at work, end to end: real daemon and
                              # account service, a local rakumux.com (mid_turn/fake_cloud.rs, HTTPS
                              # through RAKUMUX_CLOUD_CA), a stand-in Claude Code (mid_turn/claude.sh);
@@ -878,7 +883,8 @@ thread its Rakumux plugin keeps: `integrations/output.rs`),
 messages, conversation_id?}`: that agent's current turn, the user's last prompt and every message
 since, whose content `session_turn` returns; the conversation tells chats apart for their one
 automatic AI title), `places` (below), `heartbeat` (`{heartbeat, run}`: the heartbeat this
-session is a run of, below), `workspace` (the workspace it's in, none without; below), and `terminal` (pid, foreground process, title, size,
+session is a run of, below), `heartbeat_run` (`{heartbeat, run, session}`: the run this session
+belongs to, its session having started it or one of the sessions it started; below), `workspace` (the workspace it's in, none without; below), and `terminal` (pid, foreground process, title, size,
 `controlled`, `alternate_screen`, and `choice`: the prompt with numbered options its agent shows,
 capability `session.choose`) while live. Folders are `ProjectView {path, name, sessions, live,
 last_active_at, added_at, git}` on the wire.
@@ -1249,7 +1255,21 @@ Defined in `session-core/src/{api.rs, frame.rs}`.
   enabled?}`, `heartbeat_update {id, name?, agent?, command?, prompt?, schedule?, by_agent?}`,
   `heartbeat_run {id, by_agent?}` (a run now, paused or not, answered with its `Session`; any
   caller, `by_agent` kept for compatibility and changing nothing since 0.1.88), and, user only, `heartbeat_enable {id, enabled}` and `heartbeat_delete {id}`
-  (its runs stay as plain sessions). Ids read
+  (its runs, and the sessions they started, stay as plain sessions). **A run's sessions**
+  (capability `heartbeats.sessions`): a session a run's session creates, or one created by a
+  session that belongs to a run, belongs to that run (`SessionView::heartbeat_run`, recorded as
+  it's created in `heartbeat_run_sessions`, so restarts keep it; a deleted one's row goes with it,
+  and restored it's a plain session, as a run is). Such a creator naming no folder may give a
+  `cwd` outside its own when it's in a linked worktree of the repository its folder is in
+  (`git::repository`: the same common git dir, read from `.git` files), which is then the new
+  session's folder; anywhere else stays `out_of_scope`. When a run goes to the session history
+  (deleted, or past the newest 10), those of its sessions that have ended go with it, audited as
+  the daemon's; live ones stay, still the run's, and follow once they've ended, at their
+  heartbeat's next run (`trim_runs`). The daemon lists them as any session; clients leave them
+  out of their session lists (`SessionView::listed_by_default`): the TUI's (Heartbeats shows
+  them under their run), `rakumux ls` without `--all`, and `rakumux-api`'s `GET /v1/sessions`
+  (and so MCP's `list_sessions`) unless `run_sessions=true` or an exact `name`; a session caller
+  of the same run (the run's session or one of its sessions) sees them in both. Ids read
   with or without their `hb_`. **The run record** (capability `heartbeats.runs`):
   `heartbeat_runs {id, limit?, before?}` (anyone who may `heartbeat_get`) answers
   `HeartbeatRunPage {runs, more}`, newest first, 100 a page by default and at most 500, `before` a
@@ -1340,7 +1360,7 @@ Defined in `session-core/src/{api.rs, frame.rs}`.
 | Caller | How it authenticates | May |
 |---|---|---|
 | User (TUI, CLI outside any session) | token from `service.json` | everything |
-| Session (any process inside a session, e.g. an agent) | `RAKUMUX_SESSION_ID` + `RAKUMUX_SESSION_TOKEN` | every folder of this machine: list/get/read/wait/subscribe any session (its own folder when it names none; `all` too) and list folders; create sessions in any folder, within `control::Limits` (→ `limit_exceeded`); **drive** any other session: send keys, submit, kill, revive (never itself: `permission_denied`); report, touch, rename and pin **itself**; bind its agent's conversations to itself (`session_bind`); delete, attach, answer a question dialog, read an agent's turn or chat, the session history, terminal panes, replies and managing folders → `permission_denied`; heartbeats: list, get, create (any folder, its own when it names none; complete and `enabled`, on at once, else waiting for its update) and update (never pausing one; completing one it's setting up turns it on); run any one now (paused or not); enable, pause and delete → `permission_denied`; workspaces: list them and move **itself** (its sessions start in its workspace), make and forget one → `permission_denied`; other machines' sessions are the user's alone |
+| Session (any process inside a session, e.g. an agent) | `RAKUMUX_SESSION_ID` + `RAKUMUX_SESSION_TOKEN` | every folder of this machine: list/get/read/wait/subscribe any session (its own folder when it names none; `all` too) and list folders; create sessions in any folder, within `control::Limits` (→ `limit_exceeded`; naming none, in its own, a heartbeat run's session also in a linked worktree of its folder's repository); **drive** any other session: send keys, submit, kill, revive (never itself: `permission_denied`); report, touch, rename and pin **itself**; bind its agent's conversations to itself (`session_bind`); delete, attach, answer a question dialog, read an agent's turn or chat, the session history, terminal panes, replies and managing folders → `permission_denied`; heartbeats: list, get, create (any folder, its own when it names none; complete and `enabled`, on at once, else waiting for its update) and update (never pausing one; completing one it's setting up turns it on); run any one now (paused or not); enable, pause and delete → `permission_denied`; workspaces: list them and move **itself** (its sessions start in its workspace), make and forget one → `permission_denied`; other machines' sessions are the user's alone |
 | Delegated (the API for an agent conversation, e.g. OpenCode 2.x via `rakumux-mcp`) | user token + agent kind + conversation id | exactly what the session that bound the conversation may do; `unauthenticated` when no running session bound it |
 
 `control::Limits` apply only to sessions created by sessions: at most 4 running per creating session,
@@ -1441,7 +1461,9 @@ accidents; they don't stop a hostile process running as the same user.
   `heartbeats(id, scope_root, name, agent, command, prompt, schedule_json, enabled,
   awaiting_approval, created_by_json, created_at, updated_at, next_run_at, runs, last_run_json)`
   (unique `(scope_root, name)`), `heartbeat_runs(session_id, heartbeat_id, run, started_at)`
-  (a listed run; its row goes with its session's delete) and `heartbeat_run_log(seq, heartbeat_id,
+  (a listed run; its row goes with its session's delete), `heartbeat_run_sessions(session_id,
+  heartbeat_id, run, run_session_id)` (a listed session that belongs to a run; its row goes with
+  its session's delete and its heartbeat's) and `heartbeat_run_log(seq, heartbeat_id,
   run, at, session_id, outcome, detail)` (every run, kept until the heartbeat is deleted), and
   `registry_steps(name, done_at)` (one-time changes already made, `Registry::take_step`), created
   when missing.
@@ -1798,12 +1820,12 @@ and offers a restart: in place when the daemon has `daemon.restart` (sessions ke
 |---|---|
 | `rakumux` | TUI for the current folder |
 | `rakumux new [--name N] [--cwd P] [--cmd C]... [--detach] [-- ARGV...]` | Create a session and attach |
-| `rakumux ls [--json] [--dead] [--folder DIR]... \| --all` | Sessions of this folder, of the given folders, or of every folder (`--dead` includes dead ones; `--project` is a hidden alias of `--folder`; `--json` gives each session `folder` next to `scope`) |
+| `rakumux ls [--json] [--dead] [--folder DIR]... \| --all` | Sessions of this folder, of the given folders, or of every folder (`--dead` includes dead ones; `--project` is a hidden alias of `--folder`; `--json` gives each session `folder` next to `scope`). The sessions heartbeat runs started are left out, but for the caller's own run's; `--all` lists them, its RUN column naming each one's heartbeat and run |
 | `rakumux attach <name\|id>` | Full-screen attach (prefix `Ctrl-\`: `d` detaches, `>`/`<` switch session, `n` new session) |
 | `rakumux rename [<name\|id>] <new name>` | Rename (defaults to the current session) |
 | `rakumux pin <name\|id>` / `rakumux unpin <name\|id>` | Pin (into the list's Pinned tab) / unpin |
 | `rakumux kill <name\|id> [--tree]` / `rakumux rm <name\|id>` | Terminate / delete (into the session history, 90 days) |
-| `rakumux heartbeat ls [--json] [--folder DIR \| --all] \| show <name\|id> \| runs <name\|id> [-n N] [--json] \| add [NAME] (--every 30m \| --daily HH:MM \| --days mon,fri --at HH:MM) [--agent A] [--command C] [--prompt P \| -- PROMPT] [--paused] \| update <name\|id> … \| enable \| pause \| run \| rm <name\|id>` | Heartbeats: tasks run on a clock (`add` enables one that has a prompt and a schedule; `enable` turns a paused one on; `run` starts a run now; `runs` lists every run, newest first, with where its session is). Inside a session `add`, `update` and `run` work without the user's approval, so an agent needs no MCP (`$RAKUMUX_BIN heartbeat update hb_… --prompt … --every …`): one it adds complete is on at once, one it adds without its prompt or schedule turns on once its `update` saves them |
+| `rakumux heartbeat ls [--json] [--folder DIR \| --all] \| show <name\|id> \| runs <name\|id> [-n N] [--json] \| add [NAME] (--every 30m \| --daily HH:MM \| --days mon,fri --at HH:MM) [--agent A] [--command C] [--prompt P \| -- PROMPT] [--paused] \| update <name\|id> … \| enable \| pause \| run \| rm <name\|id>` | Heartbeats: tasks run on a clock (`add` enables one that has a prompt and a schedule; `enable` turns a paused one on; `run` starts a run now; `runs` lists every run, newest first, with where its session is, and under it the sessions it started (`--json`: each run's `sessions`)). Inside a session `add`, `update` and `run` work without the user's approval, so an agent needs no MCP (`$RAKUMUX_BIN heartbeat update hb_… --prompt … --every …`): one it adds complete is on at once, one it adds without its prompt or schedule turns on once its `update` saves them |
 | `rakumux workspace ls [--json] \| add NAME \| rename <name\|id> NAME \| rm <name\|id> \| move <session> (<workspace> \| --none)` | Workspaces: list them with their sessions' count (and how many are in none), make one, rename one, forget one (its sessions are then in none), move a session into one (made when there's none of that name) or out of any. Inside a session `ls` works and `move` moves that session itself |
 | `rakumux history [QUERY] [--json]` / `rakumux restore <id\|name>` | Deleted sessions, most recently deleted first / bring one back into its folder, dead (`attach` or Enter revives it); a name only when one deleted session has it |
 | `rakumux folders [--json]` / `rakumux folders add\|rm <dir>` | List folders / add one / forget one without sessions (`projects` is a hidden alias; `--json` prints `{"folders": [...], "projects": [...]}`, the same list twice) |
@@ -2268,9 +2290,15 @@ written; the agent's update saving them turns it on, nobody pressing `e`; and a 
 sent, asks the agent to ask the user what to run and how often and save both with
 `"$RAKUMUX_BIN" heartbeat update hb_… --prompt … --every …` (or `update_heartbeat`), then goes
 into it (`heartbeats::setup_prompt`); `Esc` goes back, then shows the sessions. A click
-selects a row, a second (a tap on a phone) does what Enter does. A heartbeat's runs are never in
+selects a row, a second (a tap on a phone) does what Enter does. A heartbeat's runs, and the
+sessions they started (`SessionView::run_session`), are never in
 the session list, its tabs, the tab bar or the workspaces' counts (`SessionList::is_here`: they
-wait aside with other workspaces' sessions); Heartbeats lists them. The run gone into (from a
+wait aside with other workspaces' sessions); Heartbeats lists them: read whole, each run's row is
+followed by its listed sessions (`App::beats_rows`, `RunRow`: `└`, the status mark, the name,
+what it's doing and its folder; oldest first), which `↑`/`↓` and a click select like a run
+(`BeatsView::session`), the session pane showing the one selected live, and Enter goes into;
+in the list a heartbeat whose runs or their sessions wait for the user says `N waiting for you`
+(`App::beats_waiting`). The run (or a run's session) gone into (from a
 heartbeat read whole, or an Inbox card) is listed while it's worked in (`SessionList::open_run`,
 from `App::reveal`), with `♥` before its name (`Icons::beats`), until the sessions are shown again
 (`close_run`). A daemon without `heartbeats` gets "restart it (S)".

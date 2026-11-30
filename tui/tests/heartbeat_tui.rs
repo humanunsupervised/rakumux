@@ -677,6 +677,108 @@ fn a_heartbeats_runs_are_listed_and_watched_in_the_real_tui() {
     );
 }
 
+/// A run's sessions in the real TUI: the run's session starts two sessions,
+/// one of which starts another; none is in the session list, all three are
+/// under the run in the heartbeat read whole (name, status, folder), the
+/// session pane shows the one selected there, live, and Enter goes into it.
+#[test]
+fn a_runs_sessions_are_under_it_in_heartbeats_and_gone_into_in_the_real_tui() {
+    let world = World::new();
+    let script = |name: &str, body: String| {
+        let path = world.root.join(name);
+        std::fs::write(&path, format!("#!/bin/bash\n{body}")).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    };
+    let say = |what: &str| {
+        script(
+            &format!("{what}.sh"),
+            format!("echo {what}\nexec sleep 600\n"),
+        )
+    };
+    let (a, grandchild) = (say("child-a-says-hi"), say("grandchild-says-hi"));
+    let b = script(
+        "child-b.sh",
+        format!(
+            "'{TUI}' new --detach --name 'grandchild' -- '{}'\necho child-b-says-hi\nexec sleep 600\n",
+            grandchild.display()
+        ),
+    );
+    let run = script(
+        "run.sh",
+        format!(
+            "'{TUI}' new --detach --name 'child a' -- '{}'\n\
+             '{TUI}' new --detach --name 'child b' -- '{}'\n\
+             echo run-done\nexec sleep 600\n",
+            a.display(),
+            b.display()
+        ),
+    );
+    let screen = start_tui(&world);
+    screen.shows("+ New session");
+    let command = run.display().to_string();
+    world.ok(
+        "inner",
+        &[
+            "heartbeat",
+            "add",
+            "fixer",
+            "--every",
+            "1h",
+            "--command",
+            &command,
+            "--prompt",
+            "Fix it.",
+        ],
+    );
+    world.ok("inner", &["heartbeat", "run", "fixer"]);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !world.ok("inner", &["ls", "--all"]).contains("grandchild") {
+        assert!(Instant::now() < deadline, "no grandchild");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // A session the user starts afterwards is listed; the run's aren't.
+    world.ok(
+        "inner",
+        &["new", "--detach", "--name", "visible", "--", "sleep", "600"],
+    );
+    let list = screen.shows("visible");
+    for name in ["fixer #1", "child a", "child b", "grandchild"] {
+        assert!(!list.contains(name), "{name} listed:\n{list}");
+    }
+
+    // Read whole, the run and its sessions under it.
+    screen.send("B", &[]);
+    screen.shows("every 1h · work");
+    screen.keys(&["enter"]);
+    let whole = screen.until("the run's sessions", |text| {
+        text.contains("└ ") && text.contains("grandchild") && text.contains("#1 running")
+    });
+    let run_row = whole
+        .lines()
+        .position(|line| line.contains("#1 running"))
+        .unwrap();
+    for (offset, name) in ["child a", "child b", "grandchild"].iter().enumerate() {
+        let line = whole.lines().nth(run_row + 1 + offset).unwrap();
+        assert!(line.contains("└ "), "{whole}");
+        assert!(line.contains(name), "{name}:\n{whole}");
+        assert!(line.contains("running · work"), "{name}:\n{whole}");
+    }
+    // ↓: the first of them, its terminal in the session pane, live.
+    screen.keys(&["down"]);
+    screen.shows("child-a-says-hi");
+    screen.keys(&["down", "down"]);
+    screen.shows("grandchild-says-hi");
+    screen.keys(&["up"]);
+    screen.shows("child-b-says-hi");
+    // Enter goes into it.
+    screen.keys(&["enter"]);
+    screen.until("in child b", |text| {
+        footer(text).contains("Ctrl-\\") && footer(text).contains("child b")
+    });
+}
+
 /// A prompt of 200 lines in the real TUI: pasted into the New heartbeat form
 /// with its newlines, it scrolls with the cursor (PgUp/PgDn, Home/End) and
 /// the wheel, a scrollbar beside it; edited in the middle and saved, the

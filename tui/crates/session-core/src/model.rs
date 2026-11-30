@@ -259,10 +259,44 @@ pub struct SessionView {
     /// The heartbeat this session is a run of (capability `heartbeats`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub heartbeat: Option<crate::heartbeat::HeartbeatRunRef>,
+    /// The heartbeat run this session belongs to: a run's session created
+    /// it, or a session of that run did (capability `heartbeats.sessions`).
+    /// Lists leave it out unless asked ([`Self::listed_by_default`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heartbeat_run: Option<crate::heartbeat::HeartbeatRunParent>,
     /// The workspace the session is in; `None` for none (capability
     /// `workspaces`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<crate::ids::WorkspaceId>,
+}
+
+impl SessionView {
+    /// The session of the heartbeat run this session is or belongs to: its
+    /// own id for a run, the run's for a session of one, else `None`.
+    pub fn run_session(&self) -> Option<&SessionId> {
+        match (&self.heartbeat, &self.heartbeat_run) {
+            (Some(_), _) => Some(&self.id),
+            (None, Some(parent)) => Some(&parent.session),
+            (None, None) => None,
+        }
+    }
+
+    /// Whether a list shows this session when nobody asked for every
+    /// session: a session a heartbeat run started only to a caller of that
+    /// same run (`viewer_run`: the caller's own [`Self::run_session`]), so
+    /// the run's agent sees the sessions it started.
+    ///
+    /// ```text
+    /// plain session                    listed
+    /// "fixer #3" (a run)               listed
+    /// "WID-24 fix" (fixer #3's)        left out, but for fixer #3 and its sessions
+    /// ```
+    pub fn listed_by_default(&self, viewer_run: Option<&SessionId>) -> bool {
+        match &self.heartbeat_run {
+            None => true,
+            Some(parent) => viewer_run == Some(&parent.session),
+        }
+    }
 }
 
 /// A deleted session in the session history (`session_history`): its
@@ -521,10 +555,12 @@ mod tests {
             places: vec![],
             machine: None,
             heartbeat: None,
+            heartbeat_run: None,
             workspace: None,
         };
         let json = serde_json::to_string(&view).unwrap();
         assert!(!json.contains("exit_code"));
+        assert!(!json.contains("heartbeat_run"));
         assert!(!json.contains("activity"));
         assert!(!json.contains("places"));
         assert!(
@@ -548,6 +584,40 @@ mod tests {
             r#""machine":{"id":"01J0000000000000000000000M","name":"Sprite","scope":"/home/sprite/web"}"#
         ));
         assert_eq!(serde_json::from_str::<SessionView>(&json).unwrap(), remote);
+
+        // A run and a session it started: listed by default only to their run.
+        let run_id = SessionId::from_string("01J0000000000000000000000R");
+        let run = SessionView {
+            id: run_id.clone(),
+            heartbeat: Some(crate::heartbeat::HeartbeatRunRef {
+                heartbeat: crate::ids::HeartbeatId::from_string("01J000000000000000000000HB"),
+                run: 3,
+            }),
+            machine: None,
+            ..remote
+        };
+        let started = SessionView {
+            id: SessionId::from_string("01J0000000000000000000000C"),
+            heartbeat: None,
+            heartbeat_run: Some(crate::heartbeat::HeartbeatRunParent {
+                heartbeat: crate::ids::HeartbeatId::from_string("01J000000000000000000000HB"),
+                run: 3,
+                session: run_id.clone(),
+            }),
+            ..run.clone()
+        };
+        assert_eq!(run.run_session(), Some(&run_id));
+        assert_eq!(started.run_session(), Some(&run_id));
+        assert!(run.listed_by_default(None));
+        assert!(!started.listed_by_default(None));
+        assert!(started.listed_by_default(Some(&run_id)));
+        let other = SessionId::from_string("01J0000000000000000000000O");
+        assert!(!started.listed_by_default(Some(&other)));
+        let json = serde_json::to_string(&started).unwrap();
+        assert!(json.contains(
+            r#""heartbeat_run":{"heartbeat":"01J000000000000000000000HB","run":3,"session":"01J0000000000000000000000R"}"#
+        ));
+        assert_eq!(serde_json::from_str::<SessionView>(&json).unwrap(), started);
     }
 
     #[test]

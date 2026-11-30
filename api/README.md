@@ -99,12 +99,12 @@ absolute directory (`~/` expanded) or the name of a known folder.
 |---|---|
 | `GET /v1/health` | API version, pid, whether the daemon answers and its capabilities. No auth; never starts the daemon. |
 | `GET /v1/folders` | Every folder: `{"folders": [...], "projects": [...]}`. A daemon without the `projects` capability answers 501 `unsupported`. |
-| `GET /v1/sessions?folder=&name=&q=&include_dead=` | List sessions. `folder` (directory or folder name) may repeat; omitted → the caller's own folder (sessions) or every folder (users; a daemon without `projects` gets a 400 asking for `folder`, with `details.missing = "folder"`). `name` is exact, `q` a case-insensitive substring of the name. |
+| `GET /v1/sessions?folder=&name=&q=&include_dead=&run_sessions=` | List sessions. `folder` (directory or folder name) may repeat; omitted → the caller's own folder (sessions) or every folder (users; a daemon without `projects` gets a 400 asking for `folder`, with `details.missing = "folder"`). `name` is exact, `q` a case-insensitive substring of the name. The sessions heartbeat runs started (`heartbeat_run`) are left out, but for a session caller of that same run (its session and those it started), unless `run_sessions=true` or an exact `name`. |
 | `GET /v1/sessions/{id}` | One session. |
-| `POST /v1/sessions` | Create: `{folder, name?, cwd?, command?: [argv], startup_commands?: [..], cols?, rows?}` → 201 + `Location`. |
+| `POST /v1/sessions` | Create: `{folder, name?, cwd?, command?: [argv], startup_commands?: [..], cols?, rows?}` → 201 + `Location`. A session caller's session belongs to its heartbeat run when the caller is one or belongs to one (`heartbeat_run`); such a caller naming no `folder` may give a `cwd` in a linked worktree of its folder's repository, which is then the new session's folder (anywhere else outside its folder: 403 `out_of_scope`). |
 | `GET /v1/sessions/{id}/content?source=screen\|scrollback&lines=&format=text\|ansi` | Read the terminal. `scrollback` defaults to the last 200 lines. Output is untrusted (`untrusted: true`). |
 | `PATCH /v1/sessions/{id}` | `{name}` → rename. |
-| `GET /v1/sessions?all=true` | Every folder's sessions (the daemon's `sessions.all`, else the union of its folders), most recently active first. Not with `folder`. |
+| `GET /v1/sessions?all=true` | Every folder's sessions (the daemon's `sessions.all`, else the union of its folders), most recently active first, without the sessions heartbeat runs started unless `run_sessions=true`. Not with `folder`. |
 | `POST /v1/sessions/{id}/revive` | Revive a dead or exited session (its resume command runs) → 200 `{"session": {...}}`, the same envelope as the other session routes. Optional body `{cols?, rows?}`; a live session is a 400. |
 | `POST /v1/sessions/{id}/kill` | End its program (not the sessions it created) → 204; not live → 409 `session_not_live`. |
 | `POST /v1/sessions/{id}/input` | Type `{keys?: [..], text?}` as they are: keys first (a character, or a named key such as `enter`, `esc`, `down`, `ctrl+c`), then the text; no Enter unless a key says so → 204. |
@@ -113,7 +113,7 @@ absolute directory (`~/` expanded) or the name of a known folder.
 | `DELETE /v1/sessions/{id}` | Delete the session → 204. It stays in the session history 90 days (`rakumux history`, `rakumux restore`). |
 | `GET /v1/heartbeats?folder=` | Heartbeats (tasks Rakumux runs on a clock), every folder's or one folder's: `{"heartbeats": [...]}`. A daemon without `heartbeats` answers 501. |
 | `POST /v1/heartbeats` | Make one: `{folder, name?, agent?, command?, prompt?, schedule?, enabled?, by_agent?}` → 201 + `Location`. `schedule` is `{"kind": "every", "minutes"}` (≥ 5), `{"kind": "daily", "at": "HH:MM"}` or `{"kind": "weekdays", "days": ["mon", …], "at"}`, local time. `command` starts the agent, flags included; each run adds the prompt to it. Without it, the agent the user last ran in the folder, flags kept. A session caller's (or one with `by_agent`) is on at once when complete and `enabled`, else it waits for its agent (`awaiting_approval`, paused) until that agent's update completes it. |
-| `GET /v1/heartbeats/{id}` / `PATCH` / `DELETE` | One heartbeat (`hb_…` or the bare id); change it (`{name?, agent?, command?, prompt?, schedule?, by_agent?}`; an agent's change never pauses it, and turns on one waiting for its agent once complete; one the user paused stays paused); forget it (user only; its runs stay as sessions) → 204. |
+| `GET /v1/heartbeats/{id}` / `PATCH` / `DELETE` | One heartbeat (`hb_…` or the bare id); change it (`{name?, agent?, command?, prompt?, schedule?, by_agent?}`; an agent's change never pauses it, and turns on one waiting for its agent once complete; one the user paused stays paused); forget it (user only; its runs, and the sessions they started, stay as plain sessions) → 204. |
 | `POST /v1/heartbeats/{id}/run` | Start a run now, whatever its schedule → 201 `{"session": {...}}`. Optional body `{by_agent?}` (kept for compatibility). Any caller runs any heartbeat, paused or not. |
 | `POST /v1/heartbeats/{id}/enable` / `pause` | User only: run it on its schedule / stop → 200 `{"heartbeat": {...}}`. |
 | `GET /v1/events` (WebSocket) | Session events of every folder. |
@@ -122,7 +122,9 @@ absolute directory (`~/` expanded) or the name of a known folder.
 Sessions come back as `{"session": {...}}` / `{"sessions": [...]}` with `folder` (the daemon's
 `scope`), `status` (`live`/`exited`/`dead`), `lifecycle` (`working`/`blocked`/`done`/`idle`/
 `unknown`/`none`), `command`, `git`, `terminal`, `heartbeat` (`{id, run}` for a heartbeat's
-run) and RFC 3339 times; see `Session` in the OpenAPI document.
+run), `heartbeat_run` (`{id, run, session_id}` for a session a run started, or one of those did;
+it goes to the session history with its run once it has ended) and RFC 3339 times; see
+`Session` in the OpenAPI document.
 
 **Deprecated `project` names.** Earlier builds said "project"; those names still work and are
 marked deprecated in the OpenAPI document:

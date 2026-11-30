@@ -200,6 +200,28 @@ pub struct HeartbeatRunRef {
     pub run: u32,
 }
 
+/// The heartbeat run a session belongs to without being it
+/// (`SessionView::heartbeat_run`, capability
+/// [`CAPABILITY_HEARTBEAT_SESSIONS`](crate::api::CAPABILITY_HEARTBEAT_SESSIONS)):
+/// the run's session created it, or a session that belongs to the run did.
+/// The daemon records it as the session is created and keeps it in the
+/// registry; lists leave such sessions out unless asked
+/// ([`SessionView::listed_by_default`](crate::model::SessionView::listed_by_default)),
+/// and Heartbeats shows them under their run.
+///
+/// ```text
+/// fixer #3            the run       heartbeat: {heartbeat: hb_A, run: 3}
+/// └ WID-24 fix        its session   heartbeat_run: {heartbeat: hb_A, run: 3, session: <fixer #3>}
+///   └ WID-24 review   that one's    heartbeat_run: {heartbeat: hb_A, run: 3, session: <fixer #3>}
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeartbeatRunParent {
+    pub heartbeat: HeartbeatId,
+    pub run: u32,
+    /// The run's own session.
+    pub session: SessionId,
+}
+
 /// When a heartbeat runs, in this machine's local time.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]

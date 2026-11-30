@@ -2,8 +2,8 @@
 //! each (a mark, the name and when it runs next; its schedule, folder and
 //! last run), by folder and name, the selected one's buttons under it, then
 //! `+ New heartbeat`; or one heartbeat whole: its buttons, how it runs, its
-//! command and prompt in full, and every run, newest first (the session pane
-//! shows the selected one).
+//! command and prompt in full, and every run, newest first, each with the
+//! sessions it started under it (the session pane shows the selected one).
 
 use ratatui::{
     layout::Rect,
@@ -14,7 +14,7 @@ use ratatui::{
 };
 use session_core::heartbeat::{Heartbeat, RunOutcome};
 
-use crate::app::heartbeats::{run_state, BeatAction};
+use crate::app::heartbeats::{run_state, session_state, BeatAction};
 use crate::app::{App, Hit, TextInput};
 use crate::components::dialogs::error_line;
 use crate::components::feed::card_stamp;
@@ -181,6 +181,10 @@ fn draw_list(f: &mut Frame, app: &App, area: Rect, hits: &mut Vec<(Rect, Hit)>) 
             folder,
         ];
         facts.extend(last(heartbeat, now));
+        match app.beats_waiting(&heartbeat.id) {
+            0 => {}
+            n => facts.push(format!("{n} waiting for you")),
+        }
         let bottom = Line::from(Span::styled(
             truncate(&format!("  {}", printable(&facts.join(" · "))), width),
             Style::default().fg(p.text_muted),
@@ -376,9 +380,10 @@ fn draw_whole(
     // It leaves the runs room for a few; taller than its room, it scrolls,
     // a scrollbar down its last column.
     let runs = app.beats.runs();
+    let rows = app.beats_rows();
     let record_error = app.beats.record.as_ref().and_then(|r| r.error.clone());
     let wanted = match runs {
-        Some(runs) => (runs.len().max(1) + 2).min(8) as u16,
+        Some(_) => (rows.len().max(1) + 2).min(8) as u16,
         _ => 2,
     };
     let room = usize::from(area.height.saturating_sub(wanted));
@@ -445,10 +450,51 @@ fn draw_whole(
         height: area.height - 2,
         ..area
     };
-    let selected = app.beats.run_index();
+    let selected = app.beats_row_index(&rows);
     let fit = usize::from(list.height).max(1);
     let first = selected.saturating_sub(fit - 1);
-    for (offset, (index, run)) in runs.iter().enumerate().skip(first).take(fit).enumerate() {
+    for (offset, (index, row)) in rows.iter().enumerate().skip(first).take(fit).enumerate() {
+        let Some(run) = runs.get(row.run) else {
+            continue;
+        };
+        let cell = Rect {
+            y: list.y + offset as u16,
+            height: 1,
+            ..list
+        };
+        let chosen = index == selected;
+        if let Some(view) = row
+            .session
+            .as_ref()
+            .and_then(|id| app.list.get_anywhere(id))
+        {
+            // A session the run started, under it: its name, what it's
+            // doing and its folder.
+            let (glyph, style) = status_glyph(view);
+            let state = session_state(view);
+            let folder = app.folders.name_of(&view.scope);
+            let mut right = format!("{state} · {}", printable(&folder));
+            let name = printable(&view.name).into_owned();
+            if str_width(&name) + str_width(&right) + 8 > width {
+                right = state.to_string();
+            }
+            let left = truncate(&name, width.saturating_sub(str_width(&right) + 7));
+            let gap = width.saturating_sub(6 + str_width(&left) + str_width(&right));
+            let line = Line::from(vec![
+                Span::styled("  └ ", quiet),
+                Span::styled(format!("{glyph} "), style),
+                Span::styled(left, if chosen { bold } else { plain }),
+                Span::raw(" ".repeat(gap)),
+                Span::styled(right, quiet),
+            ]);
+            let mut paragraph = Paragraph::new(line);
+            if chosen {
+                paragraph = paragraph.style(Style::default().bg(p.selection));
+            }
+            f.render_widget(paragraph, cell);
+            hits.push((cell, Hit::BeatRow(index)));
+            continue;
+        }
         let view = run
             .run
             .session_id
@@ -462,7 +508,6 @@ fn draw_whole(
             }
             (None, _) => ("○", quiet),
         };
-        let chosen = index == selected;
         let number = match run.run.run {
             0 => String::new(),
             n => format!("#{n} "),
@@ -480,11 +525,6 @@ fn draw_whole(
             Span::raw(" ".repeat(gap)),
             Span::styled(when, quiet),
         ]);
-        let cell = Rect {
-            y: list.y + offset as u16,
-            height: 1,
-            ..list
-        };
         let mut paragraph = Paragraph::new(line);
         if chosen {
             paragraph = paragraph.style(Style::default().bg(p.selection));

@@ -25,6 +25,10 @@ pub struct ListQuery {
     pub include_dead: bool,
     /// Every folder's sessions (user callers; not with `folder`).
     pub all: bool,
+    /// Also the sessions heartbeat runs started (`heartbeat_run`), which a
+    /// list leaves out but for the caller's own run's, and for an exact
+    /// `name`.
+    pub run_sessions: bool,
 }
 
 /// `GET /v1/sessions/{id}/attach` parameters.
@@ -79,7 +83,13 @@ pub fn parse_list(query: Option<&str>) -> Result<ListQuery, HttpError> {
             "q" => set_once(&mut parsed.q, "q", value)?,
             "include_dead" => parsed.include_dead = parse_bool("include_dead", &value)?,
             "all" => parsed.all = parse_bool("all", &value)?,
-            other => return Err(unknown(other, "folder, name, q, include_dead, all")),
+            "run_sessions" => parsed.run_sessions = parse_bool("run_sessions", &value)?,
+            other => {
+                return Err(unknown(
+                    other,
+                    "folder, name, q, include_dead, all, run_sessions",
+                ))
+            }
         }
     }
     parsed.folders = folders::pick_all(std::mem::take(&mut parsed.folders), projects)?;
@@ -284,6 +294,8 @@ mod tests {
     fn all_lists_every_folder_and_excludes_folder() {
         let query = parse_list(Some("all=true&include_dead=true&q=x")).unwrap();
         assert!(query.all && query.include_dead);
+        assert!(!query.run_sessions);
+        assert!(parse_list(Some("run_sessions=true")).unwrap().run_sessions);
         assert!(!parse_list(Some("all=false")).unwrap().all);
         assert!(!parse_list(None).unwrap().all);
         for bad in ["all=yes", "all=true&folder=/a", "all=1&project=/a"] {

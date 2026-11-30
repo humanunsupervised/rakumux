@@ -145,9 +145,11 @@ sessions. The tab counts the replies that came in since you last looked.
 --dangerously-skip-permissions "<prompt>"` every morning, each run a new session. `n` (or
 `+ New heartbeat`) makes one: its schedule, agent, arguments (suggested as you type) and prompt.
 A long prompt, typed or pasted, scrolls there and when you read it (`PgUp` `PgDn`, the wheel).
-`c` edits it (`Ctrl-S` saves), `d` twice deletes it. `Enter` shows one with every run it made:
-the session pane shows the selected run, live while it runs, and `Enter` goes into it
-(`rakumux heartbeat runs <name>` lists them too). An agent in a session can make, change and run
+`c` edits it (`Ctrl-S` saves), `d` twice deletes it. `Enter` shows one with every run it made,
+and under each run the sessions it started (`rakumux new --detach` from the run, also in a
+linked worktree of its folder's repository with `--cwd`): the session pane shows the selected
+one, live while it runs, and `Enter` goes into it (`rakumux heartbeat runs <name>` lists them
+too). A run's sessions are in no session list and go to the session history with their run. An agent in a session can make, change and run
 one with no approval from you (`rakumux heartbeat add|update|run`, or `create_heartbeat`,
 `update_heartbeat` and `run_heartbeat` over MCP): what it makes is on at once, and `Ask agent` in
 the form has an agent set one up, on once it saves the prompt and schedule. `e` turns a paused one
@@ -200,7 +202,8 @@ rakumux daemon status                           # also start, stop, restart, log
 rakumux --help
 ```
 
-`rakumux ls` lists only the current folder's sessions; `--all` lists every folder's.
+`rakumux ls` lists only the current folder's sessions; `--all` lists every folder's, with the
+sessions heartbeat runs started (marked with their heartbeat and run), which `ls` leaves out.
 
 For scripts and agents, `rakumux session list|get|read|wait|report` print JSON.
 

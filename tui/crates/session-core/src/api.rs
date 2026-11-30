@@ -380,7 +380,8 @@ pub enum Request {
         id: HeartbeatId,
         enabled: bool,
     },
-    /// User only: forget a heartbeat; its runs stay as plain sessions.
+    /// User only: forget a heartbeat; its runs, and the sessions they
+    /// started, stay as plain sessions.
     HeartbeatDelete {
         id: HeartbeatId,
     },
@@ -468,7 +469,10 @@ pub struct CreateSession {
     /// None → auto-generated name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// Must be inside the scope. None → the scope root.
+    /// Must be inside the scope. None → the scope root. A heartbeat run's
+    /// session (or one of its sessions) naming no scope may give one in a
+    /// linked worktree of its own scope's repository, which is then the new
+    /// session's scope (capability `heartbeats.sessions`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<PathBuf>,
     /// None → the user's login shell.
@@ -737,6 +741,13 @@ pub const CAPABILITY_HEARTBEATS: &str = "heartbeats";
 
 /// `heartbeat_runs`: every run of a heartbeat, kept as long as it is.
 pub const CAPABILITY_HEARTBEAT_RUNS: &str = "heartbeats.runs";
+
+/// `SessionView::heartbeat_run`: the sessions a heartbeat run started (and
+/// those they started) belong to that run, recorded in the registry; they go
+/// to the session history with it. A session of a run may start one in a
+/// linked worktree of its folder's repository (`CreateSession::cwd` outside
+/// its folder, which is then the new session's).
+pub const CAPABILITY_HEARTBEAT_SESSIONS: &str = "heartbeats.sessions";
 
 /// `session_history_read`: a deleted session's saved output.
 pub const CAPABILITY_HISTORY_READ: &str = "session.history.read";

@@ -124,7 +124,8 @@ pub trait SessionApi: Send + Sync {
         let _ = (id, enabled);
         Err(unsupported("heartbeats"))
     }
-    /// Forget a heartbeat (user only); its runs stay as sessions.
+    /// Forget a heartbeat (user only); its runs, and the sessions they
+    /// started, stay as plain sessions.
     fn heartbeat_delete(&self, id: &HeartbeatId) -> Result<()> {
         let _ = id;
         Err(unsupported("heartbeats"))
@@ -1913,6 +1914,7 @@ mod tests {
             terminal: None,
             machine: None,
             heartbeat: None,
+            heartbeat_run: None,
             workspace: None,
         }
     }

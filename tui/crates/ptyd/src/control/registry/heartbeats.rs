@@ -1,5 +1,7 @@
 //! Heartbeats in the registry: `heartbeats` (one row each),
-//! `heartbeat_runs` (which listed sessions are a heartbeat's runs) and
+//! `heartbeat_runs` (which listed sessions are a heartbeat's runs),
+//! `heartbeat_run_sessions` (which listed sessions belong to a run: its
+//! session started them, or one of those did) and
 //! `heartbeat_run_log` (every run of each heartbeat, kept as long as it is,
 //! its session's id there whatever became of it). All are created when
 //! missing, so the schema version stays and an older daemon
@@ -8,7 +10,7 @@
 
 use super::{path_text, to_json, Registry, RegistryError, Result};
 use rusqlite::{params, Row};
-use session_core::heartbeat::{Heartbeat, HeartbeatRun, RunOutcome, Schedule};
+use session_core::heartbeat::{Heartbeat, HeartbeatRun, HeartbeatRunParent, RunOutcome, Schedule};
 use session_core::ids::{HeartbeatId, SessionId};
 use session_core::model::{Creator, ScopeRoot};
 use std::path::PathBuf;
@@ -39,6 +41,14 @@ CREATE TABLE IF NOT EXISTS heartbeat_runs (
   started_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS heartbeat_runs_heartbeat ON heartbeat_runs(heartbeat_id, run);
+-- A listed session that belongs to a heartbeat's run (not the run itself).
+CREATE TABLE IF NOT EXISTS heartbeat_run_sessions (
+  session_id TEXT PRIMARY KEY,
+  heartbeat_id TEXT NOT NULL,
+  run INTEGER NOT NULL,
+  run_session_id TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS heartbeat_run_sessions_run ON heartbeat_run_sessions(run_session_id);
 CREATE TABLE IF NOT EXISTS heartbeat_run_log (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
   heartbeat_id TEXT NOT NULL,
@@ -137,13 +147,17 @@ impl Registry {
         Ok(())
     }
 
-    /// Forget a heartbeat and its run record; its runs stay as plain
-    /// sessions.
+    /// Forget a heartbeat and its run record; its runs, and the sessions
+    /// that belonged to them, stay as plain sessions.
     pub fn delete_heartbeat(&self, id: &HeartbeatId) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
         tx.execute("DELETE FROM heartbeats WHERE id = ?1", params![id.as_str()])?;
         tx.execute(
             "DELETE FROM heartbeat_runs WHERE heartbeat_id = ?1",
+            params![id.as_str()],
+        )?;
+        tx.execute(
+            "DELETE FROM heartbeat_run_sessions WHERE heartbeat_id = ?1",
             params![id.as_str()],
         )?;
         tx.execute(
@@ -190,6 +204,52 @@ impl Registry {
         self.conn.execute(
             "DELETE FROM heartbeat_runs WHERE session_id = ?1",
             params![session_id.as_str()],
+        )?;
+        Ok(())
+    }
+
+    /// Every session that belongs to a heartbeat's run, and that run.
+    pub fn heartbeat_run_sessions(&self) -> Result<Vec<(SessionId, HeartbeatRunParent)>> {
+        let mut statement = self.conn.prepare(
+            "SELECT session_id, heartbeat_id, run, run_session_id FROM heartbeat_run_sessions",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                SessionId::from_string(row.get::<_, String>(0)?),
+                HeartbeatRunParent {
+                    heartbeat: HeartbeatId::from_string(row.get::<_, String>(1)?),
+                    run: row.get(2)?,
+                    session: SessionId::from_string(row.get::<_, String>(3)?),
+                },
+            ))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Record that session `id` belongs to the run `parent` names.
+    pub fn add_heartbeat_run_session(
+        &self,
+        id: &SessionId,
+        parent: &HeartbeatRunParent,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO heartbeat_run_sessions \
+             (session_id, heartbeat_id, run, run_session_id) VALUES (?1, ?2, ?3, ?4)",
+            params![
+                id.as_str(),
+                parent.heartbeat.as_str(),
+                parent.run,
+                parent.session.as_str()
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Session `id` belongs to no run any more (deleted).
+    pub fn remove_heartbeat_run_session(&self, id: &SessionId) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM heartbeat_run_sessions WHERE session_id = ?1",
+            params![id.as_str()],
         )?;
         Ok(())
     }
@@ -377,15 +437,40 @@ mod tests {
             started_ms: 5,
         };
         registry.add_heartbeat_run(&row).unwrap();
+        // Two sessions of that run: one its session started, one that one did.
+        let parent = HeartbeatRunParent {
+            heartbeat: deps.id.clone(),
+            run: 2,
+            session: SessionId::from_string("S2"),
+        };
+        for id in ["C1", "C2"] {
+            registry
+                .add_heartbeat_run_session(&SessionId::from_string(id), &parent)
+                .unwrap();
+        }
         drop(registry);
         let registry = Registry::open(&dir.path().join("r.sqlite3"), 0).unwrap();
         let (all, bad) = registry.heartbeats().unwrap();
         assert!(bad.is_empty());
         assert_eq!(all, vec![deps.clone()]);
         assert_eq!(registry.heartbeat_runs().unwrap(), vec![row]);
+        let mut sessions = registry.heartbeat_run_sessions().unwrap();
+        sessions.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+        assert_eq!(
+            sessions,
+            vec![
+                (SessionId::from_string("C1"), parent.clone()),
+                (SessionId::from_string("C2"), parent.clone())
+            ]
+        );
+        registry
+            .remove_heartbeat_run_session(&SessionId::from_string("C1"))
+            .unwrap();
+        assert_eq!(registry.heartbeat_run_sessions().unwrap().len(), 1);
         registry.delete_heartbeat(&deps.id).unwrap();
         assert!(registry.heartbeats().unwrap().0.is_empty());
         assert!(registry.heartbeat_runs().unwrap().is_empty());
+        assert!(registry.heartbeat_run_sessions().unwrap().is_empty());
     }
 
     #[test]

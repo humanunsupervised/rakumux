@@ -39,7 +39,7 @@ use session_core::api::{
     Hello, ReadRequest, ReadSource, Report, Request, Response, ReviveSession, Role, SendRequest,
     SessionEvent, SubscribeRequest, TextFormat, WaitRequest, WaitResult, WaitUntil,
 };
-use session_core::heartbeat::{Heartbeat, HeartbeatRunRef};
+use session_core::heartbeat::{Heartbeat, HeartbeatRunParent, HeartbeatRunRef};
 use session_core::ids::{HeartbeatId, ReplyId, SessionId, TerminalId, Token};
 use session_core::model::{
     AgentInfo, Creator, LaunchSpec, Lifecycle, ProjectView, Reported, ResumeSource, ResumeSpec,
@@ -227,6 +227,10 @@ struct State {
     heartbeats: std::collections::BTreeMap<HeartbeatId, Heartbeat>,
     /// Which sessions are heartbeats' runs (`SessionView::heartbeat`).
     runs: HashMap<SessionId, HeartbeatRunRef>,
+    /// Which sessions belong to a heartbeat's run without being it: the
+    /// run's session started them, or one of those did
+    /// (`SessionView::heartbeat_run`).
+    run_sessions: HashMap<SessionId, HeartbeatRunParent>,
     /// Every workspace, oldest first, as the registry holds them.
     workspaces: Vec<session_core::workspace::Workspace>,
     /// The workspace each session is in (`SessionView::workspace`).
@@ -359,7 +363,7 @@ impl Inner {
             .into_iter()
             .map(|(id, at)| (id, LastMessage { at, saved: at }))
             .collect();
-        let (heartbeats, runs) = heartbeats::load(&registry, clock());
+        let (heartbeats, runs, run_sessions) = heartbeats::load(&registry, clock());
         let (workspaces, session_workspaces) = workspaces::load(&registry);
         Self {
             places_excluded: places::Excluded::of_this_machine(),
@@ -386,6 +390,7 @@ impl Inner {
                 last_messages,
                 heartbeats,
                 runs,
+                run_sessions,
                 workspaces,
                 session_workspaces,
                 waits: HashMap::new(),
@@ -1068,12 +1073,34 @@ impl Inner {
         if let Some(input) = &first_input {
             heartbeats::validate_first_input(input)?;
         }
-        let scope = match (&caller.info, scope) {
-            // A session's own folder unless it names another.
-            (CallerInfo::Session { scope: own, .. }, None) => own.clone(),
-            (_, scope) => validate_scope(scope)?,
+        // The heartbeat run the new session belongs to: its creator's.
+        let run_parent = caller
+            .session_id()
+            .and_then(|creator| self.run_parent_of(state, creator));
+        let (scope, cwd) = match (&caller.info, scope) {
+            // A session's own folder unless it names another. A session of a
+            // heartbeat run may start one in a linked worktree of its
+            // folder's repository, which is then the new session's folder.
+            (CallerInfo::Session { scope: own, .. }, None) => {
+                match resolve_cwd(own, cwd.as_deref()) {
+                    Err(error) if error.code == ErrorCode::OutOfScope && run_parent.is_some() => {
+                        let found = linked_worktree_folder(own, cwd.as_deref());
+                        let (folder, dir) = found.ok_or(error)?;
+                        crate::log_info!(
+                            "control: a heartbeat run's session starts one in the linked worktree {}",
+                            dir.display()
+                        );
+                        (folder, dir)
+                    }
+                    resolved => (own.clone(), resolved?),
+                }
+            }
+            (_, scope) => {
+                let scope = validate_scope(scope)?;
+                let cwd = resolve_cwd(&scope, cwd.as_deref())?;
+                (scope, cwd)
+            }
         };
-        let cwd = resolve_cwd(&scope, cwd.as_deref())?;
         if let Some(argv) = &argv {
             validate_argv(argv)?;
         }
@@ -1163,6 +1190,14 @@ impl Inner {
                 .entry(parent.clone())
                 .or_default()
                 .push(Instant::now());
+        }
+        if let Some(run) = run_parent {
+            if let Err(error) = self.join_run(state, &id, run) {
+                crate::log_warn!(
+                    "control: recording {id} as a heartbeat run's session: {}",
+                    error.message
+                );
+            }
         }
         if let (Some(input), Some(live)) = (first_input, state.live.get_mut(&id)) {
             live.first_input = Some(heartbeats::PendingInput::new(input, now));
@@ -1359,7 +1394,10 @@ impl Inner {
     /// Take the session out of the list into the session history: its
     /// program ends, its record and saved output stay (its screen saved
     /// once more while it runs) until it's restored or purged.
+    /// A heartbeat's run takes those of its sessions that have ended with it
+    /// (the others follow once they've ended).
     fn delete_session(&self, state: &mut State, record: &SessionRecord) -> Result<(), ApiError> {
+        let run = state.runs.contains_key(&record.id);
         if let Some(terminal) = self.running_terminal(state, &record.id) {
             self.host.persist(terminal);
         }
@@ -1397,6 +1435,9 @@ impl Inner {
         self.publish(&record.scope, &record.id, SessionEvent::Removed);
         for orphan in orphans {
             self.refresh(state, &orphan);
+        }
+        if run {
+            self.run_deleted(state, &record.id);
         }
         Ok(())
     }
@@ -3684,6 +3725,7 @@ impl Inner {
             terminal: runtime.view,
             machine: None,
             heartbeat: state.runs.get(&record.id).cloned(),
+            heartbeat_run: state.run_sessions.get(&record.id).cloned(),
             workspace: state.session_workspaces.get(&record.id).cloned(),
         }
     }
@@ -4220,6 +4262,28 @@ fn resolve_cwd(scope: &ScopeRoot, cwd: Option<&Path>) -> Result<PathBuf, ApiErro
     }
     registry::path_text(&canonical)?;
     Ok(canonical)
+}
+
+/// The folder of a session a heartbeat run's session starts in `cwd`
+/// outside its own folder `own`: `cwd` itself, when it's in a linked worktree
+/// of the repository `own` is in (read from `.git` files, as the git context
+/// is; never `git`). `None` for anywhere else.
+///
+/// ```text
+/// own  /repos/app              (main checkout, git dir /repos/app/.git)
+/// cwd  /repos/app-fix          (.git: gitdir: /repos/app/.git/worktrees/app-fix)  → /repos/app-fix
+/// cwd  /repos/other            (another repository, or none)                     → None
+/// ```
+fn linked_worktree_folder(own: &ScopeRoot, cwd: Option<&Path>) -> Option<(ScopeRoot, PathBuf)> {
+    let dir = std::fs::canonicalize(own.path().join(cwd?)).ok()?;
+    let there = git::repository(&dir)?;
+    let here = git::repository(own.path())?;
+    if !there.linked || there.common != here.common {
+        return None;
+    }
+    let folder = validate_scope(Some(ScopeRoot::from_canonical(dir.clone()))).ok()?;
+    registry::path_text(&dir).ok()?;
+    Some((folder, dir))
 }
 
 fn validate_argv(argv: &[String]) -> Result<(), ApiError> {

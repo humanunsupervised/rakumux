@@ -55,8 +55,33 @@ pub fn detect(dir: &Path) -> Option<GitInfo> {
     detect_as(dir, unsafe { libc::geteuid() })
 }
 
-/// [`detect`] for the user `uid`.
-fn detect_as(dir: &Path, uid: u32) -> Option<GitInfo> {
+/// The repository a directory is in, read as [`detect`] reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Repository {
+    /// The git dir every working tree of the repository shares (its
+    /// `commondir`), canonical where it can be.
+    pub common: PathBuf,
+    /// The directory is in a linked worktree, not the main working tree.
+    pub linked: bool,
+}
+
+/// The repository `dir` (absolute) is in: `None` where [`detect`] finds no
+/// git context. Used to let a heartbeat run's session start one in a linked
+/// worktree of its folder's repository.
+pub fn repository(dir: &Path) -> Option<Repository> {
+    // SAFETY: geteuid has no preconditions.
+    let (_, git_dir, linked) = locate_as(dir, unsafe { libc::geteuid() })?;
+    let common = common_dir(&git_dir);
+    Some(Repository {
+        common: std::fs::canonicalize(&common).unwrap_or(common),
+        linked: linked.is_some(),
+    })
+}
+
+/// The working tree `dir` is in, its git dir, and its linked worktree's
+/// name when it is one; `None` outside a repository or when the nearest
+/// `.git`, or the git dir it names, is another user's.
+fn locate_as(dir: &Path, uid: u32) -> Option<(PathBuf, PathBuf, Option<String>)> {
     let root = dir
         .ancestors()
         .find(|ancestor| std::fs::metadata(ancestor.join(".git")).is_ok())?;
@@ -77,6 +102,13 @@ fn detect_as(dir: &Path, uid: u32) -> Option<GitInfo> {
     if std::fs::metadata(&git_dir).ok()?.uid() != uid {
         return None;
     }
+    Some((root.to_path_buf(), git_dir, worktree))
+}
+
+/// [`detect`] for the user `uid`.
+fn detect_as(dir: &Path, uid: u32) -> Option<GitInfo> {
+    let (root, git_dir, worktree) = locate_as(dir, uid)?;
+    let root = root.as_path();
     let head = parse_head(&read_small(&git_dir.join("HEAD"))?)?;
     let (branch, detached_at) = match head {
         Head::Branch(branch) => (Some(branch), None),
@@ -602,6 +634,30 @@ mod tests {
             format!("gitdir: {}\n", admin.display()),
         )
         .unwrap();
+    }
+
+    #[test]
+    fn a_linked_worktree_shares_its_main_checkouts_repository() {
+        let (_dir, root) = tempdir();
+        let main = root.join("repos/app");
+        repo(&main, "ref: refs/heads/main\n");
+        let checkout = root.join("repos/app-fix");
+        linked(&main, "app-fix", &checkout);
+        fs::create_dir_all(checkout.join("web")).unwrap();
+        let other = root.join("repos/other");
+        repo(&other, "ref: refs/heads/main\n");
+
+        let here = repository(&main).unwrap();
+        assert!(!here.linked);
+        assert_eq!(here.common, main.join(".git"));
+        for dir in [checkout.clone(), checkout.join("web")] {
+            let there = repository(&dir).unwrap();
+            assert!(there.linked, "{dir:?}");
+            assert_eq!(there.common, here.common, "{dir:?}");
+        }
+        let unrelated = repository(&other).unwrap();
+        assert_ne!(unrelated.common, here.common);
+        assert_eq!(repository(&root.join("repos")), None);
     }
 
     #[test]

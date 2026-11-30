@@ -12,6 +12,7 @@ use crate::printable::printable;
 use serde_json::json;
 use session_core::api::{ApiError, CallerInfo, CreateSession, ErrorCode, MAX_HISTORY_LIMIT};
 use session_core::client::SessionApi;
+use session_core::ids::{HeartbeatId, SessionId};
 use session_core::model::{
     DeletedSession, Lifecycle, MachineView, ScopeRoot, SessionStatus, SessionView,
 };
@@ -221,7 +222,9 @@ fn new_session_folder(
 }
 
 /// Sessions of the current folder by default, of the folders named with
-/// `--folder` (alias `--project`), or of every folder with `--all`.
+/// `--folder` (alias `--project`), or of every folder with `--all`. The
+/// sessions heartbeat runs started are left out (but for the caller's own
+/// run's) unless `--all`, which marks them with their heartbeat and run.
 fn ls(
     api: &dyn SessionApi,
     invocation: &Invocation,
@@ -249,6 +252,10 @@ fn ls(
         }
         _ => (api.list_in(&scopes, args.dead)?, scopes),
     };
+    let sessions = match args.all {
+        true => sessions,
+        false => without_run_sessions(api, invocation, sessions),
+    };
     if args.json {
         let sessions = sessions
             .iter()
@@ -270,14 +277,71 @@ fn ls(
         return Ok(0);
     }
     let sessions = display_order(sessions);
-    out.write_all(table(&sessions, invocation, shown.len() > 1, table::now()).as_bytes())
+    let runs = run_labels(api, &sessions);
+    out.write_all(table(&sessions, invocation, shown.len() > 1, &runs, table::now()).as_bytes())
         .map_err(output_error)?;
     Ok(0)
 }
 
+/// `sessions` without those a heartbeat run started, but for the caller's
+/// own run's (an agent in a run sees the sessions it started).
+fn without_run_sessions(
+    api: &dyn SessionApi,
+    invocation: &Invocation,
+    sessions: Vec<SessionView>,
+) -> Vec<SessionView> {
+    if sessions.iter().all(|s| s.heartbeat_run.is_none()) {
+        return sessions;
+    }
+    let me = invocation.self_id.as_ref().and_then(|id| {
+        sessions
+            .iter()
+            .find(|s| &s.id == id)
+            .cloned()
+            .or_else(|| api.get(id).ok())
+    });
+    let viewer_run = me.as_ref().and_then(SessionView::run_session).cloned();
+    sessions
+        .into_iter()
+        .filter(|s| s.listed_by_default(viewer_run.as_ref()))
+        .collect()
+}
+
+/// `<heartbeat> #<run>` for each listed session a heartbeat run started,
+/// by its id; the heartbeat's `hb_` id where its name can't be read.
+fn run_labels(api: &dyn SessionApi, sessions: &[SessionView]) -> HashMap<SessionId, String> {
+    let started: Vec<&SessionView> = sessions
+        .iter()
+        .filter(|s| s.heartbeat_run.is_some())
+        .collect();
+    if started.is_empty() {
+        return HashMap::new();
+    }
+    let names: HashMap<HeartbeatId, String> = api
+        .heartbeats(None)
+        .map(|heartbeats| {
+            heartbeats
+                .into_iter()
+                .map(|heartbeat| (heartbeat.id, heartbeat.name))
+                .collect()
+        })
+        .unwrap_or_default();
+    started
+        .into_iter()
+        .filter_map(|session| {
+            let parent = session.heartbeat_run.as_ref()?;
+            let name = names
+                .get(&parent.heartbeat)
+                .cloned()
+                .unwrap_or_else(|| format!("hb_{}", parent.heartbeat));
+            Some((session.id.clone(), format!("{name} #{}", parent.run)))
+        })
+        .collect()
+}
+
 /// A session for `ls --json`: its `SessionView` plus `folder`, the same
 /// path as `scope` (which stays for older scripts).
-fn session_json(session: &SessionView) -> Result<serde_json::Value, CliError> {
+pub(super) fn session_json(session: &SessionView) -> Result<serde_json::Value, CliError> {
     let mut value = serde_json::to_value(session)
         .map_err(|error| CliError::internal(format!("cannot encode a session: {error}")))?;
     if let Some(map) = value.as_object_mut() {
@@ -521,9 +585,16 @@ fn folder_labels(sessions: &[SessionView]) -> HashMap<ScopeRoot, String> {
 }
 
 /// Sessions as a table. With `several` folders a FOLDER column says where
-/// each session belongs; CWD is relative to the session's folder. Marks:
-/// `*` the current session, `^` a pinned one.
-fn table(sessions: &[SessionView], invocation: &Invocation, several: bool, now: i64) -> String {
+/// each session belongs; CWD is relative to the session's folder; RUN names
+/// the heartbeat run that started a session (`runs`). Marks: `*` the
+/// current session, `^` a pinned one.
+fn table(
+    sessions: &[SessionView],
+    invocation: &Invocation,
+    several: bool,
+    runs: &HashMap<SessionId, String>,
+    now: i64,
+) -> String {
     let cells = |cell: &dyn Fn(&SessionView) -> String| sessions.iter().map(cell).collect();
     let labels = folder_labels(sessions);
     let mut columns = vec![
@@ -565,6 +636,10 @@ fn table(sessions: &[SessionView], invocation: &Invocation, several: bool, now: 
             cells(&|s| s.git.as_ref().map(git_text).unwrap_or_default()),
         ),
         Column::new("ACTIVE", cells(&|s| ago(now, s.last_active_at))),
+        Column::optional(
+            "RUN",
+            cells(&|s| runs.get(&s.id).cloned().unwrap_or_default()),
+        ),
         Column::new("CWD", cells(&|s| relative_cwd(&s.cwd, &s.scope))),
         Column::new("ID", cells(&|s| s.id.to_string())),
         Column::optional(

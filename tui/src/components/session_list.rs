@@ -513,8 +513,8 @@ fn session_content(
         Some(_) => format!("{MACHINE_MARK} {}", session.name),
         None => session.name.clone(),
     };
-    // A heartbeat's run.
-    if session.heartbeat.is_some() {
+    // A heartbeat's run, or a session it started.
+    if session.run_session().is_some() {
         name = format!("{} {name}", app.icons().beats());
     }
     if app.is_self_session(&session.id) {

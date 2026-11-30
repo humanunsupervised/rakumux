@@ -228,11 +228,12 @@ pub struct SessionList {
     /// `elsewhere`.
     view: WorkspaceView,
     /// Listed sessions in another workspace than the one shown, and
-    /// heartbeats' runs, which only Heartbeats lists.
+    /// heartbeats' runs and the sessions they started, which only
+    /// Heartbeats lists.
     elsewhere: Vec<SessionView>,
-    /// The heartbeat run gone into (from Heartbeats or the Inbox): listed
-    /// while it's worked in, whatever the workspace shown, until the
-    /// sessions are shown again ([`Self::close_run`]).
+    /// The heartbeat run (or a session of one) gone into (from Heartbeats
+    /// or the Inbox): listed while it's worked in, whatever the workspace
+    /// shown, until the sessions are shown again ([`Self::close_run`]).
     open_run: Option<SessionId>,
 }
 
@@ -321,21 +322,21 @@ impl SessionList {
     }
 
     /// Whether `session` is listed: in the workspace shown, never a
-    /// heartbeat's run but the one gone into.
+    /// heartbeat's run (or a session it started) but the one gone into.
     fn is_here(&self, session: &SessionView) -> bool {
-        match session.heartbeat {
+        match session.run_session() {
             Some(_) => self.open_run.as_ref() == Some(&session.id),
             None => self.view.shows(session),
         }
     }
 
-    /// Going into `id`: when it's a heartbeat's run, list it while it's
-    /// worked in. Returns whether it was one.
+    /// Going into `id`: when it's a heartbeat's run, or a session one
+    /// started, list it while it's worked in. Returns whether it was one.
     pub fn open_run(&mut self, id: &SessionId) -> bool {
         let run = self
             .elsewhere
             .iter()
-            .any(|s| &s.id == id && s.heartbeat.is_some());
+            .any(|s| &s.id == id && s.run_session().is_some());
         if run && self.open_run.as_ref() != Some(id) {
             self.open_run = Some(id.clone());
             self.repartition();

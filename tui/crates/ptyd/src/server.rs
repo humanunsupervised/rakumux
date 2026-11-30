@@ -84,6 +84,7 @@ pub const CAPABILITIES: &[&str] = &[
     session_core::api::CAPABILITY_HISTORY,
     session_core::api::CAPABILITY_HEARTBEATS,
     session_core::api::CAPABILITY_HEARTBEAT_RUNS,
+    session_core::api::CAPABILITY_HEARTBEAT_SESSIONS,
     session_core::api::CAPABILITY_HISTORY_READ,
     session_core::api::CAPABILITY_FIRST_INPUT,
     session_core::api::CAPABILITY_WORKSPACES,

@@ -30,7 +30,9 @@ pub const MAX_WAIT_MS: u64 = 600_000;
 ///
 /// With no `folder`, session callers get their own folder and user callers
 /// every known folder (which needs the daemon's `projects` capability;
-/// without it the request fails with a hint to pass `folder`).
+/// without it the request fails with a hint to pass `folder`). The sessions
+/// heartbeat runs started are left out, but for the caller's own run's,
+/// unless `run_sessions=true` or an exact `name` asks for them.
 pub fn list(api: &dyn SessionApi, query: &ListQuery) -> Result<Vec<Session>, HttpError> {
     let mut scopes: Vec<ScopeRoot> = Vec::new();
     for input in &query.folders {
@@ -47,8 +49,14 @@ pub fn list(api: &dyn SessionApi, query: &ListQuery) -> Result<Vec<Session>, Htt
         (several, _) => union(api, several, query.include_dead)?,
     };
     let needle = query.q.as_deref().map(str::to_lowercase);
+    let every = query.run_sessions || query.name.is_some();
+    let viewer_run = match every {
+        true => None,
+        false => viewer_run(api, &views),
+    };
     Ok(views
         .into_iter()
+        .filter(|view| every || view.listed_by_default(viewer_run.as_ref()))
         .filter(|view| query.name.as_deref().is_none_or(|name| view.name == name))
         .filter(|view| {
             needle
@@ -57,6 +65,22 @@ pub fn list(api: &dyn SessionApi, query: &ListQuery) -> Result<Vec<Session>, Htt
         })
         .map(Session::from)
         .collect())
+}
+
+/// The heartbeat run a session caller is or belongs to, when `views` hold
+/// any session a run started (so it sees its own run's).
+fn viewer_run(api: &dyn SessionApi, views: &[SessionView]) -> Option<SessionId> {
+    if views.iter().all(|view| view.heartbeat_run.is_none()) {
+        return None;
+    }
+    let CallerInfo::Session { id, .. } = api.caller() else {
+        return None;
+    };
+    let me = match views.iter().find(|view| view.id == *id) {
+        Some(me) => me.clone(),
+        None => api.get(id).ok()?,
+    };
+    me.run_session().cloned()
 }
 
 /// `all=true`: every folder's sessions, most recently active first, with
@@ -342,6 +366,7 @@ mod tests {
             git: None,
             machine: None,
             heartbeat: None,
+            heartbeat_run: None,
             workspace: None,
         }
     }

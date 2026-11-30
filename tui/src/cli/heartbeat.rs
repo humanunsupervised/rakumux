@@ -16,9 +16,10 @@ use session_core::heartbeat::{
     Heartbeat, HeartbeatEdit, HeartbeatFields, HeartbeatRunRecord, HeartbeatSpec, RunOutcome,
     RunPlace, Schedule, Weekday, MAX_RUN_RECORD_LIMIT,
 };
-use session_core::ids::HeartbeatId;
+use session_core::ids::{HeartbeatId, SessionId};
 use session_core::model::ScopeRoot;
-use session_core::model::SessionStatus;
+use session_core::model::{SessionStatus, SessionView};
+use std::collections::HashMap;
 use std::io::{Read, Write};
 
 pub(crate) fn run(
@@ -72,7 +73,7 @@ pub(crate) fn run(
             api.heartbeat_delete(&heartbeat.id)?;
             writeln!(
                 out,
-                "Deleted heartbeat {} (its runs stay as sessions)",
+                "Deleted heartbeat {} (its runs and their sessions stay as sessions)",
                 printable(&heartbeat.name)
             )
             .map_err(output_error)?;
@@ -180,8 +181,29 @@ fn runs(
         more = page.more && !page.runs.is_empty();
         runs.extend(page.runs);
     }
+    let started = run_sessions(api)?;
+    let sessions_of = |run: &HeartbeatRunRecord| -> &[SessionView] {
+        run.run
+            .session_id
+            .as_ref()
+            .and_then(|id| started.get(id))
+            .map_or(&[], Vec::as_slice)
+    };
     if json {
-        writeln!(out, "{}", json!({ "runs": runs, "more": more })).map_err(output_error)?;
+        let mut listed = Vec::with_capacity(runs.len());
+        for run in &runs {
+            let mut value =
+                serde_json::to_value(run).map_err(|e| CliError::internal(e.to_string()))?;
+            let sessions = sessions_of(run)
+                .iter()
+                .map(super::commands::session_json)
+                .collect::<Result<Vec<_>, _>>()?;
+            if let Some(map) = value.as_object_mut() {
+                map.insert("sessions".into(), json!(sessions));
+            }
+            listed.push(value);
+        }
+        writeln!(out, "{}", json!({ "runs": listed, "more": more })).map_err(output_error)?;
         return Ok(0);
     }
     if runs.is_empty() {
@@ -189,25 +211,62 @@ fn runs(
         return Ok(0);
     }
     let now = table::now();
-    let cells = |cell: &dyn Fn(&HeartbeatRunRecord) -> String| runs.iter().map(cell).collect();
+    // Each run, then the sessions it started under it.
+    let rows: Vec<RunRow> = runs
+        .iter()
+        .flat_map(|run| {
+            std::iter::once(RunRow::Run(run)).chain(sessions_of(run).iter().map(RunRow::Session))
+        })
+        .collect();
+    let cells = |cell: &dyn Fn(&RunRow) -> String| rows.iter().map(cell).collect();
     let columns = vec![
         Column::new(
             "RUN",
-            cells(&|r| match r.run.run {
-                0 => "-".into(),
-                n => format!("#{n}"),
+            cells(&|row| match row {
+                RunRow::Run(r) => match r.run.run {
+                    0 => "-".into(),
+                    n => format!("#{n}"),
+                },
+                RunRow::Session(s) => format!("  └ {}", s.name),
             }),
         ),
-        Column::new("STARTED", cells(&|r| ago(now, r.run.at))),
-        Column::new("OUTCOME", cells(&run_outcome)),
-        Column::new("SESSION", cells(&run_session)),
+        Column::new(
+            "STARTED",
+            cells(&|row| match row {
+                RunRow::Run(r) => ago(now, r.run.at),
+                RunRow::Session(s) => ago(now, s.created_at),
+            }),
+        ),
+        Column::new(
+            "OUTCOME",
+            cells(&|row| match row {
+                RunRow::Run(r) => run_outcome(r),
+                RunRow::Session(_) => String::new(),
+            }),
+        ),
+        Column::new(
+            "SESSION",
+            cells(&|row| match row {
+                RunRow::Run(r) => run_session(r),
+                RunRow::Session(s) => session_status(s),
+            }),
+        ),
+        Column::optional(
+            "FOLDER",
+            cells(&|row| match row {
+                RunRow::Run(_) => String::new(),
+                RunRow::Session(s) => s.scope.path().display().to_string(),
+            }),
+        ),
         Column::new(
             "ID",
-            cells(&|r| {
-                r.run
+            cells(&|row| match row {
+                RunRow::Run(r) => r
+                    .run
                     .session_id
                     .as_ref()
-                    .map_or("-".into(), ToString::to_string)
+                    .map_or("-".into(), ToString::to_string),
+                RunRow::Session(s) => s.id.to_string(),
             }),
         ),
     ];
@@ -217,6 +276,46 @@ fn runs(
         writeln!(out, "(older runs: --limit {})", limit.saturating_mul(2)).map_err(output_error)?;
     }
     Ok(0)
+}
+
+/// A row of `heartbeat runs`: a run, or a session it started.
+enum RunRow<'a> {
+    Run(&'a HeartbeatRunRecord),
+    Session(&'a SessionView),
+}
+
+/// The sessions each run started (and those they did), by the run's
+/// session, oldest first: none from a daemon that can't list every folder.
+fn run_sessions(api: &dyn SessionApi) -> Result<HashMap<SessionId, Vec<SessionView>>, CliError> {
+    let sessions = match api.list_all(true) {
+        Ok(sessions) => sessions,
+        Err(error) if error.code == ErrorCode::Unsupported => Vec::new(),
+        Err(error) => return Err(error.into()),
+    };
+    let mut started: HashMap<SessionId, Vec<SessionView>> = HashMap::new();
+    for session in sessions {
+        if let Some(parent) = &session.heartbeat_run {
+            started
+                .entry(parent.session.clone())
+                .or_default()
+                .push(session);
+        }
+    }
+    for sessions in started.values_mut() {
+        sessions.sort_by(|a, b| (a.created_at, a.id.as_str()).cmp(&(b.created_at, b.id.as_str())));
+    }
+    Ok(started)
+}
+
+/// A session's status as `runs` says a run's: live and what its agent
+/// does, exited or dead.
+fn session_status(session: &SessionView) -> String {
+    match session.status {
+        SessionStatus::Live => format!("live, {:?}", session.lifecycle).to_lowercase(),
+        SessionStatus::Exited => "exited".into(),
+        SessionStatus::Dead => "dead".into(),
+        SessionStatus::Unknown => "-".into(),
+    }
 }
 
 /// What became of a run's task, and why when it didn't start.

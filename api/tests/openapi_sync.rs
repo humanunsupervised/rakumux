@@ -96,6 +96,7 @@ fn routes_and_parameters_are_documented() {
         "q",
         "include_dead",
         "all",
+        "run_sessions",
         "source",
         "lines",
         "format",
@@ -179,6 +180,11 @@ fn every_json_field_is_documented() {
         heartbeat: Some(SessionHeartbeat {
             id: "hb_1".into(),
             run: 2,
+        }),
+        heartbeat_run: Some(SessionHeartbeatRun {
+            id: "hb_1".into(),
+            run: 2,
+            session_id: "s0".into(),
         }),
     };
     assert_documented(
@@ -412,6 +418,7 @@ fn every_stream_message_is_documented() {
         git: None,
         machine: None,
         heartbeat: None,
+        heartbeat_run: None,
         workspace: None,
     };
     let reported = ModelReported {

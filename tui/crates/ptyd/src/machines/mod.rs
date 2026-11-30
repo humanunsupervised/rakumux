@@ -1407,6 +1407,7 @@ mod tests {
             places: vec![],
             machine: None,
             heartbeat: None,
+            heartbeat_run: None,
             workspace: None,
         }
     }

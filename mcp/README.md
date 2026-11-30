@@ -26,7 +26,7 @@ A session's **folder** is the directory it was started in (a repository, a workt
 | Tool | Does | Hints |
 |---|---|---|
 | `list_folders` | Folders that hold sessions, with session counts and git branch | read-only |
-| `list_sessions` | Sessions, filtered by `folder`, exact `name`, name substring `query`, `include_dead` | read-only |
+| `list_sessions` | Sessions, filtered by `folder`, exact `name`, name substring `query`, `include_dead`; `run_sessions` adds the sessions heartbeat runs started | read-only |
 | `get_session` | Sessions by id, or every session with a name (`folder` narrows) | read-only |
 | `create_session` | Start a session: `folder`, `name?`, `cwd?`, `command?` (argv), `startup_commands?` | creates |
 | `read_session` | A session's screen (`source: "screen"`) or scrollback (`"scrollback"`, `lines`, default 120), capped at `max_bytes` (default 16 KiB) | read-only |
@@ -58,6 +58,11 @@ agent itself runs in.
 - Without `folder`, `list_sessions` from an agent inside a Rakumux session lists its own folder
   (`all_folders: true` lists every folder); outside a session every folder (a daemon that can't
   list folders yet asks for `folder` instead).
+- The sessions a heartbeat run started (`heartbeat_run`: the heartbeat, the run and the run's
+  session) are left out of `list_sessions`, but for the agent of that run and of the sessions
+  it started, unless `run_sessions: true`; a session named exactly (`name`, and every tool's
+  `session` argument) is found wherever it is. A run's agent may start one in a linked worktree
+  of its folder's repository (`create_session` with that `cwd` and no `folder`).
 
 ## Untrusted output
 

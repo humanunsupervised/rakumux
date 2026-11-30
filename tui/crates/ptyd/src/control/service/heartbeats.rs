@@ -21,6 +21,13 @@
 //!   them; while one is at work or asking something (or still starting) the
 //!   due time is skipped. The newest [`RUNS_KEPT`] runs stay listed; older
 //!   ended ones go to the session history.
+//! - **A run's sessions.** A session a run's session starts (or one started
+//!   by such a session) belongs to that run (`SessionView::heartbeat_run`,
+//!   kept in the registry). It may start in a linked worktree of the run's
+//!   folder's repository. When the run goes to the session history, those of
+//!   its sessions that have ended go with it; the others follow once they've
+//!   ended, at its heartbeat's next run. Deleting the heartbeat leaves them,
+//!   as its runs, plain sessions.
 //! - **The run record** (`heartbeat_runs`): every due time and every run
 //!   asked for, skipped and failed ones too, with its session's id and what
 //!   became of its task, kept as long as the heartbeat; each says where its
@@ -48,9 +55,9 @@ use session_core::api::{
 };
 use session_core::commands;
 use session_core::heartbeat::{
-    Heartbeat, HeartbeatEdit, HeartbeatFields, HeartbeatRun, HeartbeatRunPage, HeartbeatRunRecord,
-    HeartbeatRunRef, HeartbeatSpec, RunOutcome, RunPlace, MAX_COMMAND_BYTES, MAX_HEARTBEATS,
-    MAX_PROMPT_BYTES, MAX_RUN_RECORD_LIMIT, RUNS_KEPT, RUN_RECORD_LIMIT,
+    Heartbeat, HeartbeatEdit, HeartbeatFields, HeartbeatRun, HeartbeatRunPage, HeartbeatRunParent,
+    HeartbeatRunRecord, HeartbeatRunRef, HeartbeatSpec, RunOutcome, RunPlace, MAX_COMMAND_BYTES,
+    MAX_HEARTBEATS, MAX_PROMPT_BYTES, MAX_RUN_RECORD_LIMIT, RUNS_KEPT, RUN_RECORD_LIMIT,
 };
 use session_core::ids::{HeartbeatId, SessionId, TerminalId};
 use session_core::model::{
@@ -489,6 +496,17 @@ impl Inner {
             state.runs.remove(&session);
             self.refresh(state, &session);
         }
+        // The runs' sessions are plain sessions too now.
+        let started: Vec<SessionId> = state
+            .run_sessions
+            .iter()
+            .filter(|(_, parent)| parent.heartbeat == *id)
+            .map(|(session, _)| session.clone())
+            .collect();
+        for session in started {
+            state.run_sessions.remove(&session);
+            self.refresh(state, &session);
+        }
         Ok(())
     }
 
@@ -544,7 +562,9 @@ impl Inner {
         };
         let mut records: Vec<_> = records
             .into_iter()
-            .filter(|record| !state.runs.contains_key(&record.id))
+            .filter(|record| {
+                !state.runs.contains_key(&record.id) && !state.run_sessions.contains_key(&record.id)
+            })
             .collect();
         records.sort_by_key(|record| std::cmp::Reverse(record.last_active_at_ms));
         let found = records.iter().find_map(|record| {
@@ -835,10 +855,26 @@ impl Inner {
                 &result,
             );
         }
+        // Sessions of its runs already in the history follow once they've
+        // ended.
+        self.delete_ended_run_sessions(state, |state, parent| {
+            parent.heartbeat == *id && !state.runs.contains_key(&parent.session)
+        });
     }
 
-    /// A session that is no heartbeat's run any more (deleted).
+    /// A session that is no heartbeat's run, nor belongs to one, any more
+    /// (deleted).
     pub(super) fn forget_run(&self, state: &mut State, session: &SessionId) {
+        if state.run_sessions.remove(session).is_some() {
+            if let Err(error) = registry_of(state)
+                .and_then(|r| r.remove_heartbeat_run_session(session).map_err(Into::into))
+            {
+                crate::log_warn!(
+                    "control: forgetting heartbeat run session {session}: {}",
+                    error.message
+                );
+            }
+        }
         if state.runs.remove(session).is_none() {
             return;
         }
@@ -848,6 +884,90 @@ impl Inner {
             crate::log_warn!(
                 "control: forgetting heartbeat run {session}: {}",
                 error.message
+            );
+        }
+    }
+
+    /// The run a session that `creator` starts belongs to: `creator`'s own
+    /// when it's a run, else the run `creator` belongs to.
+    pub(super) fn run_parent_of(
+        &self,
+        state: &State,
+        creator: &SessionId,
+    ) -> Option<HeartbeatRunParent> {
+        match state.runs.get(creator) {
+            Some(run) => Some(HeartbeatRunParent {
+                heartbeat: run.heartbeat.clone(),
+                run: run.run,
+                session: creator.clone(),
+            }),
+            None => state.run_sessions.get(creator).cloned(),
+        }
+    }
+
+    /// Record that `session` belongs to the run `parent` names (in the
+    /// registry first, so a restart keeps it).
+    pub(super) fn join_run(
+        &self,
+        state: &mut State,
+        session: &SessionId,
+        parent: HeartbeatRunParent,
+    ) -> Result<(), ApiError> {
+        registry_of(state)?.add_heartbeat_run_session(session, &parent)?;
+        state.run_sessions.insert(session.clone(), parent);
+        Ok(())
+    }
+
+    /// The run whose session is `run` went to the session history: its
+    /// sessions that have ended go there too.
+    pub(super) fn run_deleted(&self, state: &mut State, run: &SessionId) {
+        self.delete_ended_run_sessions(state, |_, parent| parent.session == *run);
+    }
+
+    /// Delete, into the session history, every session of a run that
+    /// `which` picks and whose program has ended; live ones stay.
+    fn delete_ended_run_sessions(
+        &self,
+        state: &mut State,
+        which: impl Fn(&State, &HeartbeatRunParent) -> bool,
+    ) {
+        let ended: Vec<(SessionId, HeartbeatRunParent)> = state
+            .run_sessions
+            .iter()
+            .filter(|(session, parent)| {
+                which(state, parent) && self.running_terminal(state, session).is_none()
+            })
+            .map(|(session, parent)| (session.clone(), parent.clone()))
+            .collect();
+        let caller = daemon();
+        for (session, parent) in ended {
+            let record = match registry_of(state).and_then(|r| r.get(&session).map_err(Into::into))
+            {
+                Ok(Some(record)) => record,
+                Ok(None) => {
+                    self.forget_run(state, &session);
+                    continue;
+                }
+                Err(error) => {
+                    crate::log_warn!(
+                        "control: heartbeat run session {session}: {}",
+                        error.message
+                    );
+                    continue;
+                }
+            };
+            let result = self.delete_session(state, &record);
+            self.audit_outcome(
+                state,
+                &caller,
+                Op::Delete,
+                Some(&record.scope),
+                Some(&session),
+                Some(format!(
+                    "a session of run #{} of heartbeat hb_{}",
+                    parent.run, parent.heartbeat
+                )),
+                &result,
             );
         }
     }
@@ -1071,15 +1191,17 @@ impl Inner {
 /// needs the user to approve. Later ones waiting are still being set up.
 const LEFTOVERS_STEP: &str = "heartbeats.approval_leftovers";
 
-/// The heartbeats and runs the registry holds, as the daemon starts; an
-/// enabled one without a due time gets one. The first time, a complete one
-/// left waiting for approval turns on ([`LEFTOVERS_STEP`]).
+/// The heartbeats, runs and runs' sessions the registry holds, as the
+/// daemon starts; an enabled one without a due time gets one. The first
+/// time, a complete one left waiting for approval turns on
+/// ([`LEFTOVERS_STEP`]).
 pub(super) fn load(
     registry: &crate::control::registry::Registry,
     now_ms: i64,
 ) -> (
     std::collections::BTreeMap<HeartbeatId, Heartbeat>,
     std::collections::HashMap<SessionId, HeartbeatRunRef>,
+    std::collections::HashMap<SessionId, HeartbeatRunParent>,
 ) {
     let heartbeats = match registry.heartbeats() {
         Ok((heartbeats, bad)) => {
@@ -1144,7 +1266,15 @@ pub(super) fn load(
             )
         })
         .collect();
-    (heartbeats, runs)
+    let run_sessions = registry
+        .heartbeat_run_sessions()
+        .unwrap_or_else(|error| {
+            crate::log_warn!("control: reading heartbeat runs' sessions: {error}");
+            Vec::new()
+        })
+        .into_iter()
+        .collect();
+    (heartbeats, runs, run_sessions)
 }
 
 /// When `heartbeat` is due next after `now` (Unix seconds), in local time.
