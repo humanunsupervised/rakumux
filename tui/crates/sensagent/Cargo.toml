@@ -15,8 +15,6 @@ ring = "0.17"
 base64 = "0.21"
 libc = "0.2"
 rakumux-session-core = { path = "../session-core" }
-# Live screens (feed/screens): a watched session read as a passive emulator.
-rakumux-vt = { path = "../vt" }
 regex = "1"
 rusqlite = { version = "0.32", features = ["bundled", "limits"] }
 reqwest = { version = "0.11", default-features = false, features = ["blocking", "json", "rustls-tls"] }

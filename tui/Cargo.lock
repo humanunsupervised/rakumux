@@ -1341,7 +1341,6 @@ dependencies = [
  "getrandom 0.2.16",
  "libc",
  "rakumux-session-core",
- "rakumux-vt",
  "regex",
  "reqwest",
  "ring",
@@ -2194,7 +2193,6 @@ dependencies = [
  "tar",
  "tempfile",
  "tokio",
- "tungstenite",
 ]
 
 [[package]]

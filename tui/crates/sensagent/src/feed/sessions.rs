@@ -673,20 +673,6 @@ impl SessionSync {
         self.sessions.contains_key(session)
     }
 
-    /// Whether `session`'s screen may be watched (`feed::screens`): only one
-    /// the list has (never private, nor another machine's) while it's live,
-    /// with Claude Code's card while it works.
-    pub fn screen_target(&self, session: &SessionId) -> super::screens::Target {
-        use super::screens::Target;
-        match self.sessions.get(session) {
-            None => Target::Private,
-            Some(state) if state.status != "live" => Target::NotLive,
-            Some(state) => Target::Watch {
-                card: state.agent == Some("claude-code") && state.lifecycle == "working",
-            },
-        }
-    }
-
     /// The list as it stands, the most recently used first, within the
     /// contract's bound; with places and agents' latest steps when the
     /// cloud takes them.

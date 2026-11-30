@@ -41,7 +41,6 @@ use crate::feed::{
     Uploads,
 };
 use crate::feed::{ChangeWork, WorkspaceChangeAction, WorkspaceChangeFailure, WorkspaceChangeSync};
-use crate::feed::{Outbox, ScreenSync};
 use crate::status::{ConsentRevision, ConsentSnapshot, FolderConsent, StatusStore};
 
 /// How often the owner rechecks jobs and plans refreshes.
@@ -511,16 +510,9 @@ impl RefreshRunner {
         spawn("rakumux-status-poll", move || {
             perform(&poll_queue, &*poll_api, &poll_messages)
         })?;
-        let (owner_messages, owner_api) = (messages.clone(), api.clone());
+        let owner_messages = messages.clone();
         runner.owner = Some(spawn("rakumux-status-owner", move || {
-            own(
-                refresher,
-                &inbox,
-                &work,
-                &owner_messages,
-                website.as_ref(),
-                owner_api,
-            )
+            own(refresher, &inbox, &work, &owner_messages, website.as_ref())
         })?);
         // Not joined: a daemon request can block for its whole timeout. The thread ends
         // at its next check of `stop`, or once the owner is gone.
@@ -788,7 +780,6 @@ fn own<S, A, C>(
     work: &Workers<A, C>,
     messages: &Sender<Message>,
     website: Option<&AccountWebsite>,
-    api: Arc<dyn SessionApi>,
 ) where
     S: StatusStore,
     A: CredentialStore + 'static,
@@ -862,7 +853,6 @@ fn own<S, A, C>(
         .handling(crate::feed::RENAME_SESSIONS)
         .handling(crate::signing::SIGNED_COMMANDS)
         .handling(crate::signing::SIGNED_ONLY)
-        .handling(crate::feed::LIVE_SCREENS)
         .with_version(refresher.version());
     sessions.set_signing(pairings.listed());
     let mut next_pairing_read = Duration::ZERO;
@@ -874,7 +864,6 @@ fn own<S, A, C>(
     let mut pokes = PokeSync::new();
     // The running realtime connection's stop, if one runs.
     let mut poke_stop: Option<Arc<AtomicBool>> = None;
-    let mut screens = screen_sync(api);
     let uploads = uploads.as_ref();
     let mut next_clean = Duration::ZERO;
     loop {
@@ -889,7 +878,6 @@ fn own<S, A, C>(
                     stop.store(true, Ordering::SeqCst);
                     pokes.closed(now);
                     replies.set_pushed(false, now);
-                    screens.connection(false);
                 }
             }
             last_tick = now;
@@ -970,13 +958,6 @@ fn own<S, A, C>(
                 work,
                 now,
             );
-            if poke_stop.is_none() {
-                screens.connection(false);
-            }
-            screens.set_enabled(
-                refresher.account().is_some() && refresher.feed_switch() == Some(true) && confirmed,
-            );
-            screens.follow(now, &|id| sessions.screen_target(id));
             next_tick = now.saturating_add(TICK);
         }
         let message = match inbox.recv_timeout(next_tick.saturating_sub(origin.elapsed())) {
@@ -999,12 +980,7 @@ fn own<S, A, C>(
                     _ => Err(FeedFailure::Invalid),
                 });
                 if let Some((token, generation)) = pokes.token_done(current, outcome, now) {
-                    poke_stop = Some(start_listening(
-                        token,
-                        generation,
-                        messages,
-                        screens.outbox().clone(),
-                    ));
+                    poke_stop = Some(start_listening(token, generation, messages));
                 }
             }
             Message::Poke(generation, event) => {
@@ -1013,21 +989,12 @@ fn own<S, A, C>(
                         PokeEvent::Connected => {
                             pokes.connected();
                             replies.set_pushed(true, now);
-                            screens.connection(true);
                         }
                         PokeEvent::Poked => replies.poked(now),
                         PokeEvent::Closed => {
                             pokes.closed(now);
                             poke_stop = None;
                             replies.set_pushed(false, now);
-                            screens.connection(false);
-                        }
-                        PokeEvent::ScreenWanted {
-                            sessions: wanted,
-                            resync,
-                        } => {
-                            screens.wanted(&wanted, &resync, now);
-                            screens.follow(now, &|id| sessions.screen_target(id));
                         }
                     }
                     follow_replies(
@@ -1942,12 +1909,11 @@ fn start_listening(
     token: RealtimeToken,
     generation: u64,
     messages: &Sender<Message>,
-    screens: Outbox,
 ) -> Arc<AtomicBool> {
     let stop = Arc::new(AtomicBool::new(false));
     let (stopped, events) = (stop.clone(), messages.clone());
     let started = spawn("rakumux-status-poke", move || {
-        crate::feed::listen(&token, &stopped, Some(&screens), |event| {
+        crate::feed::listen(&token, &stopped, |event| {
             events.send(Message::Poke(generation, event)).is_ok()
         });
     });
@@ -1955,23 +1921,6 @@ fn start_listening(
         let _ = messages.send(Message::Poke(generation, PokeEvent::Closed));
     }
     stop
-}
-
-/// Live screens' watchers, each on a thread of its own reading the daemon
-/// through `api`, their frames in the outbox the realtime connection sends.
-fn screen_sync(api: Arc<dyn SessionApi>) -> ScreenSync {
-    let outbox = Outbox::default();
-    let frames = outbox.clone();
-    ScreenSync::new(
-        outbox,
-        Box::new(move |id, shared| {
-            let (api, id, frames) = (api.clone(), id.clone(), frames.clone());
-            spawn("rakumux-status-screen", move || {
-                crate::feed::watch_screen(&*api, &id, &shared, &frames)
-            })
-            .is_ok()
-        }),
-    )
 }
 
 /// Whether rakumux.com refused a request because another machine of the

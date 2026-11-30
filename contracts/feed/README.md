@@ -35,7 +35,7 @@ conformance tests, not an HTTP server, database or local runtime.
 | `POST /api/v1/pairings/{pairing}/proposals` | [pairing-propose](pairing-propose.schema.json), no sign-in | [pairing-proposal](pairing-proposal.schema.json) |
 | `GET /api/v1/pairings/{pairing}/proposals/{id}` | path only, no sign-in | [pairing-proposal](pairing-proposal.schema.json) |
 | `GET /api/v1/feed/realtime` | header only | [realtime](realtime.schema.json) |
-| WebSocket at the realtime `url` | bearer `token`; the machine sends [realtime-hello](realtime-hello.schema.json), [screen](screen.schema.json), [screen-end](screen-end.schema.json) | [poke](poke.schema.json), [screen-wanted](screen-wanted.schema.json) messages |
+| WebSocket at the realtime `url` | bearer `token` | [poke](poke.schema.json) messages |
 | `POST /api/v1/machines/credentials` | [machine-enrol](machine-enrol.schema.json) | [machine-credential](machine-credential.schema.json) |
 | `GET /api/v1/machines/credentials` | header only | [machine-credentials](machine-credentials.schema.json) |
 | `DELETE /api/v1/machines/credentials/{machine_id}` | path only | 204, no body |
@@ -233,7 +233,7 @@ conformance tests, not an HTTP server, database or local runtime.
   `question_answers.droid`, `question_answers.opencode`, `question_answers.grok`,
   `question_answers.kimi` and `question_answers.antigravity`, beside it, to those GitHub Copilot,
   Droid, OpenCode, Grok Build, Kimi Code and Antigravity ask too; `choice_answers`, it lists the prompts with numbered options its sessions' agents
-  show and picks the option a session message names (above); `live_screens`, it sends watched sessions' screens through the realtime worker (below). The cloud keeps the latest list and
+  show and picks the option a session message names (above); `live_screens`, said by releases 0.1.93 to 0.1.96, which sent watched sessions' screens through the realtime worker (the cloud no longer asks for them). The cloud keeps the latest list and
   ignores names it doesn't know.
 - **Resources (rtop):** while someone has rtop open on rakumux.com, every machine of the account
   says what it uses now. A replies read answers `resources_wanted: true` then (and only then);
@@ -432,7 +432,8 @@ conformance tests, not an HTTP server, database or local runtime.
   `expires_at` (a few minutes); a cloud that offers no pokes answers `invalid_request` with
   404, and the machine reads at `poll_ms` as before and asks again much later. The machine
   connects with `Authorization: Bearer <token>` (never in the URL) and keeps the connection:
-  it may send a text `ping` (answered `pong`) to keep it alive, at most every 30 s, and takes a
+  it may send a text `ping` (answered `pong`) to keep it alive, at most every 30 s (anything else
+  it sends is ignored: releases 0.1.93 to 0.1.96 send a `hello` as it opens), and takes a
   connection silent for 90 s as gone. The server sends a `poke` when anything the account's
   machines read about replies changes (a reply or session message written, reported, expired
   or answered, or a new session asked for) and when the account's website comes into use; it carries nothing else. On a
@@ -441,31 +442,6 @@ conformance tests, not an HTTP server, database or local runtime.
   case a poke was lost. The server closes with 4000 when the same machine connects again, 4001
   when a connection is a day old (connect again, with a new token) and 1008 when it refuses;
   the machine reconnects with a new token, backing off from 1 s to a minute.
-- **Live screens:** while someone has a session open on rakumux.com or in the app, its machine
-  sends what the session's terminal shows, through the realtime worker to the viewers, so they see
-  what the agent's log doesn't have yet (Claude Code writes a log line only once an API message is
-  whole: its text as it streams, the spinner and a running tool's output are only on screen). The
-  worker stores none of it. A machine that does this says `live_screens` in its session list's
-  `capabilities` and, as soon as its realtime connection opens, in a `hello`
-  (`{version:1, type:"hello", capabilities}`). Only then the worker sends it `screen_wanted`
-  (`{version:1, type:"screen_wanted", sessions, resync?}`): the whole set of its sessions being
-  watched, when the set changes and at least every 10 s while it isn't empty. For each, the
-  machine reads the session's terminal as an observer (it never takes control or changes its size)
-  and, at most every 500 ms when it changed, sends a `screen` frame: `{version:1, type:"screen",
-  session, seq, at, cols, rows, full, lines, cursor?, card?}`. `lines` are `{row, text}`, the rows
-  as text with trailing blanks trimmed (a whole frame, `full`, leaves out blank rows; another
-  carries only the rows that changed since the frame before, `seq` one less); a viewer that misses
-  one is sent a whole one at its next `screen_wanted` (`resync`), and every session starts with
-  one. `card` is what the agent is doing right now, for a card under its conversation: for Claude
-  Code while it works, the newest block above its input box (text being written, the tool running
-  and its output) with the lines Claude Code wrapped joined again so it reflows to a phone's width,
-  and its spinner's line as `status`. Every row and card line is masked as chat text is (keys,
-  credential assignments, URLs' passwords and tokens), with control and format characters
-  removed; never a private session's, nor one its session list leaves out (it sends
-  `screen_end` with `private` then, `not_live` once the terminal ends and `unavailable` when it
-  can't be read). A session missing from the latest `screen_wanted`, or every session once none
-  came for 30 s, stops. Frames are text only: no colours or styles. Viewers only read: what they
-  send a session still goes as replies, session messages, answers and picks, signed.
 - **Machine id:** a machine sends its own id with every request, `X-Rakumux-Machine-Id`: a ULID
   it keeps, so two of the account's machines with one name are told apart. The first id to send
   a session list under a name holds that name. A request from another id that names it (`machine`
@@ -555,7 +531,7 @@ machine passes any argument on.
 
 ## What is not in it
 
-No terminal output but live screens' frames (above), which go only through the realtime worker and are stored nowhere; no full paths (beyond what the chat's own text holds), account ids or
+No terminal output, full paths (beyond what the chat's own text holds), account ids or
 credentials, and no commands for a machine to run: a new session names a folder by its name and
 an agent from a fixed list, whose own program the machine starts, with the arguments a paired
 device signed when there are any. Files attached to replies travel only through the attachment download, never in a

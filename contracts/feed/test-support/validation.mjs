@@ -5,7 +5,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 /** Canonical schema documents, loaded locally without resolving network references. */
 export const schemas = Object.freeze(
   Object.fromEntries(
-    ["common", "upload", "accepted", "page", "error", "chat-upload", "chat-accepted", "turn", "reply-upload", "reply-status", "reply", "replies", "sessions-upload", "sessions-stored", "realtime", "poke", "machine-enrol", "machine-credential", "machine-credentials", "machine-token", "resources-upload", "resources-stored", "new-session-status", "new-session", "session-deletion-status", "session-deletion", "session-rename-status", "session-rename", "session-move-status", "session-move", "workspace-change-status", "workspace-change", "heartbeats-upload", "heartbeats-stored", "heartbeat-action-status", "heartbeat-action", "update-status", "machine-update", "logs-upload", "logs-stored", "pairing-open", "pairing", "pairing-propose", "pairing-proposal", "pairing-status", "realtime-hello", "screen-wanted", "screen", "screen-end"].map((name) => [
+    ["common", "upload", "accepted", "page", "error", "chat-upload", "chat-accepted", "turn", "reply-upload", "reply-status", "reply", "replies", "sessions-upload", "sessions-stored", "realtime", "poke", "machine-enrol", "machine-credential", "machine-credentials", "machine-token", "resources-upload", "resources-stored", "new-session-status", "new-session", "session-deletion-status", "session-deletion", "session-rename-status", "session-rename", "session-move-status", "session-move", "workspace-change-status", "workspace-change", "heartbeats-upload", "heartbeats-stored", "heartbeat-action-status", "heartbeat-action", "update-status", "machine-update", "logs-upload", "logs-stored", "pairing-open", "pairing", "pairing-propose", "pairing-proposal", "pairing-status"].map((name) => [
       name,
       JSON.parse(readFileSync(new URL(`../${name}.schema.json`, import.meta.url), "utf8")),
     ]),
@@ -58,10 +58,6 @@ export const validators = Object.freeze({
   sessionsStored: ajv.compile(schemas["sessions-stored"]),
   realtime: ajv.compile(schemas.realtime),
   poke: ajv.compile(schemas.poke),
-  realtimeHello: ajv.compile(schemas["realtime-hello"]),
-  screenWanted: ajv.compile(schemas["screen-wanted"]),
-  screen: ajv.compile(schemas.screen),
-  screenEnd: ajv.compile(schemas["screen-end"]),
   logsUpload: ajv.compile(schemas["logs-upload"]),
   logsStored: ajv.compile(schemas["logs-stored"]),
   resourcesUpload: ajv.compile(schemas["resources-upload"]),

@@ -6,7 +6,6 @@
 //! the files attached to them saved for the agent (`uploads`); the
 //! machine's session list, for the website's Status and Folder (`sessions`);
 //! while someone has rtop open there, what the machine uses (`resources`);
-//! while someone has a session open there, what its terminal shows (`screens`);
 //! and the new sessions asked of it there (`new_sessions`), the deletions
 //! (`session_deletions`) and the renames (`session_renames`); and its
 //! heartbeats (`heartbeats`) and the actions asked of them (`heartbeat_actions`).
@@ -29,7 +28,6 @@ mod pairings;
 mod poke;
 mod replies;
 mod resources;
-mod screens;
 mod session_deletions;
 mod session_moves;
 mod session_renames;
@@ -66,7 +64,6 @@ pub(crate) use poke::{listen, PokeEvent, PokeSync};
 pub(crate) use replies::{Fetch, Fetched, ReplySync, ReplyWork, TYPING_QUIET};
 pub use replies::{ReplyWrite, ReplyWriteStatus};
 pub(crate) use resources::{ResourceSync, ResourceWork};
-pub(crate) use screens::{watch as watch_screen, Outbox, ScreenSync, LIVE_SCREENS};
 pub(crate) use session_deletions::{DeletionWork, SessionDeletionSync, DELETE_SESSIONS};
 pub(crate) use session_moves::{
     carry_out as carry_out_session_move, MoveWork, SessionMoveSync, WORKSPACES,

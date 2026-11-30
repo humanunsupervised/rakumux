@@ -497,21 +497,6 @@ secret/history audit. See `PUBLISHING.md` for that release boundary.
    neither a read nor an answer asked for 30 s, or when the feed goes off, and keeps nothing
    but the last reading (dropped when it stops); a daemon without `resources` isn't asked again
    until it reconnects.
-   **Live screens** (`feed/screens.rs`, `ScreenSync`; `feed/screens/`; contract `contracts/feed/`,
-   "Live screens"): the session list says `live_screens`, and so does a `hello` as the realtime
-   connection opens (`feed/poke.rs`). While someone has a session open on rakumux.com or in the
-   app, the worker sends `screen_wanted` (the whole set of this machine's sessions watched, at least
-   every 10 s); for each one the list has (live, never private or another machine's) a thread of its
-   own (`rakumux-status-screen`, `screens/watch.rs`) attaches as an observer (never promoted, never
-   resizing, so no window changes), feeds a passive `vt` emulator and, at most every 500 ms when it
-   changed, queues a `screen` frame (`screens/frame.rs`): the rows as text, each masked as chat
-   text is, whole first (and after a resize, a `resync` or a dropped frame) then the rows that
-   changed; for Claude Code while it works, its card too (`integrations/claude-code/card.rs`, mounted:
-   the newest block above its input box, its wrapped lines joined, its spinner as `status`). The
-   realtime thread sends them (it looks up every 50 ms). A session that ends sends `screen_end`
-   (`not_live`; `private` when the list doesn't have it, `unavailable` when it can't be read). It
-   stops when the set leaves it out, when none came for 30 s, and when the connection closes or the
-   feed goes off. Nothing is kept.
    **New sessions from rakumux.com** (`feed/new_sessions.rs`, `NewSessionSync`; contract
    `contracts/feed/`, "New sessions"): on rakumux.com the user can ask one of their machines
    for a new session in a folder its session list names, a login shell or one agent (any of the
@@ -860,8 +845,6 @@ tui/
                              # account service, a local rakumux.com (mid_turn/fake_cloud.rs, HTTPS
                              # through RAKUMUX_CLOUD_CA), a stand-in Claude Code (mid_turn/claude.sh);
                              # Linux, in `cargo test --workspace` (~30 s)
-  tests/live_screens.rs      # watched sessions' screens, end to end: real daemon and account service,
-                             # a local rakumux.com and realtime worker, the Claude Code stand-in (~10 s)
 ```
 
 ## Session model
