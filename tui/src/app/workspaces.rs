@@ -563,11 +563,7 @@ impl App {
         let saved = self.list.workspace_view().saved();
         if self.settings.sessions.workspace != saved {
             self.settings.sessions.workspace = saved;
-            if let Err(error) = self.save_settings() {
-                if self.config_path.is_some() {
-                    self.set_status(format!("Couldn't save settings: {error}"));
-                }
-            }
+            self.save_settings_async("Couldn't save settings");
         }
     }
 

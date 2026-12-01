@@ -295,6 +295,11 @@ impl Registry {
                 "registry journal mode is {mode}, expected wal"
             )));
         }
+        // WAL stays consistent with `synchronous = NORMAL` and avoids per-commit
+        // fsync barriers while the daemon holds its state lock; shutdown flushes
+        // the WAL via `checkpoint()`.
+        conn.pragma_update(None, "synchronous", "NORMAL")
+            .map_err(sql_io)?;
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .map_err(sql_io)?;
@@ -1829,5 +1834,17 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM audit_log", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn wal_uses_normal_synchronous_mode() {
+        let dir = tempfile::tempdir().unwrap();
+        let reg = open(&dir);
+        let sync: i64 = reg
+            .conn
+            .query_row("PRAGMA synchronous", [], |row| row.get(0))
+            .unwrap();
+        // 1 = NORMAL (avoids per-commit fsync barriers under the daemon lock).
+        assert_eq!(sync, 1);
     }
 }

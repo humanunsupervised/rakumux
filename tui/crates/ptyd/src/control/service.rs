@@ -326,10 +326,131 @@ struct Runtime {
     view: Option<TerminalView>,
 }
 
+#[derive(Default)]
+struct RunningQueue {
+    pending: Option<Vec<u8>>,
+    stopped: bool,
+    closed: bool,
+}
+
+/// Coalescing background writer for `running.json` so `self.state.lock()` is
+/// never held across `write_atomic` / `fsync`.
+struct RunningWriter {
+    path: PathBuf,
+    queue: Arc<(Mutex<RunningQueue>, Condvar)>,
+    stopped: Arc<AtomicBool>,
+    io_lock: Arc<Mutex<()>>,
+    worker: Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+
+impl RunningWriter {
+    fn start(path: PathBuf) -> Self {
+        let queue = Arc::new((Mutex::new(RunningQueue::default()), Condvar::new()));
+        let stopped = Arc::new(AtomicBool::new(false));
+        let io_lock = Arc::new(Mutex::new(()));
+        let w_path = path.clone();
+        let w_queue = Arc::clone(&queue);
+        let w_stopped = Arc::clone(&stopped);
+        let w_io = Arc::clone(&io_lock);
+        let handle = std::thread::Builder::new()
+            .name("ptyd-running".into())
+            .spawn(move || {
+                let (lock, wake) = &*w_queue;
+                loop {
+                    let bytes = {
+                        let mut q = lock.lock().unwrap_or_else(PoisonError::into_inner);
+                        loop {
+                            if let Some(bytes) = q.pending.take() {
+                                break Some(bytes);
+                            }
+                            if q.closed {
+                                break None;
+                            }
+                            q = wake.wait(q).unwrap_or_else(PoisonError::into_inner);
+                        }
+                    };
+                    let Some(bytes) = bytes else {
+                        return;
+                    };
+                    let _io = w_io.lock().unwrap_or_else(PoisonError::into_inner);
+                    if w_stopped.load(Ordering::Acquire) {
+                        continue;
+                    }
+                    if let Err(error) = crate::persist::write_atomic(&w_path, &bytes) {
+                        crate::log_warn!("control: {}: {error}", w_path.display());
+                    }
+                }
+            })
+            .ok();
+        Self {
+            path,
+            queue,
+            stopped,
+            io_lock,
+            worker: Mutex::new(handle),
+        }
+    }
+
+    fn enqueue(&self, bytes: Vec<u8>) {
+        if self.stopped.load(Ordering::Acquire) {
+            return;
+        }
+        let (lock, wake) = &*self.queue;
+        let mut q = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        if q.stopped || q.closed {
+            return;
+        }
+        q.pending = Some(bytes);
+        wake.notify_one();
+    }
+
+    fn cancel_and_remove(&self) {
+        self.stopped.store(true, Ordering::Release);
+        let (lock, wake) = &*self.queue;
+        {
+            let mut q = lock.lock().unwrap_or_else(PoisonError::into_inner);
+            q.stopped = true;
+            q.pending = None;
+        }
+        wake.notify_all();
+        let _io = self.io_lock.lock().unwrap_or_else(PoisonError::into_inner);
+        match std::fs::remove_file(&self.path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => crate::log_warn!("control: {}: {e}", self.path.display()),
+        }
+    }
+
+    fn close(&self) {
+        let (lock, wake) = &*self.queue;
+        {
+            let mut q = lock.lock().unwrap_or_else(PoisonError::into_inner);
+            q.closed = true;
+            q.pending = None;
+        }
+        wake.notify_all();
+        if let Some(handle) = self
+            .worker
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
+            let _ = handle.join();
+        }
+    }
+}
+
+impl Drop for RunningWriter {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
 pub(super) struct Inner {
     config: ControlConfig,
     host: Arc<dyn TerminalHost>,
     store: ScrollbackStore,
+    running_writer: RunningWriter,
     detector: Detector,
     state: Mutex<State>,
     events: EventBus,
@@ -365,9 +486,11 @@ impl Inner {
             .collect();
         let (heartbeats, runs, run_sessions) = heartbeats::load(&registry, clock());
         let (workspaces, session_workspaces) = workspaces::load(&registry);
+        let running_writer = RunningWriter::start(config.layout.home.join(RUNNING_FILE));
         Self {
             places_excluded: places::Excluded::of_this_machine(),
             store: ScrollbackStore::new(config.layout.clone()),
+            running_writer,
             config,
             host,
             detector,
@@ -777,9 +900,9 @@ impl Inner {
         caller: &Caller,
         request: &session_core::api::TerminalAttachRequest,
     ) -> Result<crate::host::PaneAttachment, ApiError> {
-        let state = self.lock();
         let result = policy::authorize(caller, Op::TerminalAttach, None)
             .and_then(|()| super::panes::attach(self.host.as_ref(), request));
+        let state = self.lock();
         self.audit_outcome(
             &state,
             caller,
@@ -880,6 +1003,7 @@ impl Inner {
         }
         wake_every_wait(&state);
         drop(state);
+        self.running_writer.close();
         self.events.close_all();
     }
 
@@ -1717,6 +1841,21 @@ impl Inner {
     }
 
     fn report(&self, caller: &Caller, report: Report) -> Result<Response, ApiError> {
+        // Resolve the reported working directory and its places outside the
+        // state lock so filesystem lookups never stall other daemon clients.
+        let resolved_wd = caller.session_id().and_then(|_| {
+            report.working_directory.as_ref().map(|wd| {
+                super::working_directory::canonicalize(wd).map(|context| {
+                    let place = self.resolve_places(vec![context.path.clone()]);
+                    (context, place)
+                })
+            })
+        });
+        let heartbeat_only = report.state.is_none()
+            && report.text.is_none()
+            && report.result.is_none()
+            && report.agent.is_none()
+            && report.resume.is_none();
         let mut state = self.lock();
         let Some(id) = caller.session_id().cloned() else {
             let error = invalid("session.report is only available to processes inside a session");
@@ -1733,16 +1872,20 @@ impl Inner {
         };
         let record = self.target(&state, caller, Op::Report, &id)?;
         let detail = report_detail(&report);
-        let result = self.apply_report(&mut state, &record, report);
-        self.audit_outcome(
-            &state,
-            caller,
-            Op::Report,
-            Some(&record.scope),
-            Some(&id),
-            detail,
-            &result,
-        );
+        let result = self.apply_report(&mut state, &record, report, resolved_wd);
+        // Hook activity / working-directory heartbeats fire on every tool call;
+        // only audit them on failure so they don't flood `audit_log` or churn WAL.
+        if !(heartbeat_only && result.is_ok()) {
+            self.audit_outcome(
+                &state,
+                caller,
+                Op::Report,
+                Some(&record.scope),
+                Some(&id),
+                detail,
+                &result,
+            );
+        }
         result.map(|()| Response::Ok)
     }
 
@@ -1751,14 +1894,20 @@ impl Inner {
         state: &mut State,
         record: &SessionRecord,
         report: Report,
+        resolved_wd: Option<
+            Result<
+                (
+                    session_core::api::AgentWorkingDirectory,
+                    Vec<places::Resolved>,
+                ),
+                ApiError,
+            >,
+        >,
     ) -> Result<(), ApiError> {
         validate_report(&report)?;
-        let working_directory = report
-            .working_directory
-            .as_ref()
-            .map(super::working_directory::canonicalize)
-            .transpose()?;
-        if let Some(context) = &working_directory {
+        let resolved_wd = resolved_wd.transpose()?;
+        let working_directory = resolved_wd.as_ref().map(|(context, _)| context);
+        if let Some(context) = working_directory {
             let declared = report
                 .activity
                 .as_ref()
@@ -1802,7 +1951,7 @@ impl Inner {
                 .get(&record.id)
                 .is_some_and(|live| live.tracker.is_subagent_update(activity))
         });
-        let working_directory = working_directory.filter(|context| {
+        let resolved_wd = resolved_wd.filter(|(context, _)| {
             subagent.is_none_or(|activity| {
                 context.conversation_id.as_deref() != Some(activity.conversation_id.as_str())
             })
@@ -1819,15 +1968,15 @@ impl Inner {
                     .and_then(|live| live.output.as_ref())
                     .is_some_and(|follower| follower.in_background(&activity.conversation_id))
             });
-        let (activity, working_directory) = if hidden {
+        let (activity, resolved_wd) = if hidden {
             (None, None)
         } else {
-            (activity, working_directory)
+            (activity, resolved_wd)
         };
-        if let Some(context) = &working_directory {
-            let place = self.resolve_places(vec![context.path.clone()]);
+        let working_directory = resolved_wd.map(|(context, place)| {
             self.note_places(state, &record.id, place);
-        }
+            context
+        });
         if let (Some(context), Some(live)) = (working_directory, state.live.get_mut(&record.id)) {
             live.working_directory_pid = self
                 .host
@@ -3293,7 +3442,7 @@ impl Inner {
 
     /// Write which sessions run to `running.json` in the Rakumux home, so
     /// the next daemon start can revive them if this one ends without the
-    /// user stopping it (a crash, a reboot).
+    /// user stopping it (a crash, a reboot). Enqueued off the state lock.
     fn save_running(&self, state: &State) {
         if self.stopping() || self.stopped_by_user.load(Ordering::SeqCst) {
             return;
@@ -3304,23 +3453,15 @@ impl Inner {
             .filter(|id| self.running_terminal(state, id).is_some())
             .collect();
         running.sort();
-        let path = self.config.layout.home.join(RUNNING_FILE);
         let json = serde_json::json!({ "sessions": running });
-        if let Err(error) = crate::persist::write_atomic(&path, json.to_string().as_bytes()) {
-            crate::log_warn!("control: {}: {error}", path.display());
-        }
+        self.running_writer.enqueue(json.to_string().into_bytes());
     }
 
     /// The user stopped the daemon (`daemon_shutdown`): the sessions ended
     /// on purpose, so the next start revives none.
     pub(super) fn stopped_by_user(&self) {
         self.stopped_by_user.store(true, Ordering::SeqCst);
-        let path = self.config.layout.home.join(RUNNING_FILE);
-        match std::fs::remove_file(&path) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => crate::log_warn!("control: {}: {e}", path.display()),
-        }
+        self.running_writer.cancel_and_remove();
     }
 
     /// Revive the sessions the previous daemon left running when it ended

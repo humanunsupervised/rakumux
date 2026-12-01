@@ -726,3 +726,50 @@ fn audit_records_mutations_and_denials_but_not_reads() {
     assert!(rows[4].detail.as_deref().unwrap().contains("user clients"));
     assert_eq!(rows[5].target.as_deref(), Some("MISSING"));
 }
+
+#[test]
+fn activity_only_reports_do_not_fill_the_audit_log() {
+    use session_core::activity::{ActivityEvent, ActivityPhase, ActivityUpdate, ACTIVITY_VERSION};
+    use session_core::api::Response;
+
+    let h = Harness::new();
+    let s = h.create(Some("alpha"));
+    let agent = h.session_caller(&s.id);
+    let before = h.audit().len();
+
+    // Routine hook activity heartbeats aren't audited when allowed.
+    for _ in 0..5 {
+        let response = h.handle(
+            &agent,
+            Request::SessionReport(session_core::api::Report {
+                activity: Some(ActivityUpdate {
+                    version: ACTIVITY_VERSION,
+                    agent: "claude-code".into(),
+                    conversation_id: "conv-1".into(),
+                    completion_id: None,
+                    event: ActivityEvent::Phase {
+                        phase: ActivityPhase::RunningTool,
+                    },
+                }),
+                ..Default::default()
+            }),
+        );
+        assert!(matches!(response, Response::Ok), "{response:?}");
+    }
+    assert_eq!(h.audit().len(), before);
+
+    // Semantic reports and errors are still audited.
+    let semantic = h.handle(
+        &agent,
+        Request::SessionReport(session_core::api::Report {
+            state: Some(session_core::model::Lifecycle::Done),
+            ..Default::default()
+        }),
+    );
+    assert!(matches!(semantic, Response::Ok), "{semantic:?}");
+    assert_eq!(h.audit().len(), before + 1);
+
+    let denied = h.handle(&h.user, Request::SessionReport(Default::default()));
+    error(denied);
+    assert_eq!(h.audit().len(), before + 2);
+}

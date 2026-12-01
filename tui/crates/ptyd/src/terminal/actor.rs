@@ -7,7 +7,7 @@ use super::pty_io::{self, PtyInput, PtyMaster};
 use super::read::{formatted_scrollback, read_screen};
 use super::ring::ReplayRing;
 use super::sink::{AttachmentId, Sink};
-use super::{clamp_size, now_ms, HostInner, Shared};
+use super::{clamp_size, now_ms, HostInner, PersistJob, Shared};
 use crate::handoff::{self, ProcessHandoff};
 use crate::host::{HostError, HostEvent, TerminalProcessInfo, TerminalState};
 use crate::persist::SessionMeta;
@@ -209,6 +209,7 @@ pub(crate) struct Actor {
     osc7_process_cwd: Option<std::path::PathBuf>,
     output_since_persist: bool,
     last_persist: Instant,
+    persist_seq: u64,
     phase: Phase,
     eof: bool,
     kill_due: Option<Instant>,
@@ -278,6 +279,7 @@ impl Actor {
             osc7_process_cwd,
             output_since_persist: false,
             last_persist: now,
+            persist_seq: 0,
             phase: Phase::Running,
             eof: false,
             kill_due: None,
@@ -464,7 +466,7 @@ impl Actor {
                 let _ = reply.send(result);
             }
             ActorMsg::Persist { reply } => {
-                self.persist(now);
+                self.persist_sync(now);
                 let _ = reply.send(());
             }
             ActorMsg::Forget => {
@@ -611,7 +613,7 @@ impl Actor {
             && self.output_since_persist
             && now.saturating_duration_since(self.last_persist) >= persist_interval
         {
-            self.persist(now);
+            self.persist_async(now);
         }
         if self.kill_due.is_some_and(|due| now >= due) {
             self.kill_due = None;
@@ -1144,7 +1146,7 @@ impl Actor {
         {
             return Flow::Stop;
         }
-        self.persist(now);
+        self.persist_sync(now);
         self.publish(|session_id| HostEvent::Exited {
             id: self.shared.id,
             session_id,
@@ -1153,17 +1155,7 @@ impl Actor {
         Flow::Continue
     }
 
-    /// Save scrollback and metadata, unless the terminal was forgotten. The
-    /// guard is held through the write so `forget` can't interleave.
-    fn persist(&mut self, now: Instant) {
-        let shared = Arc::clone(&self.shared);
-        let Some(session_id) = shared.owner.session_id() else {
-            return;
-        };
-        let forgotten = shared.persist_guard();
-        if *forgotten {
-            return;
-        }
+    fn snapshot_scrollback(&mut self) -> (Vec<u8>, SessionMeta, u64) {
         let scrollback = formatted_scrollback(&mut self.emulator);
         let meta = {
             let state = self.shared.lock();
@@ -1178,15 +1170,58 @@ impl Actor {
                 updated_at: now_ms() / 1000,
             }
         };
-        if let Err(e) = self.host.store.save(session_id, &scrollback, &meta) {
+        self.persist_seq += 1;
+        (scrollback, meta, self.persist_seq)
+    }
+
+    /// Enqueue a periodic scrollback snapshot for the background persister so
+    /// this actor never blocks on disk I/O while clients attach or read.
+    fn persist_async(&mut self, now: Instant) {
+        if self.forgotten || self.shared.is_forgotten() {
+            return;
+        }
+        let Some(session_id) = self.shared.owner.session_id().cloned() else {
+            return;
+        };
+        let (scrollback, meta, seq) = self.snapshot_scrollback();
+        self.host.persister.enqueue(PersistJob {
+            shared: Arc::clone(&self.shared),
+            session_id,
+            seq,
+            scrollback,
+            meta,
+        });
+        self.output_since_persist = false;
+        self.last_persist = now;
+    }
+
+    /// Save scrollback and metadata synchronously (exit, shutdown, explicit
+    /// persist), unless the terminal was forgotten. The guard is held through
+    /// the write so `forget` can't interleave.
+    fn persist_sync(&mut self, now: Instant) {
+        if self.forgotten || self.shared.is_forgotten() {
+            return;
+        }
+        let shared = Arc::clone(&self.shared);
+        let Some(session_id) = shared.owner.session_id().cloned() else {
+            return;
+        };
+        let (scrollback, meta, seq) = self.snapshot_scrollback();
+        self.host.persister.remove(&session_id);
+        let mut guard = shared.persist_guard();
+        if guard.forgotten {
+            return;
+        }
+        if let Err(e) = self.host.store.save(&session_id, &scrollback, &meta) {
             log_warn!(
                 "terminal {}: saving scrollback for session {} failed: {e}",
                 self.shared.id,
                 session_id
             );
         }
+        guard.last_seq = seq;
         self.host.saves.fetch_add(1, Ordering::SeqCst);
-        drop(forgotten);
+        drop(guard);
         self.output_since_persist = false;
         self.last_persist = now;
     }

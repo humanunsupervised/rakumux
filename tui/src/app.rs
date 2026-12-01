@@ -321,9 +321,20 @@ pub struct AppOptions {
     pub debug: bool,
 }
 
+#[derive(Default)]
+struct SettingsSaveState {
+    pending: Option<(std::path::PathBuf, Settings, String)>,
+    running: bool,
+}
+
+/// Serializes and coalesces background `config.json` writes so the TUI event
+/// loop never blocks in `file.sync_all()` on workspace switches or layout edits.
+type SettingsSaver = Arc<std::sync::Mutex<SettingsSaveState>>;
+
 pub struct App {
     pub settings: Settings,
     config_path: Option<std::path::PathBuf>,
+    settings_saver: SettingsSaver,
     pub flags: FeatureFlags,
     pub debug: bool,
     /// The folder Rakumux started in.
@@ -624,6 +635,7 @@ impl App {
             auth: AuthService::new_from_env(),
             settings: options.settings,
             config_path: options.config_path,
+            settings_saver: Arc::new(std::sync::Mutex::new(SettingsSaveState::default())),
         };
         if !warnings.is_empty() {
             app.set_status(warnings.join("; "));
@@ -677,6 +689,57 @@ impl App {
             Some(path) => self.settings.save_to(path),
             None => Err(anyhow::anyhow!("no config file location (HOME unset)")),
         }
+    }
+
+    /// Write the current settings to `config.json` off the UI thread,
+    /// coalescing rapid changes (e.g. workspace switches) so the latest
+    /// snapshot always wins without stalling rendering or attach.
+    pub(super) fn save_settings_async(&self, error_prefix: impl Into<String>) {
+        let Some(path) = self.config_path.clone() else {
+            return;
+        };
+        let settings = self.settings.clone();
+        let prefix = error_prefix.into();
+        let should_spawn = {
+            let mut state = self
+                .settings_saver
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            state.pending = Some((path, settings, prefix));
+            if state.running {
+                false
+            } else {
+                state.running = true;
+                true
+            }
+        };
+        if !should_spawn {
+            return;
+        }
+        let saver = Arc::clone(&self.settings_saver);
+        self.exec.job(move || {
+            let mut last_error = None;
+            loop {
+                let next = {
+                    let mut state = saver.lock().unwrap_or_else(|e| e.into_inner());
+                    match state.pending.take() {
+                        Some(item) => Some(item),
+                        None => {
+                            state.running = false;
+                            None
+                        }
+                    }
+                };
+                let Some((path, settings, prefix)) = next else {
+                    break;
+                };
+                last_error = match settings.save_to(&path) {
+                    Ok(()) => None,
+                    Err(error) => Some(format!("{prefix}: {error}")),
+                };
+            }
+            AppEvent::SettingsSaved(last_error)
+        });
     }
 
     // ------------------------------------------------------------ status
@@ -1329,6 +1392,8 @@ impl App {
             AppEvent::FeedReplied { generation, result } => {
                 self.on_feed_replied(generation, result)
             }
+            AppEvent::SettingsSaved(Some(message)) => self.set_status(message),
+            AppEvent::SettingsSaved(None) => {}
             AppEvent::JobFailed(message) => {
                 self.set_status(format!("Background task failed: {message}"))
             }

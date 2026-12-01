@@ -28,7 +28,7 @@ use crate::host::{
     AttachControl, EnterCheck, HostAttachment, HostError, HostEvent, PaneAttachment, PaneSpawnSpec,
     SpawnSpec, TerminalHost, TerminalInfo, TerminalProcessInfo, TerminalProgram, TerminalState,
 };
-use crate::persist::ScrollbackStore;
+use crate::persist::{ScrollbackStore, SessionMeta};
 use crate::{log_debug, log_error, log_info, log_warn};
 use actor::{Actor, ActorMsg, ActorParts, Adopted, AttachReply};
 use portable_pty::{native_pty_system, CommandBuilder, PtySize};
@@ -37,11 +37,12 @@ use session_core::api::{ReadResult, ReadSource, Role, TextFormat};
 use session_core::ids::{PaneId, SessionId, TerminalId};
 use session_core::paths::Layout;
 use sink::AttachmentId;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::os::unix::io::{FromRawFd, OwnedFd};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TrySendError};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 /// Messages queued for an actor (output chunks and commands).
@@ -136,6 +137,16 @@ impl TerminalOwner {
     }
 }
 
+/// Per-terminal persistence coordination under `Shared::persist`.
+#[derive(Default)]
+pub(crate) struct PersistState {
+    pub(crate) forgotten: bool,
+    /// Monotonic actor snapshot sequence already persisted to disk, so an
+    /// older queued periodic snapshot can never overwrite a newer exit or
+    /// explicit flush.
+    pub(crate) last_seq: u64,
+}
+
 pub(crate) struct Shared {
     pub(crate) id: TerminalId,
     owner: TerminalOwner,
@@ -143,11 +154,13 @@ pub(crate) struct Shared {
     state: Mutex<SharedState>,
     /// PTY input queue; `None` once the terminal ended.
     input: Mutex<Option<SyncSender<PtyInput>>>,
-    /// Set by `forget`. Every scrollback save holds this lock while it
-    /// checks the flag and writes, so once `forget` returns no save is in
-    /// progress and none will start: the control layer can delete the
-    /// session's files without them being recreated.
-    forgotten: Mutex<bool>,
+    /// Lock-free mirror of `persist.forgotten` so the actor thread never
+    /// blocks behind an in-flight background scrollback write.
+    forgotten_fast: AtomicBool,
+    /// Serializes `forget` and disk writes for this terminal: once `forget`
+    /// returns no save is in progress and none will start, so the control
+    /// layer can delete the session's files without them being recreated.
+    persist: Mutex<PersistState>,
 }
 
 impl Shared {
@@ -155,18 +168,19 @@ impl Shared {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Hold this while saving scrollback; skip the save when it is `true`.
-    pub(crate) fn persist_guard(&self) -> MutexGuard<'_, bool> {
-        self.forgotten.lock().unwrap_or_else(|e| e.into_inner())
+    /// Hold this while saving scrollback; skip the save when `forgotten` is `true`.
+    pub(crate) fn persist_guard(&self) -> MutexGuard<'_, PersistState> {
+        self.persist.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub(crate) fn is_forgotten(&self) -> bool {
-        *self.persist_guard()
+        self.forgotten_fast.load(Ordering::Acquire)
     }
 
     /// Mark forgotten, waiting for a save in progress to finish.
     fn mark_forgotten(&self) {
-        *self.persist_guard() = true;
+        self.forgotten_fast.store(true, Ordering::Release);
+        self.persist_guard().forgotten = true;
     }
 
     pub(crate) fn close_input(&self) {
@@ -223,16 +237,140 @@ impl Shared {
     }
 }
 
+pub(crate) struct PersistJob {
+    pub(crate) shared: Arc<Shared>,
+    pub(crate) session_id: SessionId,
+    pub(crate) seq: u64,
+    pub(crate) scrollback: Vec<u8>,
+    pub(crate) meta: SessionMeta,
+}
+
+#[derive(Default)]
+struct PersistQueue {
+    order: VecDeque<SessionId>,
+    jobs: HashMap<SessionId, PersistJob>,
+    closed: bool,
+}
+
+/// Coalescing background worker for periodic scrollback saves, so terminal
+/// actor threads never block on disk I/O (attaches and screen reads stay
+/// responsive even when the filesystem is under heavy write load).
+pub(crate) struct Persister {
+    queue: Arc<(Mutex<PersistQueue>, Condvar)>,
+    worker: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl Persister {
+    fn start(store: ScrollbackStore, saves: Arc<AtomicU64>) -> Self {
+        let queue = Arc::new((Mutex::new(PersistQueue::default()), Condvar::new()));
+        let worker_queue = Arc::clone(&queue);
+        let handle = std::thread::Builder::new()
+            .name("ptyd-persist".into())
+            .spawn(move || run_persister(worker_queue, store, saves))
+            .ok();
+        Self {
+            queue,
+            worker: Mutex::new(handle),
+        }
+    }
+
+    /// Queue a periodic snapshot, replacing any older queued snapshot for the
+    /// same session.
+    pub(crate) fn enqueue(&self, job: PersistJob) {
+        let (lock, wake) = &*self.queue;
+        let mut queue = lock.lock().unwrap_or_else(|e| e.into_inner());
+        if queue.closed {
+            return;
+        }
+        let id = job.session_id.clone();
+        if !queue.jobs.contains_key(&id) {
+            queue.order.push_back(id.clone());
+        }
+        queue.jobs.insert(id, job);
+        wake.notify_one();
+    }
+
+    /// Drop any pending periodic snapshot for `session_id` (used before a
+    /// synchronous exit/shutdown save).
+    pub(crate) fn remove(&self, session_id: &SessionId) {
+        let (lock, _) = &*self.queue;
+        let mut queue = lock.lock().unwrap_or_else(|e| e.into_inner());
+        queue.jobs.remove(session_id);
+    }
+
+    fn close(&self) {
+        let (lock, wake) = &*self.queue;
+        {
+            let mut queue = lock.lock().unwrap_or_else(|e| e.into_inner());
+            queue.closed = true;
+            queue.order.clear();
+            queue.jobs.clear();
+        }
+        wake.notify_all();
+        if let Some(handle) = self.worker.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+fn run_persister(
+    queue: Arc<(Mutex<PersistQueue>, Condvar)>,
+    store: ScrollbackStore,
+    saves: Arc<AtomicU64>,
+) {
+    let (lock, wake) = &*queue;
+    loop {
+        let job = {
+            let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
+            loop {
+                if let Some(id) = q.order.pop_front() {
+                    if let Some(job) = q.jobs.remove(&id) {
+                        break Some(job);
+                    }
+                    continue;
+                }
+                if q.closed {
+                    break None;
+                }
+                q = wake.wait(q).unwrap_or_else(|e| e.into_inner());
+            }
+        };
+        let Some(job) = job else {
+            return;
+        };
+        let mut guard = job.shared.persist_guard();
+        if guard.forgotten || job.seq <= guard.last_seq {
+            continue;
+        }
+        if let Err(e) = store.save_periodic(&job.session_id, &job.scrollback, &job.meta) {
+            log_warn!(
+                "terminal {}: saving scrollback for session {} failed: {e}",
+                job.shared.id,
+                job.session_id
+            );
+        }
+        guard.last_seq = job.seq;
+        saves.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
 pub(crate) struct HostInner {
     pub(crate) config: HostConfig,
     pub(crate) store: ScrollbackStore,
+    pub(crate) persister: Persister,
     terminals: Mutex<HashMap<TerminalId, Arc<Shared>>>,
     subscribers: Mutex<Vec<Sender<HostEvent>>>,
     next_id: AtomicU64,
     shutting_down: AtomicBool,
     pane_handoff: Mutex<Vec<PaneHandoff>>,
     /// Scrollback saves performed (diagnostics and tests).
-    pub(crate) saves: AtomicU64,
+    pub(crate) saves: Arc<AtomicU64>,
+}
+
+impl Drop for HostInner {
+    fn drop(&mut self) {
+        self.persister.close();
+    }
 }
 
 impl HostInner {
@@ -279,16 +417,19 @@ pub struct Host {
 impl Host {
     pub fn new(config: HostConfig) -> Self {
         let store = ScrollbackStore::new(config.layout.clone());
+        let saves = Arc::new(AtomicU64::new(0));
+        let persister = Persister::start(store.clone(), Arc::clone(&saves));
         Self {
             inner: Arc::new(HostInner {
                 config,
                 store,
+                persister,
                 terminals: Mutex::new(HashMap::new()),
                 subscribers: Mutex::new(Vec::new()),
                 next_id: AtomicU64::new(1),
                 shutting_down: AtomicBool::new(false),
                 pane_handoff: Mutex::new(Vec::new()),
-                saves: AtomicU64::new(0),
+                saves,
             }),
         }
     }
@@ -356,7 +497,8 @@ impl Host {
                 info: info.clone(),
             }),
             input: Mutex::new(Some(input_tx.clone())),
-            forgotten: Mutex::new(false),
+            forgotten_fast: AtomicBool::new(false),
+            persist: Mutex::new(PersistState::default()),
         });
         let reader_stop = Arc::new(AtomicBool::new(false));
         let mut actor = Actor::new(ActorParts {
@@ -928,6 +1070,7 @@ impl TerminalHost for Host {
             let _ = shared.command(ActorMsg::Stop);
         }
         self.inner.terminals().clear();
+        self.inner.persister.close();
     }
 
     fn handoff(&self) -> Vec<TerminalHandoff> {
@@ -958,6 +1101,7 @@ impl TerminalHost for Host {
             }
         }
         self.inner.terminals().clear();
+        self.inner.persister.close();
         log_info!("handing over {} running terminal(s)", handed.len());
         handed
     }

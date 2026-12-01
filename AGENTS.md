@@ -1430,11 +1430,13 @@ accidents; they don't stop a hostile process running as the same user.
   service.lock                   flock held by the running daemon (kept across a restart in place)
 ```
 
-- **Registry** (`ptyd/src/control/registry.rs`): `sessions_v2(id, scope_root, name, cwd,
+- **Registry** (`ptyd/src/control/registry.rs`, WAL with `PRAGMA synchronous = NORMAL`; shutdown
+  checkpoints durably): `sessions_v2(id, scope_root, name, cwd,
   launch_json, resume_json, created_by_json, parent_id, depth, agent_json, reported_json, exit_code,
   created_at, last_active_at, ended_at)`, index `(scope_root, last_active_at DESC)`;
   `audit_log(id, ts, scope_root, caller, method, target_session_id, decision, detail)`, pruned to
-  30 days; `projects(path, added_at, last_used_at)` and a `pinned` column on `sessions_v2`;
+  30 days (allowed routine activity/working-directory-only `session.report` hook heartbeats aren't
+  audited); `projects(path, added_at, last_used_at)` and a `pinned` column on `sessions_v2`;
   `session_places(session_id, path, git_json, last_at, edited)`, created when missing (a session's
   places, replaced together, deleted with it); `session_last_message(session_id, at)`, created
   when missing (`last_message_at`, saved once it moved on a minute, deleted with its session);
@@ -1545,8 +1547,10 @@ demand) → `SessionApi::list(ScopeRoot::resolve(cwd))` → text or JSON on stdo
 3. `attach` → `Control::prepare_attach` (permission, live terminal) → `TerminalHost::attach` →
    `attached` + stream. `subscribe` → `Control::subscribe` → `EventEnvelope` frames.
 4. Per terminal: reader thread → actor (responding emulator; query replies go back through the
-   writer thread) → fan-out to attachments; `HostEvent`s → control thread → `detect::detect`,
-   lifecycle, events, scrollback persistence. The control thread (`control/host_events.rs`)
+   writer thread) → fan-out to attachments; periodic scrollback snapshots coalesce onto a shared
+   `ptyd-persist` background thread (exit and shutdown saves remain synchronous and `fsync`ed), and
+   `running.json` writes coalesce onto `ptyd-running` off the control state lock; `HostEvent`s →
+   control thread → `detect::detect`, lifecycle, events. The control thread (`control/host_events.rs`)
    ticks every 250 ms however many events keep coming (the git poll, due heartbeats, first
    inputs, quiet sessions' replies and places), and of the events waiting, a terminal's output
    event is passed over when a later one of that terminal waits too (one look at the latest

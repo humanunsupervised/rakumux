@@ -1767,10 +1767,8 @@ impl App {
 
     fn drop_divider(&mut self, stacked: bool) {
         self.divider = DividerState::default();
-        if let Err(error) = self.save_settings() {
-            let what = if stacked { "height" } else { "width" };
-            self.set_status(format!("List {what} changed but not saved: {error}"));
-        }
+        let what = if stacked { "height" } else { "width" };
+        self.save_settings_async(format!("List {what} changed but not saved"));
     }
 
     /// The session being dragged, once the pointer has moved.
@@ -1871,9 +1869,7 @@ impl App {
     pub(super) fn save_session_order(&mut self) {
         self.settings.sessions.session_order = self.list.session_order();
         self.settings.sessions.section_order = self.list.section_order();
-        if let Err(error) = self.save_settings() {
-            self.set_status(format!("Order changed but not saved: {error}"));
-        }
+        self.save_settings_async("Order changed but not saved");
     }
 
     /// A click on the previewed session in Rakumux mode: go into it when

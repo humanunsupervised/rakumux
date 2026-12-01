@@ -65,6 +65,29 @@ impl ScrollbackStore {
     /// never see a partial file. The scrollback is written before the
     /// metadata.
     pub fn save(&self, id: &SessionId, scrollback: &[u8], meta: &SessionMeta) -> io::Result<()> {
+        self.save_with_sync(id, scrollback, meta, true)
+    }
+
+    /// Periodic snapshot of a running session's scrollback and metadata.
+    /// Still written atomically via temp file + rename (0600) so readers
+    /// never see a partial file and daemon crashes preserve it, without
+    /// issuing per-file `fsync` barriers on every periodic tick.
+    pub fn save_periodic(
+        &self,
+        id: &SessionId,
+        scrollback: &[u8],
+        meta: &SessionMeta,
+    ) -> io::Result<()> {
+        self.save_with_sync(id, scrollback, meta, false)
+    }
+
+    fn save_with_sync(
+        &self,
+        id: &SessionId,
+        scrollback: &[u8],
+        meta: &SessionMeta,
+        sync: bool,
+    ) -> io::Result<()> {
         let dir = self.dir_for(id)?;
         let meta_json = serde_json::to_vec_pretty(meta)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -72,8 +95,8 @@ impl ScrollbackStore {
             ensure_private_dir(sessions)?;
         }
         ensure_private_dir(&dir)?;
-        write_atomic(&dir.join(SCROLLBACK_FILE), scrollback)?;
-        write_atomic(&dir.join(META_FILE), &meta_json)
+        write_atomic_opts(&dir.join(SCROLLBACK_FILE), scrollback, sync)?;
+        write_atomic_opts(&dir.join(META_FILE), &meta_json, sync)
     }
 
     /// The session's saved state, or `Ok(None)` when nothing was saved.
@@ -155,6 +178,10 @@ fn ensure_private_dir(dir: &Path) -> io::Result<()> {
 /// Write `bytes` to `path` via a synced temp file in the same directory and
 /// a rename. The temp file is removed if anything fails.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    write_atomic_opts(path, bytes, true)
+}
+
+fn write_atomic_opts(path: &Path, bytes: &[u8], sync: bool) -> io::Result<()> {
     let name = path
         .file_name()
         .and_then(|n| n.to_str())
@@ -173,7 +200,9 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         // The umask may have narrowed the mode; make it exact.
         file.set_permissions(Permissions::from_mode(FILE_MODE))?;
         file.write_all(bytes)?;
-        file.sync_all()?;
+        if sync {
+            file.sync_all()?;
+        }
         fs::rename(&temp, path)
     })();
     if result.is_err() {
@@ -389,5 +418,20 @@ mod tests {
             fs::read_dir(store.layout.session_dir(&id)).unwrap().count(),
             2
         );
+    }
+
+    #[test]
+    fn periodic_save_writes_private_atomic_files() {
+        let (_home, store) = store();
+        let id = SessionId::generate();
+        let scrollback = b"line one\r\nline two\r\n";
+        let m = meta();
+        store.save_periodic(&id, scrollback, &m).unwrap();
+        let saved = store.load(&id).unwrap().unwrap();
+        assert_eq!(saved.scrollback, scrollback);
+        assert_eq!(saved.meta, m);
+        let dir = store.layout.session_dir(&id);
+        assert_eq!(mode(&dir.join(SCROLLBACK_FILE)), FILE_MODE);
+        assert_eq!(mode(&dir.join(META_FILE)), FILE_MODE);
     }
 }

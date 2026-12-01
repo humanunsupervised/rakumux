@@ -237,6 +237,8 @@ pub enum AppEvent {
         submit: super::heartbeat_form::Submit,
         result: Result<session_core::heartbeat::Heartbeat, ApiError>,
     },
+    /// Background `config.json` write completed (`Some(message)` on failure).
+    SettingsSaved(Option<String>),
     /// A background job panicked or couldn't run.
     JobFailed(String),
 }
