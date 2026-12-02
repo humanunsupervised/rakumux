@@ -43,6 +43,7 @@ fn stored(places: bool) -> wire::SessionsStored {
         output: false,
         choices: false,
         heartbeats: false,
+        run_sessions: false,
         signed_commands: false,
         workspaces: false,
     }
@@ -115,6 +116,7 @@ fn the_list_says_what_the_tuis_status_and_folders_tabs_group_by() {
             output: true,
             choices: false,
             heartbeats: false,
+            run_sessions: false,
             signed_commands: false,
             ..stored(false)
         }),
@@ -214,6 +216,7 @@ fn rakumux_com_says_how_many_it_holds() {
             output: false,
             choices: false,
             heartbeats: false,
+            run_sessions: false,
             signed_commands: false,
             workspaces: false,
         })
@@ -231,6 +234,7 @@ fn rakumux_com_says_how_many_it_holds() {
             output: false,
             choices: false,
             heartbeats: false,
+            run_sessions: false,
             signed_commands: false,
             workspaces: false,
         })
@@ -248,6 +252,7 @@ fn rakumux_com_says_how_many_it_holds() {
             output: false,
             choices: false,
             heartbeats: false,
+            run_sessions: false,
             signed_commands: false,
             workspaces: false,
         })
@@ -265,6 +270,7 @@ fn rakumux_com_says_how_many_it_holds() {
             output: true,
             choices: false,
             heartbeats: false,
+            run_sessions: false,
             signed_commands: false,
             workspaces: false,
         })
@@ -742,4 +748,72 @@ fn workspaces_that_change_while_an_upload_is_out_go_with_the_next_one() {
     sessions.done(true, Ok(takes), NOW + SETTLE);
     let next = body(sessions.next_request(NOW + SETTLE * 2, WALL));
     assert_eq!(next["workspaces"], serde_json::json!(["Research"]));
+}
+
+#[test]
+fn sessions_a_run_started_belong_to_it_once_rakumux_com_takes_them() {
+    use session_core::heartbeat::{HeartbeatRunParent, HeartbeatRunRef};
+    use session_core::ids::HeartbeatId;
+    let beat = HeartbeatId::from_string("01K8A2B3C4D5E6F7G8H9J0K1M2");
+    let mut run = view("01K89ZQ4D2F6H8J0K2M4N6P8R0");
+    run.heartbeat = Some(HeartbeatRunRef {
+        heartbeat: beat.clone(),
+        run: 3,
+    });
+    let mut started = view("01K89ZQ4D2F6H8J0K2M4N6P8R1");
+    started.heartbeat_run = Some(HeartbeatRunParent {
+        heartbeat: beat.clone(),
+        run: 3,
+        session: run.id.clone(),
+    });
+    let by_id = |upload: &serde_json::Value, id: &str| {
+        upload["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|session| session["id"] == id)
+            .cloned()
+            .unwrap()
+    };
+    let mut sessions = on(&[run.clone(), started.clone()]);
+    // Taking heartbeats but not run sessions: the run is marked, the other isn't.
+    let heartbeats = wire::SessionsStored {
+        heartbeats: true,
+        ..stored(false)
+    };
+    sessions.done(true, Ok(heartbeats.clone()), NOW);
+    let upload = body(sessions.next_request(NOW + HEARTBEAT, WALL));
+    assert_eq!(by_id(&upload, run.id.as_str())["heartbeat"]["run"], 3);
+    assert!(
+        by_id(&upload, started.id.as_str())
+            .get("heartbeat_run")
+            .is_none(),
+        "{upload}"
+    );
+    // Taking both: the session a run started names its run, never as a run.
+    let both = wire::SessionsStored {
+        run_sessions: true,
+        ..heartbeats
+    };
+    sessions.done(true, Ok(both.clone()), NOW + HEARTBEAT);
+    let upload = body(sessions.next_request(NOW + 2 * HEARTBEAT, WALL));
+    let marked = by_id(&upload, started.id.as_str());
+    assert_eq!(
+        marked["heartbeat_run"],
+        serde_json::json!({"heartbeat": "01K8A2B3C4D5E6F7G8H9J0K1M2", "run": 3})
+    );
+    assert!(marked.get("heartbeat").is_none(), "{marked}");
+    assert!(by_id(&upload, run.id.as_str())
+        .get("heartbeat_run")
+        .is_none());
+    // Without heartbeats, neither.
+    let neither = wire::SessionsStored {
+        heartbeats: false,
+        ..both
+    };
+    sessions.done(true, Ok(neither), NOW + 2 * HEARTBEAT);
+    let upload = body(sessions.next_request(NOW + 3 * HEARTBEAT, WALL));
+    assert!(by_id(&upload, started.id.as_str())
+        .get("heartbeat_run")
+        .is_none());
 }

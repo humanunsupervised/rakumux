@@ -48,3 +48,13 @@ test("heartbeat body caps are annotated for the transport", () => {
   assert.equal(schemas["heartbeats-upload"]["x-maxBodyBytes"], 1048576);
   assert.equal(schemas["heartbeat-action-status"]["x-maxBodyBytes"], 4096);
 });
+
+test("a session a run started belongs to that run, never as a run itself", () => {
+  const ref = { heartbeat: "01K8A2B3C4D5E6F7G8H9J0K1M2", run: 3 };
+  const session = { id: "01K89ZQ4D2F6H8J0K2M4N6P8R1", name: "review-deps", status: "live", lifecycle: "working", pinned: false, last_active_at: 1761220000000, heartbeat_run: ref };
+  const list = (value) => ({ version: 1, machine: "studio", sessions: [value], at: 1761220000000, capabilities: ["heartbeats"] });
+  assert.equal(validators.sessionsUpload(list(session)), true);
+  assert.equal(validators.sessionsUpload(list({ ...session, heartbeat_run: { ...ref, run: 0 } })), false);
+  assert.equal(validators.sessionsUpload(list({ ...session, heartbeat: ref })), false);
+  assert.equal(validators.sessionsStored({ version: 1, stored: 1, accepts: ["heartbeats", "run_sessions"] }), true);
+});

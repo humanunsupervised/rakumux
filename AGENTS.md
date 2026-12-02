@@ -565,7 +565,9 @@ secret/history audit. See `PUBLISHING.md` for that release boundary.
    each heartbeat's folder name (never a path), agent, schedule, whether it's on or its agent is
    still setting it up (`awaiting_approval`), `by_agent` (a session made it), `updated_at`, next run, runs and last run, its command
    and task masked as chat text (the home directory as `~`); the session list marks each run
-   (`heartbeat`). The replies read brings the actions asked of them on rakumux.com
+   (`heartbeat`) and, once the answer also `accepts` `run_sessions`, each session a run's session
+   started (or one of that run's sessions did) with its run (`heartbeat_run`), so rakumux.com and
+   the app list those under their run in Heartbeats, never in the session list. The replies read brings the actions asked of them on rakumux.com
    (`heartbeat_actions`), one at a time: only `pause` is carried out, signed by a paired device
    (`heartbeat_action`, below; else a signature refusal), as the user (`not_listed`,
    `incomplete` or `refused` when the daemon won't); `enable` and `run` fail `refused`, the daemon
@@ -845,6 +847,9 @@ tui/
                              # account service, a local rakumux.com (mid_turn/fake_cloud.rs, HTTPS
                              # through RAKUMUX_CLOUD_CA), a stand-in Claude Code (mid_turn/claude.sh);
                              # Linux, in `cargo test --workspace` (~30 s)
+  tests/run_sessions_feed.rs # a run and the session it started in the feed's session list (`heartbeat`,
+                             # `heartbeat_run` once accepted): real daemon and account service, the
+                             # same local rakumux.com; Linux
 ```
 
 ## Session model

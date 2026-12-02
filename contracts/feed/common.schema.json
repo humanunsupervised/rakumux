@@ -574,8 +574,13 @@
         "heartbeat": {
           "description": "The heartbeat this session is a run of. Only to a cloud that said it takes it (`sessions-stored` `accepts` has `heartbeats`); absent otherwise.",
           "$ref": "#/$defs/heartbeatRunRef"
+        },
+        "heartbeat_run": {
+          "description": "The heartbeat run this session belongs to without being its run: a session that run's session started, or one a session of that run started (its machine's `heartbeat_run`). Lists of sessions leave it out, as they do runs, and Heartbeats lists it under its run. Never with `heartbeat`. Only to a cloud that said it takes it (`sessions-stored` `accepts` has `run_sessions`); absent otherwise.",
+          "$ref": "#/$defs/heartbeatRunRef"
         }
-      }
+      },
+      "not": { "properties": { "heartbeat": true, "heartbeat_run": true }, "required": ["heartbeat", "heartbeat_run"] }
     },
     "sessionPlace": {
       "description": "A place a session has worked in, as its machine read it from the session's agent's conversation and terminal: a git working tree where it changed files (earlier machines also sent ones it only worked in, `edited` false, and folders outside any repository, without `branch`). `name` is its path in the session's folder when it's there (`inside`; `.` for the folder itself, `worktrees/fix` below it), else its last path component (`rakumux-cloud`): never an absolute path or `..`. `branch` and `worktree` (a linked worktree's name) are its git context when the session last worked there (no `branch` while its HEAD is detached); `edited` says files there were changed; `last_at` is when the session last worked there (the machine's clock, Unix ms).",

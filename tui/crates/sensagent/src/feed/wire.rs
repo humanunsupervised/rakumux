@@ -478,6 +478,9 @@ pub(crate) struct SessionsStored {
     /// It takes this machine's heartbeats, and which sessions are their runs
     /// (`accepts` has `heartbeats`).
     pub heartbeats: bool,
+    /// It takes which run each session a run started belongs to
+    /// (`accepts` has `run_sessions`).
+    pub run_sessions: bool,
     /// It takes this machine's id and paired devices (`accepts` has
     /// `signed_commands`).
     pub signed_commands: bool,
@@ -504,6 +507,7 @@ pub(crate) fn sessions_stored(reply: &FeedHttpReply) -> Result<SessionsStored, F
         output: stored.accepts.iter().any(|name| name == "output"),
         choices: stored.accepts.iter().any(|name| name == "choices"),
         heartbeats: stored.accepts.iter().any(|name| name == "heartbeats"),
+        run_sessions: stored.accepts.iter().any(|name| name == "run_sessions"),
         signed_commands: stored.accepts.iter().any(|name| name == "signed_commands"),
         workspaces: stored.accepts.iter().any(|name| name == "workspaces"),
     })

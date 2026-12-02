@@ -397,7 +397,9 @@ conformance tests, not an HTTP server, database or local runtime.
   whether it's on or its agent is still setting it up (`awaiting_approval`, a name kept from releases up to 0.1.87, where it meant the user's approval), who made it, its command and task masked as chat text, when
   it runs next and its last run), replacing what was stored, when the list changes and every 10
   minutes meanwhile, and marks each session that is a heartbeat's run (`sessionState` `heartbeat`).
-  Never a path. On rakumux.com the user can ask the machine to `pause` one. The contract also
+  Once an answer also `accepts` `run_sessions`, it marks each session a run's session started (or
+  one of that run's sessions started) with the run it belongs to (`sessionState` `heartbeat_run`):
+  like runs, those are in no list of sessions but under their run in Heartbeats. Never a path. On rakumux.com the user can ask the machine to `pause` one. The contract also
   carries `enable` (approving or turning one on) and `run` (a run now), but a machine refuses both
   (`refused`, nothing asked of its daemon): whoever can write to rakumux.com could otherwise have a
   command run there, so heartbeats are approved, turned on and run only on the machine itself

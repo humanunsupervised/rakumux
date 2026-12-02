@@ -73,6 +73,10 @@ pub(crate) struct SessionState {
     /// The heartbeat this session is a run of.
     #[serde(skip_serializing_if = "Option::is_none")]
     heartbeat: Option<HeartbeatRef>,
+    /// The heartbeat run it belongs to without being its run: a run's
+    /// session started it, or one of that run's sessions did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    heartbeat_run: Option<HeartbeatRef>,
     /// The workspace it's in, by name (filled in as the list is made).
     #[serde(skip_serializing_if = "Option::is_none")]
     workspace: Option<String>,
@@ -81,11 +85,23 @@ pub(crate) struct SessionState {
     workspace_id: Option<WorkspaceId>,
 }
 
-/// The heartbeat a session is a run of (`contracts/feed/` `heartbeatRunRef`).
+/// A heartbeat's run (`contracts/feed/` `heartbeatRunRef`): the one a
+/// session is, or the one it belongs to.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct HeartbeatRef {
     heartbeat: String,
     run: u32,
+}
+
+impl HeartbeatRef {
+    /// The run of `heartbeat` numbered `run`; `None` for none the contract
+    /// takes (run 0, an id that isn't a ULID).
+    fn of(heartbeat: &str, run: u32) -> Option<Self> {
+        (run >= 1 && crate::feed::is_entry_id(heartbeat)).then(|| Self {
+            heartbeat: heartbeat.to_owned(),
+            run,
+        })
+    }
 }
 
 /// The prompt with numbered options a session's agent shows, as the website
@@ -297,13 +313,16 @@ impl SessionState {
             } else {
                 None
             },
-            heartbeat: view.heartbeat.as_ref().and_then(|run| {
-                let heartbeat = run.heartbeat.as_str().to_owned();
-                (run.run >= 1 && crate::feed::is_entry_id(&heartbeat)).then_some(HeartbeatRef {
-                    heartbeat,
-                    run: run.run,
-                })
-            }),
+            heartbeat: view
+                .heartbeat
+                .as_ref()
+                .and_then(|run| HeartbeatRef::of(run.heartbeat.as_str(), run.run)),
+            // Never beside `heartbeat`: a run is its heartbeat's, not its own.
+            heartbeat_run: view
+                .heartbeat_run
+                .as_ref()
+                .filter(|_| view.heartbeat.is_none())
+                .and_then(|run| HeartbeatRef::of(run.heartbeat.as_str(), run.run)),
             workspace: None,
             workspace_id: view.workspace.clone(),
         })
@@ -389,6 +408,9 @@ pub(crate) struct SessionSync {
     choices: bool,
     /// The cloud's last answer said it takes heartbeats.
     heartbeats: bool,
+    /// The cloud's last answer said it takes which run each session a run
+    /// started belongs to.
+    run_sessions: bool,
     /// The cloud's last answer said it takes this machine's id and paired
     /// devices.
     signed_commands: bool,
@@ -438,6 +460,7 @@ impl SessionSync {
             output: false,
             choices: false,
             heartbeats: false,
+            run_sessions: false,
             signed_commands: false,
             workspaces_accepted: false,
             workspaces: Vec::new(),
@@ -480,6 +503,7 @@ impl SessionSync {
         self.output = false;
         self.choices = false;
         self.heartbeats = false;
+        self.run_sessions = false;
         self.workspaces_accepted = false;
         self.confirmed = false;
         self.resend();
@@ -694,6 +718,11 @@ impl SessionSync {
                 session.heartbeat = None;
             }
         }
+        if !self.heartbeats || !self.run_sessions {
+            for session in &mut list {
+                session.heartbeat_run = None;
+            }
+        }
         let names_workspaces = self.names_workspaces();
         for session in &mut list {
             session.workspace = session
@@ -790,6 +819,7 @@ impl SessionSync {
                 self.output = stored.output;
                 self.choices = stored.choices;
                 self.heartbeats = stored.heartbeats;
+                self.run_sessions = stored.run_sessions;
                 let newly = stored.signed_commands && !self.signed_commands;
                 self.signed_commands = stored.signed_commands;
                 // Said again with its workspaces once the cloud takes them.
