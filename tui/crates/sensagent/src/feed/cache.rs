@@ -246,6 +246,36 @@ pub struct FeedPage {
     /// known, and from an older service.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release: Option<String>,
+    /// Whether rakumux.com holds entries older than the initial page cached
+    /// here (the TUI asks for them with `FeedOlder` as the user scrolls down).
+    #[serde(default)]
+    pub has_older: bool,
+}
+
+/// An older page of feed entries fetched on demand (`OwnerRequest::FeedOlder`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FeedOlder {
+    pub status: FeedStatus,
+    #[serde(default)]
+    pub entries: Vec<FeedEntry>,
+    /// More entries exist before the oldest returned here.
+    #[serde(default)]
+    pub has_older: bool,
+}
+
+impl FeedOlder {
+    pub fn failed(failure: super::FeedFailure) -> Self {
+        let status = match failure {
+            super::FeedFailure::Unauthorized => FeedStatus::SignedOut,
+            super::FeedFailure::Off => FeedStatus::Off,
+            _ => FeedStatus::Unavailable,
+        };
+        Self {
+            status,
+            entries: Vec::new(),
+            has_older: false,
+        }
+    }
 }
 
 struct Cached {
@@ -269,6 +299,7 @@ pub(crate) struct FeedCache {
     revision: u64,
     generation: u64,
     latest_seq: u64,
+    has_older: bool,
 }
 
 impl FeedCache {
@@ -278,6 +309,7 @@ impl FeedCache {
             && self.replies.is_empty()
             && self.open.is_empty()
             && self.latest_seq == 0
+            && !self.has_older
         {
             return;
         }
@@ -286,7 +318,12 @@ impl FeedCache {
         self.open.clear();
         self.open_revision = 0;
         self.latest_seq = 0;
+        self.has_older = false;
         self.generation += 1;
+    }
+
+    pub fn set_has_older(&mut self, has_older: bool) {
+        self.has_older = has_older;
     }
 
     /// The open turns as rakumux.com lists them now: TUIs get them whole
@@ -489,6 +526,7 @@ impl FeedCache {
             open: (self.open_revision > after).then(|| self.open.clone()),
             machine: None,
             release: None,
+            has_older: self.has_older,
         }
     }
 

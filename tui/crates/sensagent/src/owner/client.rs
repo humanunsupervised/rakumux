@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use session_core::ids::SessionId;
 
-use crate::feed::{FeedPage, FeedTurn, ReplyWrite};
+use crate::feed::{FeedOlder, FeedPage, FeedTurn, ReplyWrite};
 
 use super::layout::{current_uid, peer_uid};
 use super::protocol::{
@@ -210,6 +210,14 @@ impl OwnerClient {
             after,
         })? {
             OwnerResponse::FeedTurn { turn } => Ok(turn),
+            _ => Err(OwnerError::Protocol),
+        }
+    }
+
+    /// An older page of feed entries before `before` (50 at a time).
+    pub fn feed_older(&self, before: u64) -> Result<FeedOlder, OwnerError> {
+        match self.request(&OwnerRequest::FeedOlder { before })? {
+            OwnerResponse::FeedOlder { page } => Ok(page),
             _ => Err(OwnerError::Protocol),
         }
     }

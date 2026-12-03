@@ -14,7 +14,9 @@ use session_core::ids::SessionId;
 use session_core::model::ScopeRoot;
 
 use crate::dispatch::DispatchError;
-use crate::feed::{DeviceView, FeedPage, FeedTurn, PairingAction, PairingView, ReplyWrite};
+use crate::feed::{
+    DeviceView, FeedOlder, FeedPage, FeedTurn, PairingAction, PairingView, ReplyWrite,
+};
 use crate::refresh::{AIStatus, RefreshError, RefreshFailure, SignInFailure, SignInState};
 use crate::status::{
     ConsentPolicy, ConsentSnapshot, FolderConsent, StatusError, StatusStoreError, StatusView,
@@ -126,6 +128,9 @@ pub enum OwnerRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after: Option<u64>,
     },
+    /// An older page of feed entries before `before` (50 at a time), read from
+    /// rakumux.com. Answered with `FeedOlder`.
+    FeedOlder { before: u64 },
     /// Write `text` back to feed entry `entry` (its ULID): stored on
     /// rakumux.com for the entry's machine to type into its session, here at
     /// once when the session runs here. Answered with `FeedReply`; later
@@ -204,6 +209,9 @@ pub enum OwnerResponse {
     },
     FeedTurn {
         turn: FeedTurn,
+    },
+    FeedOlder {
+        page: FeedOlder,
     },
     FeedReply {
         reply: ReplyWrite,

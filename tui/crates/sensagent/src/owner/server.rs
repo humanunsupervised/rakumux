@@ -20,7 +20,7 @@ use super::{OwnerClaim, OwnerError};
 use crate::auth::SignOutRevocation;
 use crate::cloud::FeatureChange;
 use crate::dispatch::StatusConsentOffer;
-use crate::feed::{FeedTurn, ReplyWrite};
+use crate::feed::{FeedOlder, FeedStatus, FeedTurn, ReplyWrite};
 use crate::refresh::{RefreshClient, RefreshError};
 use crate::status::ConsentRevision;
 
@@ -421,6 +421,19 @@ fn handle(
             })
             .map_err(|error| OwnerErrorCode::from(&error)),
         OwnerRequest::FeedTurn { .. } => Err(OwnerErrorCode::InvalidRequest),
+        OwnerRequest::FeedOlder { before } => client
+            .feed_older(before)
+            .map(|outcome| OwnerResponse::FeedOlder {
+                page: match outcome {
+                    Ok(read) => FeedOlder {
+                        status: FeedStatus::Ready,
+                        entries: read.entries,
+                        has_older: read.more,
+                    },
+                    Err(failure) => FeedOlder::failed(failure),
+                },
+            })
+            .map_err(|error| OwnerErrorCode::from(&error)),
         OwnerRequest::FeedReply { entry, text, id }
             if crate::feed::is_entry_id(&entry)
                 && id.as_deref().is_none_or(crate::feed::is_entry_id) =>

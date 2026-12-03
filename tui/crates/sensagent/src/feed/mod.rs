@@ -41,7 +41,7 @@ mod workspace_changes;
 
 pub(crate) use agents::feed_agent;
 pub use cache::{
-    FeedEntry, FeedPage, FeedPrompt, FeedReply, FeedStatus, OpenTurn, ReplyAttachment,
+    FeedEntry, FeedOlder, FeedPage, FeedPrompt, FeedReply, FeedStatus, OpenTurn, ReplyAttachment,
     ReplyFailure, ReplyStatus,
 };
 pub(crate) use chats::{write_private, ChatSync, ChatWork, READ_BYTES};
@@ -91,6 +91,6 @@ pub fn is_entry_id(id: &str) -> bool {
 }
 pub use wire::TurnRead;
 pub(crate) use wire::{
-    failure as refused, reply_upload, session_message_upload, FeedRequest, RealtimeToken,
+    failure as refused, reply_upload, session_message_upload, FeedRequest, PageRead, RealtimeToken,
     SessionMessage, AGENT_ANSWERS,
 };

@@ -2605,6 +2605,7 @@ mod tests {
             open: None,
             machine: None,
             release: None,
+            has_older: false,
         }
     }
 
@@ -2665,43 +2666,28 @@ mod tests {
         // A blank row under the header.
         assert_eq!(pane[3], "", "{wide}");
         let pane = &pane[4..];
-        // Under its time period, the newest first, each a card: when, its
-        // session, agent and folder (no branch known) on the top border,
-        // then `sending` while it isn't uploaded, `done` once it is (only
-        // the mark, short of room).
-        assert!(pane[0].starts_with("   ◷ last hour  "), "{wide}");
-        assert!(pane[0].ends_with("  2"), "{wide}");
-        // The selected card is drawn heavy all round, the others rounded.
-        assert!(pane[1].contains(" · now  api  claude · repo ━"), "{wide}");
-        assert!(pane[1].starts_with(" ┏ "), "{wide}");
-        assert!(pane[1].ends_with(" ┓"), "{wide}");
-        assert!(pane[2].starts_with(" ┃ Done: the parser handles"), "{wide}");
-        // As tall as what it says, so nothing to expand; a row between
-        // cards, the next under the same period.
-        let end = pane
-            .iter()
-            .position(|row| row.starts_with(" ┗━"))
-            .unwrap_or_else(|| panic!("{wide}"));
-        assert!(!pane[end].contains("more"), "{wide}");
-        assert_eq!(pane[end + 1], "", "{wide}");
-        let next = &pane[end + 2];
-        assert!(next.starts_with(" ╭ "), "{wide}");
-        assert!(next.contains(" · 5m  nightly-build  claude"), "{wide}");
-        assert!(next.ends_with(" ● ╮"), "{wide}");
-        // Its text isn't muted, selected or not.
-        let buffer = terminal.backend().buffer();
-        // The selected card's heavy border is the accent's while the Inbox
-        // has the keys; the next one's is plain.
-        assert_eq!(buffer.get(1, 5).fg, p.accent_primary, "{wide}");
-        assert_eq!(buffer.get(1, end as u16 + 6).fg, p.border, "{wide}");
-        for row in [6, end + 7] {
-            assert_eq!(buffer.get(3, row as u16).fg, p.text_primary, "{wide}");
-        }
-        assert_eq!(
-            pane[1].chars().count(),
-            pane[2].trim_end_matches(' ').chars().count(),
+        // Sticky table column header and rule, then time-period band and tabular rows.
+        assert!(
+            pane[0].contains("SESSION") && pane[0].contains("MESSAGE") && pane[0].contains("TIME"),
             "{wide}"
         );
+        assert!(pane[1].contains("┼"), "{wide}");
+        assert!(pane[2].starts_with("   ◷ last hour  "), "{wide}");
+        assert!(pane[2].ends_with("  2"), "{wide}");
+        // Selected row has the leading accent bar; next row sits immediately underneath.
+        assert!(pane[3].starts_with("▎"), "{wide}");
+        assert!(pane[3].contains("api"), "{wide}");
+        assert!(pane[3].contains("Done: the parser"), "{wide}");
+        assert!(pane[3].ends_with("now"), "{wide}");
+        assert!(pane[4].starts_with(" ● nightly-build"), "{wide}");
+        assert!(pane[4].contains("The build is"), "{wide}");
+        assert!(pane[4].ends_with("5m"), "{wide}");
+        let buffer = terminal.backend().buffer();
+        // Selected row's leading bar is in the accent and the row uses selection bg.
+        assert_eq!(buffer.get(0, 7).fg, p.accent_primary, "{wide}");
+        assert_eq!(buffer.get(0, 7).bg, p.selection, "{wide}");
+        assert_eq!(buffer.get(0, 8).bg, p.background, "{wide}");
+        assert_eq!(pane[1].chars().count(), 48, "{wide}");
         assert!(!wide.contains('\u{1b}'), "{wide}");
         // The footer's button is the feed's, and it names the selected
         // card's session at its left.
@@ -2732,11 +2718,14 @@ mod tests {
         assert!(wide.contains("Enter goes into its session"), "{wide}");
         assert!(wide.contains("Run cargo test to check."), "{wide}");
         assert!(wide.contains("hello from the fake"), "{wide}");
-        // A narrow window: all of it, over the tabs.
+        // A narrow window (90 cols wide, full-width Inbox table): shows AGENT column too.
         h.press(KeyCode::Esc).await;
         let narrow = render(&mut h.app, 90, 40);
         assert!(h.app.screen().divider.is_none());
-        assert!(narrow.contains("api  claude · repo"), "{narrow}");
+        assert!(
+            narrow.contains("AGENT") && narrow.contains("claude · repo"),
+            "{narrow}"
+        );
         assert!(
             narrow.contains("❯ Workspaces (w)   ≡ Inbox (f)   ♥  Heartbeats (B)"),
             "{narrow}"
@@ -2746,7 +2735,7 @@ mod tests {
         h.press(KeyCode::Esc).await;
         let wide = render(&mut h.app, 160, 48);
         assert!(wide.contains("◔ Status ▾"), "{wide}");
-        assert!(!wide.contains("api  claude · repo"), "{wide}");
+        assert!(!wide.contains("SESSION"), "{wide}");
     }
 
     #[tokio::test]
@@ -2803,23 +2792,27 @@ mod tests {
             status_at: 1,
         }];
         let mut h = feed_harness(crate::app::testing::FakeAccount::with_feed(), Some(page));
-        // A column dragged wide.
-        h.app.settings.sessions.sidebar_width = Some(70);
+        // A wide column (>= 76 cols) shows the AGENT column with branch and the status mark.
+        h.app.settings.sessions.sidebar_width = Some(110);
         let wide = render(&mut h.app, 240, 48);
-        let pane = list_column(&wide, 70);
+        let pane = list_column(&wide, 110);
+        assert!(pane[4].contains("AGENT"), "{wide}");
         assert!(
-            pane[5].contains(" · 3m  parser  claude · repo ⎇ fix/csv ━"),
+            pane[7].starts_with("▎✓ parser")
+                && pane[7].contains("Fixed the parser.")
+                && pane[7].contains("claude · repo ⎇ fix/csv"),
             "{wide}"
         );
-        // Selected, so heavy.
-        assert!(pane[5].ends_with("━ ✓ answered ┓"), "{wide}");
-        // Short of room, the status's word goes first: the mark stays.
+        // Phone width: 3 columns, keeping the answered mark and compact time.
         let phone = render(&mut h.app, 45, 30);
         let top = phone
             .lines()
-            .find(|line| line.contains("  parser  "))
+            .find(|line| line.contains("parser"))
             .unwrap_or_else(|| panic!("{phone}"));
-        assert!(top.trim_end().ends_with(" ✓ ┓"), "{phone}");
+        assert!(
+            top.starts_with("▎✓ parser") && top.trim_end().ends_with("3m"),
+            "{phone}"
+        );
     }
 
     #[test]
@@ -2972,13 +2965,8 @@ mod tests {
             .on_tick(std::time::Instant::now() + std::time::Duration::from_secs(3));
         h.app.process_pending();
         let screen = render(&mut h.app, 160, 48);
-        for card in [
-            " · 4m  Launch › api  ",
-            " · 3m  Infrastructure › ",
-            " · 2m  loose  ",
-            " · 1m  far  ",
-        ] {
-            assert!(screen.contains(card), "{card}: {screen}");
+        for row in ["● Launch › api", "● Infrast… › docs", "● loose", "▎● far"] {
+            assert!(screen.contains(row), "{row}: {screen}");
         }
         // Each in its own colour, unlike the session's.
         let mut terminal = Terminal::new(TestBackend::new(160, 48)).unwrap();
@@ -2994,10 +2982,10 @@ mod tests {
             buffer.get(at as u16 + 2, row as u16).fg
         };
         let p = crate::theme::palette();
-        let (launch, infra) = (colour("  Launch"), colour("  Infrastructure"));
+        let (launch, infra) = (colour("● Launch"), colour("● Infrast…"));
         assert!(p.repo_labels().contains(&launch) && p.repo_labels().contains(&infra));
         assert_ne!(launch, infra);
-        assert_ne!(launch, colour("  far"));
+        assert_ne!(launch, colour("● far"));
         // Read whole, first too.
         h.press(KeyCode::End).await;
         h.press(KeyCode::Enter).await;
@@ -3064,25 +3052,25 @@ mod tests {
             assert!(header >= last, "{screen}");
             assert!(pane[header].ends_with(&format!(" {count}")), "{screen}");
             assert!(
-                pane[header + 1].contains(&format!("  {first}  ")),
+                pane[header + 1].contains(&format!("● {first} ")),
                 "{screen}"
             );
             last = header;
         }
-        // Within a day the time and how long ago; older, the date.
-        assert!(pane[at("  s0  ")].contains(" · 5m  s0"), "{screen}");
-        let old = &pane[at("  s7  ")];
-        assert!(!old.contains(" · 2d") && old.contains(':'), "{screen}");
-        // Scrolled, the first card shown still says its period; every card
-        // can be reached, the selected one whole on screen.
+        // Within a day the relative age; older, the short date.
+        assert!(pane[at("● s0 ")].ends_with("5m"), "{screen}");
+        let old = &pane[at("● s7 ")];
+        assert!(!old.contains("2d") && !old.contains(':'), "{screen}");
+        // Scrolled, the first row shown still sits under its period header; every row
+        // can be reached, the selected one on screen.
         for _ in 0..9 {
             h.press(KeyCode::Down).await;
             let screen = render(&mut h.app, 160, 20);
             let pane = list_column(&screen, 48);
-            assert!(pane[4].contains("◷ "), "{screen}");
+            assert!(pane[6].contains("◷ "), "{screen}");
             let name = h.app.feed.selected().unwrap().session_name.clone();
             assert!(
-                pane.iter().any(|row| row.contains(&format!("  {name}  "))),
+                pane.iter().any(|row| row.contains(&format!("● {name} "))),
                 "{name}: {screen}"
             );
         }
@@ -3245,8 +3233,20 @@ mod tests {
             cards[2], "   ❯ Workspaces (w)   ≡ Inbox (f)   ♥  Heartbeat",
             "{screen}"
         );
-        assert!(cards[5].starts_with("   ◷ last hour"), "{screen}");
-        assert!(cards[6].contains(" · 2m  api  claude · repo ━"), "{screen}");
+        assert!(
+            cards[5].contains("SESSION")
+                && cards[5].contains("MESSAGE")
+                && cards[5].contains("TIME"),
+            "{screen}"
+        );
+        assert!(cards[6].contains("┼"), "{screen}");
+        assert!(cards[7].starts_with("   ◷ last hour"), "{screen}");
+        assert!(
+            cards[8].contains("▎● api")
+                && cards[8].contains("All tests pass.")
+                && cards[8].ends_with("2m"),
+            "{screen}"
+        );
         assert!(rows[2].chars().nth(width) == Some('s'), "{screen}");
         assert!(rows[5].chars().nth(width) == Some('│'), "{screen}");
         assert!(screen.contains("finished 2m ago"), "{screen}");

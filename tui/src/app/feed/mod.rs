@@ -19,13 +19,20 @@ use std::collections::{HashSet, VecDeque};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use rakumux_sensagent::feed::{
-    FeedEntry, FeedPage, FeedPrompt, FeedReply, FeedStatus, FeedTurn, FeedTurnStatus, OpenTurn,
-    ReplyStatus,
+    FeedEntry, FeedOlder, FeedPage, FeedPrompt, FeedReply, FeedStatus, FeedTurn, FeedTurnStatus,
+    OpenTurn, ReplyStatus,
 };
 use session_core::api::TranscriptMessage;
 
-/// Entries kept, newest first (the service keeps as many).
+/// Entries kept by default, newest first (the service caches as many).
 pub const MAX_ENTRIES: usize = 500;
+/// Items shown in the Inbox by default, and added per infinite-scroll page.
+pub const PAGE_SIZE: usize = 50;
+/// Start paging the next [`PAGE_SIZE`] when selection is within this many
+/// cards of the bottom of the current page.
+const LOAD_AHEAD: usize = 10;
+/// Hard ceiling on entries kept in memory while infinite-scrolling deep history.
+const MAX_LOADED_ENTRIES: usize = 5_000;
 /// Whole turns kept, the most recently read.
 const MAX_TURNS: usize = 20;
 /// The most messages of one turn held (its start).
@@ -183,20 +190,6 @@ pub enum EntryStatus {
     ReplyNotSent,
 }
 
-impl EntryStatus {
-    pub fn label(self) -> &'static str {
-        match self {
-            EntryStatus::Working => "working",
-            EntryStatus::Sending => "sending",
-            EntryStatus::Done => "done",
-            EntryStatus::ReplyWaiting => "reply waiting",
-            EntryStatus::ReplyTypedIn => "reply typed in",
-            EntryStatus::Answered => "answered",
-            EntryStatus::ReplyNotSent => "reply not sent",
-        }
-    }
-}
-
 /// The feed as this window has it.
 #[derive(Debug, Clone)]
 pub struct FeedStore {
@@ -236,6 +229,16 @@ pub struct FeedStore {
     /// Entries that finished before this (Unix milliseconds: when this
     /// window started) are never new.
     pub(super) since: i64,
+    /// How many cards the Inbox currently displays (50 by default, +50 per page).
+    visible_limit: usize,
+    /// Whether rakumux.com holds entries older than our oldest cached seq.
+    has_older: bool,
+    /// Whether this window has already fetched at least one older page itself.
+    fetched_older: bool,
+    /// An older page was asked for and hasn't come back.
+    pub older_busy: bool,
+    /// The last older-page request failed (cleared on further scroll down).
+    pub(super) older_failed: bool,
 }
 
 impl FeedStore {
@@ -262,6 +265,11 @@ impl FeedStore {
             expanded: HashSet::new(),
             seen: HashSet::new(),
             since,
+            visible_limit: PAGE_SIZE,
+            has_older: false,
+            fetched_older: false,
+            older_busy: false,
+            older_failed: false,
         }
     }
 
@@ -383,9 +391,9 @@ impl FeedStore {
         &self.entries
     }
 
-    /// The cards, newest first: every entry, and each prompt still waiting
-    /// for an answer that no entry has given yet.
-    pub fn cards(&self) -> Vec<Card<'_>> {
+    /// All loaded cards, newest first: every entry held, and each prompt still
+    /// waiting for an answer that no entry has given yet.
+    fn all_cards(&self) -> Vec<Card<'_>> {
         let mut cards: Vec<Card> = self.entries.iter().map(Card::Entry).collect();
         cards.extend(
             self.open
@@ -396,6 +404,72 @@ impl FeedStore {
         // Entries are newest first already; open prompts go where their time puts them.
         cards.sort_by_key(|card| Reverse(card.at()));
         cards
+    }
+
+    /// The cards shown in the Inbox, newest first: the top 50 by default,
+    /// growing by 50 as the user scrolls down.
+    pub fn cards(&self) -> Vec<Card<'_>> {
+        let mut cards = self.all_cards();
+        cards.truncate(self.visible_limit);
+        cards
+    }
+
+    /// The oldest cloud `seq` currently held, for paging older entries.
+    pub fn oldest_seq(&self) -> Option<u64> {
+        self.entries.iter().filter_map(|entry| entry.seq).min()
+    }
+
+    /// Expand the visible page by [`PAGE_SIZE`] when selection nears the bottom
+    /// of what is currently shown, and return the `before` seq to fetch from
+    /// rakumux.com when nearing the end of what is cached locally.
+    pub fn page_more_if_needed(&mut self) -> Option<u64> {
+        let selected = self.selected_index()?;
+        let total = self.all_cards().len();
+        let shown = total.min(self.visible_limit);
+        if selected.saturating_add(LOAD_AHEAD) < shown {
+            return None;
+        }
+        while total > self.visible_limit
+            && selected.saturating_add(LOAD_AHEAD) >= self.visible_limit
+        {
+            self.visible_limit = (self.visible_limit + PAGE_SIZE).min(MAX_LOADED_ENTRIES);
+        }
+        if selected.saturating_add(LOAD_AHEAD) >= total
+            && self.has_older
+            && !self.older_busy
+            && !self.older_failed
+            && total < MAX_LOADED_ENTRIES
+        {
+            return self.oldest_seq();
+        }
+        None
+    }
+
+    /// Merge an older page fetched on demand as the user scrolled down.
+    pub fn apply_older(&mut self, page: FeedOlder) {
+        self.fetched_older = true;
+        if page.status != FeedStatus::Ready {
+            self.older_failed = true;
+            return;
+        }
+        self.older_failed = false;
+        self.has_older = page.has_older;
+        let added = !page.entries.is_empty();
+        for entry in page.entries {
+            match self.entries.iter_mut().find(|held| held.id == entry.id) {
+                Some(held) => *held = entry,
+                None => self.entries.push(entry),
+            }
+        }
+        self.entries
+            .sort_by_key(|entry| Reverse((entry.finished_at, entry.seq.unwrap_or(u64::MAX))));
+        let cap = (self.visible_limit + PAGE_SIZE)
+            .max(MAX_ENTRIES)
+            .min(MAX_LOADED_ENTRIES);
+        self.entries.truncate(cap);
+        if added && self.entries.len() > self.visible_limit {
+            self.visible_limit = (self.visible_limit + PAGE_SIZE).min(MAX_LOADED_ENTRIES);
+        }
     }
 
     /// A prompt here still waits for its answer (its spinner turns).
@@ -420,6 +494,13 @@ impl FeedStore {
             self.open.clear();
             self.replies.clear();
             self.scroll = 0;
+            self.visible_limit = PAGE_SIZE;
+            self.has_older = page.has_older;
+            self.fetched_older = false;
+            self.older_busy = false;
+            self.older_failed = false;
+        } else if !self.fetched_older {
+            self.has_older = page.has_older;
         }
         if let Some(open) = page.open {
             self.open = open;
@@ -444,7 +525,8 @@ impl FeedStore {
         // Newest first; this machine's pending one first among equals.
         self.entries
             .sort_by_key(|entry| Reverse((entry.finished_at, entry.seq.unwrap_or(u64::MAX))));
-        self.entries.truncate(MAX_ENTRIES);
+        let cap = self.visible_limit.max(MAX_ENTRIES).min(MAX_LOADED_ENTRIES);
+        self.entries.truncate(cap);
         // This machine's entry not uploaded yet says which prompt it answers.
         for entry in &mut self.entries {
             if entry.prompt.is_none() {

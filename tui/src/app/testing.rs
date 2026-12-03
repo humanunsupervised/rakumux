@@ -1225,6 +1225,8 @@ pub struct FakeAccount {
     pub sign_in: Mutex<Option<rakumux_sensagent::owner::protocol::SignInView>>,
     pub descriptions: Mutex<HashMap<SessionId, String>>,
     pub feed_pages: Mutex<std::collections::VecDeque<rakumux_sensagent::feed::FeedPage>>,
+    pub feed_older_pages: Mutex<std::collections::VecDeque<rakumux_sensagent::feed::FeedOlder>>,
+    pub feed_older_asks: Mutex<Vec<u64>>,
     pub feed_asks: Mutex<Vec<(Option<u64>, Option<u64>)>>,
     pub feed_shown: Mutex<Vec<bool>>,
     /// Sessions whose title is being made (`refreshing`).
@@ -1510,6 +1512,24 @@ impl crate::account::AccountAccess for FakeAccount {
             open: None,
             machine: None,
             release: None,
+            has_older: false,
+        })
+    }
+
+    fn feed_older(
+        &self,
+        before: u64,
+    ) -> std::result::Result<rakumux_sensagent::feed::FeedOlder, String> {
+        use rakumux_sensagent::feed::{FeedOlder, FeedStatus};
+        self.call("feed_older");
+        self.feed_older_asks.lock().unwrap().push(before);
+        if let Some(page) = self.feed_older_pages.lock().unwrap().pop_front() {
+            return Ok(page);
+        }
+        Ok(FeedOlder {
+            status: FeedStatus::Ready,
+            entries: Vec::new(),
+            has_older: false,
         })
     }
 }

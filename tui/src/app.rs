@@ -1388,6 +1388,7 @@ impl App {
                 appended,
                 result,
             } => self.on_feed_turn(generation, entry, appended, result),
+            AppEvent::FeedOlder { generation, result } => self.on_feed_older(generation, result),
             AppEvent::Feed { generation, result } => self.on_feed(generation, result),
             AppEvent::FeedReplied { generation, result } => {
                 self.on_feed_replied(generation, result)

@@ -290,14 +290,18 @@ impl FeedSync {
             }
             Ok(FeedResult::Page(page)) => {
                 self.succeeded();
+                let was_read = self.read;
                 self.read = true;
                 let more = page.more;
+                if !was_read {
+                    self.cache.set_has_older(more);
+                }
                 let read_to = page.read_to();
                 self.cache.merge(page.entries, read_to);
                 if let Some(open) = page.open {
                     self.cache.set_open(open);
                 }
-                self.next_read = if more {
+                self.next_read = if more && was_read {
                     now
                 } else {
                     now + self.read_interval(now)

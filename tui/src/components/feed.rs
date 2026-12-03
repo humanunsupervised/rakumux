@@ -18,7 +18,7 @@ use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Paragraph, Wrap},
+    widgets::{Block, Paragraph, Wrap},
     Frame,
 };
 use session_core::api::{TranscriptMessage, TranscriptPart, TranscriptRole};
@@ -35,19 +35,13 @@ use crate::theme;
 
 /// Columns left of the content, as in the session list.
 const INDENT: usize = 3;
-/// Lines of the answer a card shows until it's expanded.
-const ANSWER_LINES: usize = 10;
-/// Rows between one card and the next.
-const CARD_GAP: u16 = 1;
-/// Rows of a time period's header over its cards.
+/// Rows of the table's sticky column header and its bottom rule.
+const TABLE_HEADER_ROWS: u16 = 2;
+/// Rows of a time period's header over its rows.
 const PERIOD_ROWS: u16 = 1;
-/// Lines of an answered prompt a card shows until it's expanded.
-const PROMPT_LINES: usize = 1;
-/// Lines of a prompt still waiting for its answer.
-const OPEN_PROMPT_LINES: usize = 5;
-/// Columns of a card that has room for its age beside its time.
-const AGE_FROM: usize = 44;
-/// The fewest lines of the answer an expanded card taller than the feed
+/// Minimum width at which the Inbox table adds an AGENT/SOURCE column.
+const WIDE_TABLE_FROM: u16 = 76;
+/// The fewest lines of the answer an expanded row taller than the feed
 /// keeps under its prompt.
 const ANSWER_MIN_LINES: usize = 3;
 /// A prompt bar's columns before and after its text.
@@ -171,13 +165,28 @@ fn draw_feed_list(
     }
     let selected = app.feed.selected_index().unwrap_or(0).min(cards.len() - 1);
     let now = now_secs();
+    let cols = TableCols::compute(area.width);
+    let body_area = if area.height >= TABLE_HEADER_ROWS + 2 {
+        draw_table_header(
+            f,
+            cols,
+            Rect {
+                height: TABLE_HEADER_ROWS,
+                ..area
+            },
+        );
+        Rect {
+            y: area.y + TABLE_HEADER_ROWS,
+            height: area.height - TABLE_HEADER_ROWS,
+            ..area
+        }
+    } else {
+        area
+    };
     let period = |index: usize| ReadPeriod::of(now, card_time(cards[index], now));
-    // Only the cards around the selected one are measured: what one says
-    // sets its rows.
-    let card_width = area.width.saturating_sub(2);
-    let max = area.height.saturating_sub(PERIOD_ROWS);
-    let rows_of = |index: usize| card_rows(app, cards[index], card_width, max);
-    // As many cards before the selected one as fit, the first shown under
+    let max = body_area.height.saturating_sub(PERIOD_ROWS).max(1);
+    let rows_of = |index: usize| table_row_height(app, cards[index], cols, max);
+    // As many rows before the selected one as fit, the first shown under
     // its period's header.
     let mut first = selected;
     let mut used = PERIOD_ROWS + rows_of(selected);
@@ -187,20 +196,20 @@ fn draw_feed_list(
         } else {
             PERIOD_ROWS
         };
-        let rows = rows_of(before) + CARD_GAP + header;
-        if used + rows > area.height {
+        let rows = rows_of(before) + header;
+        if used + rows > body_area.height {
             break;
         }
         used += rows;
         first = before;
     }
-    let mut y = area.y;
+    let mut y = body_area.y;
     let mut shown = 0;
     for (index, card) in cards.iter().enumerate().skip(first) {
         let headed = index == first || period(index) != period(index - 1);
         let header = if headed { PERIOD_ROWS } else { 0 };
         let rows = rows_of(index);
-        if y + header + rows > area.bottom() {
+        if y + header + rows > body_area.bottom() {
             break;
         }
         shown += 1;
@@ -211,7 +220,7 @@ fn draw_feed_list(
             let line = Rect {
                 y,
                 height: PERIOD_ROWS,
-                ..area
+                ..body_area
             };
             draw_period(f, app, period(index), count, line);
             y += PERIOD_ROWS;
@@ -219,19 +228,35 @@ fn draw_feed_list(
         let cell = Rect {
             y,
             height: rows,
-            ..area
+            ..body_area
         };
         let chosen = index == selected;
         // The toggle's target goes first: the first target a click is in wins.
-        if let Some(toggle) = draw_card(f, app, *card, cell, chosen, focused, now) {
+        if let Some(toggle) = draw_table_row(f, app, *card, cols, cell, chosen, focused, now) {
             hits.push((toggle, Hit::FeedExpand(index)));
         }
         hits.push((cell, Hit::FeedEntry(index)));
-        y += rows + CARD_GAP;
+        y += rows;
     }
-    // Where the cards shown sit among them all, by their places in the list
-    // (only these were measured), in the column right of the cards.
-    draw_scrollbar(f, area, first, shown.max(1), cards.len(), focused);
+    if app.feed.older_busy && first + shown >= cards.len() && y < body_area.bottom() {
+        f.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                format!(
+                    "{}{} Loading older…",
+                    " ".repeat(INDENT),
+                    get_spinner_char()
+                ),
+                muted,
+            ))),
+            Rect {
+                y,
+                height: 1,
+                ..body_area
+            },
+        );
+    }
+    // Where the rows shown sit among them all, in the column right of the table.
+    draw_scrollbar(f, body_area, first, shown.max(1), cards.len(), focused);
 }
 
 /// The rows of a `rows`-tall track the thumb covers, `(start, end)`, when
@@ -338,81 +363,264 @@ fn draw_period(f: &mut Frame, app: &App, period: ReadPeriod, count: usize, area:
     );
 }
 
-/// A card's rows, its borders included: as many as what it shows takes, at
-/// most `max` (the feed's).
-fn card_rows(app: &App, card: Card, width: u16, max: u16) -> u16 {
-    let expanded = app.feed.is_expanded(card);
-    let body = card_body(card, width, expanded, false, max);
-    (body.rows() + 2).min(max).max(1)
+/// Fixed column widths for the tabular Inbox at a given pane width.
+/// Narrow panes show 3 columns (`SESSION │ MESSAGE │ TIME`); wide panes
+/// (`>= WIDE_TABLE_FROM`) add an `AGENT` column before `TIME`.
+#[derive(Clone, Copy)]
+struct TableCols {
+    total: usize,
+    session: usize,
+    message: usize,
+    agent: usize,
+    time: usize,
 }
 
-/// What a card shows inside its borders: the prompt's bar, then the answer
-/// (or that it's coming), and whether there's more than it shows.
-struct CardBody {
-    bar: Vec<Line<'static>>,
-    answer: Vec<Line<'static>>,
-    more: bool,
-}
+impl TableCols {
+    /// Prefix width (`"▎● "` or `" ● "`).
+    const PREFIX: usize = 3;
+    /// Separator between cells (`" │ "`).
+    const SEP: usize = 3;
 
-impl CardBody {
-    fn rows(&self) -> u16 {
-        (self.bar.len() + self.answer.len()) as u16
+    fn compute(width: u16) -> Self {
+        let total = usize::from(width);
+        let usable = total.saturating_sub(1); // leave 1 col on the right for the scrollbar
+        if width >= WIDE_TABLE_FROM {
+            let time = 12;
+            let agent = (usable * 22 / 100).clamp(16, 28);
+            let session = (usable * 22 / 100).clamp(16, 26);
+            let fixed = Self::PREFIX + session + Self::SEP + Self::SEP + agent + Self::SEP + time;
+            let message = usable.saturating_sub(fixed).max(8);
+            Self {
+                total,
+                session,
+                message,
+                agent,
+                time,
+            }
+        } else {
+            let time = if usable >= 32 { 6 } else { 5 };
+            let session = (usable * 32 / 100).clamp(9, 16);
+            let fixed = Self::PREFIX + session + Self::SEP + Self::SEP + time;
+            let message = usable.saturating_sub(fixed).max(4);
+            Self {
+                total,
+                session,
+                message,
+                agent: 0,
+                time,
+            }
+        }
     }
 }
 
-/// `card`'s body for a card `width` columns wide: its prompt's first line (a
-/// waiting prompt's first [`OPEN_PROMPT_LINES`]) and the answer's first
-/// [`ANSWER_LINES`]; expanded, all of both. Cut to fit `max` rows with its
-/// borders.
-fn card_body(card: Card, width: u16, expanded: bool, chosen: bool, max: u16) -> CardBody {
+/// Sticky table column header and bottom rule (`SESSION │ MESSAGE │ [AGENT │] TIME`).
+fn draw_table_header(f: &mut Frame, cols: TableCols, area: Rect) {
     let p = theme::palette();
-    let inner_rows = (max as usize).saturating_sub(2);
-    // The bar runs from border to border, the text a column further in.
-    let bar_width = (width as usize).saturating_sub(2);
-    let text_width = (width as usize).saturating_sub(4);
-    // The answer reads as text to read, selected or not.
+    let bg = Style::default().bg(p.surface);
+    let label = bg.fg(p.text_muted).add_modifier(Modifier::BOLD);
+    let sep = bg.fg(p.border_dim);
+    let mut spans = vec![
+        Span::styled(" ".repeat(TableCols::PREFIX), bg),
+        Span::styled(pad_right("SESSION", cols.session), label),
+        Span::styled(" │ ", sep),
+        Span::styled(pad_right("MESSAGE", cols.message), label),
+    ];
+    if cols.agent > 0 {
+        spans.push(Span::styled(" │ ", sep));
+        spans.push(Span::styled(pad_right("AGENT", cols.agent), label));
+    }
+    spans.push(Span::styled(" │ ", sep));
+    spans.push(Span::styled(pad_left("TIME", cols.time), label));
+    let used = spans_width(&spans);
+    if cols.total > used {
+        spans.push(Span::styled(" ".repeat(cols.total - used), bg));
+    }
+    f.render_widget(
+        Paragraph::new(Line::from(spans)),
+        Rect { height: 1, ..area },
+    );
+
+    if area.height >= 2 {
+        let mut rule = String::new();
+        rule.push_str(&"─".repeat(TableCols::PREFIX + cols.session + 1));
+        rule.push('┼');
+        rule.push_str(&"─".repeat(cols.message + 2));
+        if cols.agent > 0 {
+            rule.push('┼');
+            rule.push_str(&"─".repeat(cols.agent + 2));
+        }
+        rule.push('┼');
+        let rest = cols.total.saturating_sub(str_width(&rule));
+        rule.push_str(&"─".repeat(rest));
+        f.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                rule,
+                Style::default().fg(p.border_dim),
+            ))),
+            Rect {
+                y: area.y + 1,
+                height: 1,
+                ..area
+            },
+        );
+    }
+}
+
+/// Pad `text` on the right to exact `width` display columns (truncating if wider).
+fn pad_right(text: &str, width: usize) -> String {
+    let shown = truncate(text, width);
+    let w = str_width(&shown);
+    if w >= width {
+        shown
+    } else {
+        format!("{shown}{}", " ".repeat(width - w))
+    }
+}
+
+/// Right-align `text` inside `width` display columns (truncating if wider).
+fn pad_left(text: &str, width: usize) -> String {
+    let shown = truncate(text, width);
+    let w = str_width(&shown);
+    if w >= width {
+        shown
+    } else {
+        format!("{}{shown}", " ".repeat(width - w))
+    }
+}
+
+/// Compact timestamp for the TIME cell: full stamp (`14:32 · 5m` / `Nov 22 14:32`)
+/// when wide, else compact age (`now`, `5m`, `2h`) or short date (`Nov 22`).
+fn table_stamp(at: i64, now: i64, width: usize) -> String {
+    if width >= 12 {
+        card_stamp(at, now, false)
+    } else if now.saturating_sub(at) < 24 * 3_600 {
+        relative_time(now, at)
+    } else {
+        card_stamp(at, now, true)
+    }
+}
+
+/// One-line plain preview for a table row's MESSAGE cell.
+fn row_snippet(card: Card) -> String {
+    match card {
+        Card::Entry(entry) => {
+            let p = theme::palette();
+            let lines = markdown::render(&entry.text, 240, Style::default().fg(p.text_primary));
+            let text: String = lines
+                .into_iter()
+                .map(|line| {
+                    line.spans
+                        .into_iter()
+                        .map(|s| s.content.into_owned())
+                        .collect::<String>()
+                })
+                .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+                .filter(|line| !line.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
+            if !text.is_empty() {
+                return text;
+            }
+            entry
+                .prompt
+                .as_ref()
+                .map(|prompt| {
+                    plain(&prompt.text)
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .unwrap_or_default()
+        }
+        Card::Open(open) => {
+            let prompt = plain(&open.prompt.text)
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            if prompt.is_empty() {
+                "working…".into()
+            } else {
+                format!("working… {prompt}")
+            }
+        }
+    }
+}
+
+/// Expanded inline detail content beneath a table row when toggled with Space.
+struct ExpandedBody {
+    meta: Option<String>,
+    bar: Vec<Line<'static>>,
+    answer: Vec<Line<'static>>,
+}
+
+impl ExpandedBody {
+    fn rows(&self) -> u16 {
+        let meta = u16::from(self.meta.is_some());
+        // +1 for the bottom `▴ less` row.
+        meta + (self.bar.len() + self.answer.len()) as u16 + 1
+    }
+}
+
+fn expanded_body(app: &App, card: Card, cols: TableCols, chosen: bool, max: u16) -> ExpandedBody {
+    let p = theme::palette();
+    let drawer_width = cols.total.saturating_sub(5).max(8);
+    let inner_rows = usize::from(max.saturating_sub(2)); // summary row + footer row
+    let meta = if cols.agent == 0 {
+        let m = card_meta(app, card);
+        if m.is_empty() {
+            None
+        } else {
+            Some(m)
+        }
+    } else {
+        None
+    };
+    let after_meta = inner_rows.saturating_sub(usize::from(meta.is_some()));
     let text_style = Style::default().fg(p.text_primary);
-    let mut more = false;
     let bar = match card.prompt() {
         Some(prompt) => {
-            let whole = prompt_bar(&prompt.text, bar_width, None, chosen).len() - 2;
-            // A waiting prompt's note, or a few lines of an expanded answer.
+            let whole = prompt_bar(&prompt.text, drawer_width, None, chosen).len() - 2;
             let under = match card {
                 Card::Open(_) => 1,
-                Card::Entry(_) if expanded => ANSWER_MIN_LINES,
-                Card::Entry(_) => inner_rows.saturating_sub(PROMPT_LINES + 2),
+                Card::Entry(_) => ANSWER_MIN_LINES,
             };
-            let rows = match card {
-                Card::Entry(_) if !expanded => PROMPT_LINES,
-                Card::Open(_) if !expanded => {
-                    OPEN_PROMPT_LINES.min(inner_rows.saturating_sub(under + 2).max(1))
-                }
-                _ => inner_rows.saturating_sub(under + 2).max(1),
-            };
-            more |= whole > rows;
-            let rows = rows.min(whole.max(1));
-            // An expanded card keeps the prompt's own line breaks.
-            if expanded && whole <= rows {
-                prompt_bar(&prompt.text, bar_width, None, chosen)
+            let rows = after_meta
+                .saturating_sub(under + 2)
+                .max(1)
+                .min(whole.max(1));
+            if whole <= rows {
+                prompt_bar(&prompt.text, drawer_width, None, chosen)
             } else {
-                prompt_bar(&prompt.text, bar_width, Some(rows), chosen)
+                prompt_bar(&prompt.text, drawer_width, Some(rows), chosen)
             }
         }
         None => Vec::new(),
     };
-    let mut room = inner_rows.saturating_sub(bar.len());
-    if !expanded {
-        room = room.min(ANSWER_LINES);
-    }
+    let room = after_meta.saturating_sub(bar.len());
     let answer = match card {
         Card::Entry(entry) => {
-            let (lines, cut) = preview(&entry.text, text_width, room, text_style, expanded);
-            more |= cut;
-            lines
+            preview(
+                &entry.text,
+                drawer_width.saturating_sub(2).max(1),
+                room,
+                text_style,
+                true,
+            )
+            .0
         }
         Card::Open(_) => vec![working_line()],
     };
-    CardBody { bar, answer, more }
+    ExpandedBody { meta, bar, answer }
+}
+
+/// Rows taken by one Inbox table entry: 1 row when collapsed, or 1 + inline
+/// detail drawer when expanded with Space (capped at `max`).
+fn table_row_height(app: &App, card: Card, cols: TableCols, max: u16) -> u16 {
+    if !app.feed.is_expanded(card) {
+        return 1;
+    }
+    let body = expanded_body(app, card, cols, false, max);
+    (1 + body.rows()).min(max).max(1)
 }
 
 /// What stands for the answer of a prompt still waiting for it.
@@ -448,146 +656,197 @@ pub(crate) fn card_stamp(at: i64, now: i64, short: bool) -> String {
     }
 }
 
-/// A card's border: the accent's on the selected card while the feed has
-/// the keys (bold), lighter than the others' on it otherwise.
-fn card_border(chosen: bool, focused: bool) -> Style {
-    let p = theme::palette();
-    let style = Style::default().fg(match (chosen, focused) {
-        (true, true) => p.accent_primary,
-        (true, false) => p.neutral_gray,
-        (false, _) => p.border,
-    });
-    if chosen && focused {
-        style.add_modifier(Modifier::BOLD)
-    } else {
-        style
-    }
-}
-
-/// A card's border lines: heavy around the selected card (`┏━┓┃┗┛`), so the
-/// selection reads in any colours; rounded around the others.
-struct Edges {
-    /// The sides and bottom, drawn by the block.
-    kind: BorderType,
-    top_left: &'static str,
-    top: &'static str,
-    top_right: &'static str,
-}
-
-/// The border lines of a card, selected (`chosen`) or not.
-fn card_edges(chosen: bool) -> Edges {
-    if chosen {
-        Edges {
-            kind: BorderType::Thick,
-            top_left: "┏",
-            top: "━",
-            top_right: "┓",
-        }
-    } else {
-        Edges {
-            kind: BorderType::Rounded,
-            top_left: "╭",
-            top: "─",
-            top_right: "╮",
-        }
-    }
-}
-
-/// One card in `cell`, a column in from each side: the top border says when
-/// and names its workspace and session (then, quieter, its agent, folder,
-/// repository and branch) on the left and its status on the right; inside, the prompt on a
-/// bar, then the answer (or that it's coming); on the bottom border, at the
-/// right, `▾ more` when it shows only part of that (`▴ less` once
-/// expanded), whose target it returns.
-fn draw_card(
+/// Render one tabular Inbox row in `cell` (and its expanded inline drawer when
+/// opened via Space). Returns the clickable `▴ less` rect when expanded.
+#[allow(clippy::too_many_arguments)]
+fn draw_table_row(
     f: &mut Frame,
     app: &App,
-    card_of: Card,
+    card: Card,
+    cols: TableCols,
     cell: Rect,
     chosen: bool,
     focused: bool,
     now: i64,
 ) -> Option<Rect> {
-    let p = theme::palette();
-    let card = Rect {
-        x: cell.x + 1,
-        width: cell.width.saturating_sub(2),
-        ..cell
-    };
-    if card.width < 8 {
+    if cell.width < 8 || cell.height == 0 {
         return None;
     }
-    let border = card_border(chosen, focused);
-    f.render_widget(
-        Block::default()
-            .borders(Borders::LEFT | Borders::RIGHT | Borders::BOTTOM)
-            .border_type(card_edges(chosen).kind)
-            .border_style(border),
-        Rect {
-            y: card.y + 1,
-            height: card.height.saturating_sub(1),
-            ..card
-        },
-    );
-    f.render_widget(
-        Paragraph::new(card_top(
-            app,
-            card_of,
-            card.width as usize,
-            chosen,
-            focused,
-            now,
-        )),
-        Rect { height: 1, ..card },
-    );
-    let expanded = app.feed.is_expanded(card_of);
-    let body = card_body(card_of, card.width, expanded, chosen, cell.height);
-    let inner = Rect {
-        x: card.x + 2,
-        width: card.width.saturating_sub(4),
-        y: card.y + 1,
-        height: card.height.saturating_sub(2),
+    let p = theme::palette();
+    let row_bg = if chosen { p.selection } else { p.background };
+    let bg = Style::default().bg(row_bg);
+    let accent = Style::default()
+        .fg(if chosen && focused {
+            p.accent_primary
+        } else if chosen {
+            p.neutral_gray
+        } else {
+            p.border_dim
+        })
+        .bg(row_bg);
+    let status = match card {
+        Card::Entry(entry) => app.feed.status_of(entry),
+        Card::Open(_) => EntryStatus::Working,
     };
-    // The prompt on a bar from border to border, the answer under it.
-    let bar_rows = (body.bar.len() as u16).min(inner.height);
+    let (mark, mark_style) = status_mark(status);
+    let name_style = Style::default()
+        .fg(if chosen {
+            p.text_bright
+        } else {
+            p.text_primary
+        })
+        .bg(row_bg)
+        .add_modifier(Modifier::BOLD);
+    let msg_style = Style::default()
+        .fg(match card {
+            Card::Open(_) => p.accent_primary,
+            Card::Entry(_) if chosen => p.text_bright,
+            Card::Entry(_) => p.text_primary,
+        })
+        .bg(row_bg);
+    let muted_style = Style::default().fg(p.text_muted).bg(row_bg);
+    let time_style = Style::default()
+        .fg(if chosen {
+            p.text_primary
+        } else {
+            p.neutral_gray
+        })
+        .bg(row_bg);
+    let sep_style = Style::default()
+        .fg(if chosen { p.border } else { p.border_dim })
+        .bg(row_bg);
+
+    let mut spans = vec![
+        Span::styled(if chosen { "▎" } else { " " }, accent),
+        Span::styled(mark, mark_style.bg(row_bg)),
+        Span::styled(" ", bg),
+    ];
+    let session_spans: Vec<Span<'static>> = card_name(app, card, cols.session, name_style)
+        .into_iter()
+        .map(|s| Span::styled(s.content, s.style.bg(row_bg)))
+        .collect();
+    let session_used = spans_width(&session_spans);
+    spans.extend(session_spans);
+    if cols.session > session_used {
+        spans.push(Span::styled(" ".repeat(cols.session - session_used), bg));
+    }
+
+    spans.push(Span::styled(" │ ", sep_style));
+    let snippet = row_snippet(card);
+    spans.push(Span::styled(pad_right(&snippet, cols.message), msg_style));
+
+    if cols.agent > 0 {
+        spans.push(Span::styled(" │ ", sep_style));
+        let meta = card_meta(app, card);
+        spans.push(Span::styled(pad_right(&meta, cols.agent), muted_style));
+    }
+
+    spans.push(Span::styled(" │ ", sep_style));
+    let stamp = table_stamp(card_time(card, now), now, cols.time);
+    spans.push(Span::styled(pad_left(&stamp, cols.time), time_style));
+
+    let total_used = spans_width(&spans);
+    if cols.total > total_used {
+        spans.push(Span::styled(" ".repeat(cols.total - total_used), bg));
+    }
+
     f.render_widget(
-        Paragraph::new(body.bar),
-        Rect {
-            x: card.x + 1,
-            width: card.width.saturating_sub(2),
-            height: bar_rows,
-            ..inner
-        },
+        Paragraph::new(Line::from(spans)),
+        Rect { height: 1, ..cell },
     );
-    f.render_widget(
-        Paragraph::new(body.answer),
-        Rect {
-            y: inner.y + bar_rows,
-            height: inner.height - bar_rows,
-            ..inner
-        },
-    );
-    let label = match (expanded, body.more) {
-        (true, _) => " ▴ less ",
-        (false, true) => " ▾ more ",
-        (false, false) => return None,
+
+    if !app.feed.is_expanded(card) || cell.height <= 1 {
+        return None;
+    }
+
+    // Inline expanded preview drawer beneath the 1-line table row.
+    let drawer = Rect {
+        y: cell.y + 1,
+        height: cell.height - 1,
+        ..cell
     };
-    let width = str_width(label) as u16;
-    if card.height < 2 || card.width < width + 4 {
+    let surface = Style::default().bg(p.surface);
+    f.render_widget(Block::default().style(surface), drawer);
+    let rail_style = Style::default()
+        .fg(if chosen && focused {
+            p.accent_primary
+        } else {
+            p.border
+        })
+        .bg(p.surface);
+    let rail: Vec<Line<'static>> = (0..drawer.height)
+        .map(|_| Line::from(Span::styled("▎", rail_style)))
+        .collect();
+    f.render_widget(Paragraph::new(rail), Rect { width: 1, ..drawer });
+
+    let body = expanded_body(app, card, cols, chosen, cell.height);
+    let mut y = drawer.y;
+    let content_x = drawer.x + 2;
+    let content_w = drawer.width.saturating_sub(4);
+    let content_bottom = drawer.bottom().saturating_sub(1);
+
+    if let Some(meta) = body.meta {
+        if y < content_bottom {
+            f.render_widget(
+                Paragraph::new(Line::from(Span::styled(
+                    truncate(&meta, usize::from(content_w)),
+                    Style::default().fg(p.text_muted).bg(p.surface),
+                ))),
+                Rect {
+                    x: content_x,
+                    y,
+                    width: content_w,
+                    height: 1,
+                },
+            );
+            y += 1;
+        }
+    }
+    let bar_rows = (body.bar.len() as u16).min(content_bottom.saturating_sub(y));
+    if bar_rows > 0 {
+        f.render_widget(
+            Paragraph::new(body.bar),
+            Rect {
+                x: content_x,
+                y,
+                width: content_w,
+                height: bar_rows,
+            },
+        );
+        y += bar_rows;
+    }
+    let answer_rows = content_bottom.saturating_sub(y);
+    if answer_rows > 0 {
+        f.render_widget(
+            Paragraph::new(body.answer),
+            Rect {
+                x: content_x + 1,
+                y,
+                width: content_w.saturating_sub(2),
+                height: answer_rows,
+            },
+        );
+    }
+
+    let label = " ▴ less ";
+    let lw = str_width(label) as u16;
+    if drawer.width < lw + 4 {
         return None;
     }
     let toggle = Rect {
-        x: card.right() - 2 - width,
-        y: card.bottom() - 1,
-        width,
+        x: drawer.right() - 2 - lw,
+        y: drawer.bottom() - 1,
+        width: lw,
         height: 1,
     };
-    let style = Style::default().fg(if chosen && focused {
-        p.accent_primary
-    } else {
-        p.text_muted
-    });
-    f.render_widget(Paragraph::new(Span::styled(label, style)), toggle);
+    let toggle_style = Style::default()
+        .fg(if chosen && focused {
+            p.accent_primary
+        } else {
+            p.text_muted
+        })
+        .bg(p.surface);
+    f.render_widget(Paragraph::new(Span::styled(label, toggle_style)), toggle);
     Some(toggle)
 }
 
@@ -741,86 +1000,6 @@ fn card_title(app: &App, card: Card, place: &str, width: usize) -> Line<'static>
         truncate(&format!(" · {place}"), rest),
         Style::default().fg(p.text_muted),
     ));
-    Line::from(spans)
-}
-
-/// A card's top border, `width` columns: `╭ 14:32 · 3m  workspace › session
-/// agent · folder · repo ⎇ branch ─── ● status ╮`. Short of room, the status
-/// keeps only its mark, then the agent, folder, repository and branch give
-/// way from the end, then the workspace's and the session's name; a narrow
-/// card's time has no age.
-fn card_top(
-    app: &App,
-    card: Card,
-    width: usize,
-    chosen: bool,
-    focused: bool,
-    now: i64,
-) -> Line<'static> {
-    let p = theme::palette();
-    let border = card_border(chosen, focused);
-    let edges = card_edges(chosen);
-    let muted = Style::default().fg(p.text_muted);
-    let name_style = Style::default()
-        .fg(if chosen {
-            p.text_bright
-        } else {
-            p.text_primary
-        })
-        .add_modifier(Modifier::BOLD);
-    let status = match card {
-        Card::Entry(entry) => app.feed.status_of(entry),
-        Card::Open(_) => EntryStatus::Working,
-    };
-    let (mark, mark_style) = status_mark(status);
-    let stamp = card_stamp(card_time(card, now), now, width < AGE_FROM);
-    let stamped = str_width(&stamp) + 2;
-    let mut meta = card_meta(app, card);
-    // The status's word goes first when the left part wouldn't fit whole.
-    let named = spans_width(&card_name(app, card, usize::MAX, name_style));
-    let left_width = stamped + named + 2 + str_width(&meta);
-    let whole = str_width(status.label()) + 4;
-    let label = if left_width + whole + 5 <= width {
-        status.label()
-    } else {
-        ""
-    };
-    let mut right = vec![Span::raw(" "), Span::styled(mark, mark_style)];
-    if !label.is_empty() {
-        right.push(Span::raw(" "));
-        right.push(Span::styled(label, mark_style));
-    }
-    right.push(Span::raw(" "));
-    let right_width: usize = right.iter().map(|span| str_width(&span.content)).sum();
-    // Corners, the spaces around the left part, and at least one dash.
-    let room = width.saturating_sub(right_width + stamped + 5);
-    let name = card_name(app, card, room, name_style);
-    let named = spans_width(&name);
-    let meta_room = room.saturating_sub(named + 2);
-    meta = if meta_room >= 4 {
-        truncate(&meta, meta_room)
-    } else {
-        String::new()
-    };
-    let mut spans = vec![
-        Span::styled(edges.top_left, border),
-        Span::raw(" "),
-        Span::styled(stamp, Style::default().fg(p.neutral_gray)),
-        Span::raw("  "),
-    ];
-    spans.extend(name);
-    let mut used = 2 + stamped + named;
-    if !meta.is_empty() {
-        used += 2 + str_width(&meta);
-        spans.push(Span::raw("  "));
-        spans.push(Span::styled(meta, muted));
-    }
-    spans.push(Span::raw(" "));
-    used += 1;
-    let fill = width.saturating_sub(used + right_width + 1);
-    spans.push(Span::styled(edges.top.repeat(fill), border));
-    spans.extend(right);
-    spans.push(Span::styled(edges.top_right, border));
     Line::from(spans)
 }
 

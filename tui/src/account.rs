@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use rakumux_sensagent::feed::{
-    DeviceView, FeedPage, FeedStatus, FeedTurn, PairingAction, PairingView, ReplyWrite,
+    DeviceView, FeedOlder, FeedPage, FeedStatus, FeedTurn, PairingAction, PairingView, ReplyWrite,
 };
 use rakumux_sensagent::owner::protocol::{OwnerState, SignInReason, SignInView, StatusLine};
 use rakumux_sensagent::owner::{OwnerClient, OwnerError, OwnerErrorCode, OwnerLayout};
@@ -91,6 +91,16 @@ pub trait AccountAccess: Send + Sync {
     /// the prompt, the agent's text, reasoning and tool calls, and the tools'
     /// output, in order, as rakumux.com keeps it.
     fn feed_turn(&self, entry: &str, after: Option<u64>) -> Result<FeedTurn, String>;
+    /// An older page of feed entries before `before` (50 at a time), as
+    /// rakumux.com keeps them.
+    fn feed_older(&self, before: u64) -> Result<FeedOlder, String> {
+        let _ = before;
+        Ok(FeedOlder {
+            status: FeedStatus::Ready,
+            entries: Vec::new(),
+            has_older: false,
+        })
+    }
     /// Write `text` back to feed entry `entry`, for its machine to type into
     /// the entry's session (this machine at once, when it runs here), as
     /// reply `id` (a ULID): sent again with the same id, it's stored once.
@@ -151,6 +161,7 @@ pub fn signed_out_feed() -> FeedPage {
         open: None,
         machine: None,
         release: None,
+        has_older: false,
     }
 }
 
@@ -351,6 +362,11 @@ impl AccountAccess for LocalAccount {
 
     fn feed_turn(&self, entry: &str, after: Option<u64>) -> Result<FeedTurn, String> {
         self.with(false, |client| client.feed_turn(entry, after))?
+            .ok_or_else(|| "the account service isn't running".into())
+    }
+
+    fn feed_older(&self, before: u64) -> Result<FeedOlder, String> {
+        self.with(false, |client| client.feed_older(before))?
             .ok_or_else(|| "the account service isn't running".into())
     }
 

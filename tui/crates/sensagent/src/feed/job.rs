@@ -84,6 +84,7 @@ impl<A: CredentialStore, C: WallClock> FeedJob<A, C> {
         let cancel = Cancellation::new();
         let query = match &self.request {
             FeedRequest::Read { after } => FeedRequest::query(*after),
+            FeedRequest::Older { before } => FeedRequest::older_query(*before),
             FeedRequest::Turn { entry, after } => FeedRequest::turn_query(entry, *after),
             FeedRequest::Replies {
                 after,
@@ -114,7 +115,7 @@ impl<A: CredentialStore, C: WallClock> FeedJob<A, C> {
         };
         let http = match &self.request {
             FeedRequest::Upload { body, .. } => FeedHttp::Upload(body),
-            FeedRequest::Read { .. } => FeedHttp::Page(&query),
+            FeedRequest::Read { .. } | FeedRequest::Older { .. } => FeedHttp::Page(&query),
             FeedRequest::Messages { body } => FeedHttp::Messages(body),
             FeedRequest::Turn { .. } => FeedHttp::Turn(&query),
             FeedRequest::ReplyUpload { body } => FeedHttp::ReplyUpload(body),
@@ -144,7 +145,9 @@ impl<A: CredentialStore, C: WallClock> FeedJob<A, C> {
             .and_then(|result| match result {
                 Some(Ok(reply)) => match &self.request {
                     FeedRequest::Upload { .. } => wire::accepted(&reply).map(FeedResult::Accepted),
-                    FeedRequest::Read { .. } => wire::page(&reply).map(FeedResult::Page),
+                    FeedRequest::Read { .. } | FeedRequest::Older { .. } => {
+                        wire::page(&reply).map(FeedResult::Page)
+                    }
                     FeedRequest::Messages { .. } => {
                         wire::stored(&reply).map(|_| FeedResult::Stored)
                     }

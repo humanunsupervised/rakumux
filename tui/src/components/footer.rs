@@ -1463,6 +1463,7 @@ mod tests {
             open: None,
             machine: None,
             release: None,
+            has_older: false,
         };
         h.app.feed.apply(page((0..3).map(entry).collect()));
         // Counted only while the account keeps the feed (signed in, on).

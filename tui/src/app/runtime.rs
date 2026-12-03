@@ -202,6 +202,11 @@ pub enum AppEvent {
         appended: bool,
         result: Result<rakumux_sensagent::feed::FeedTurn, String>,
     },
+    /// An older page of feed entries fetched as the user scrolled down.
+    FeedOlder {
+        generation: u64,
+        result: Result<rakumux_sensagent::feed::FeedOlder, String>,
+    },
     /// A reply written back to a feed entry was stored, or not.
     FeedReplied {
         generation: u64,

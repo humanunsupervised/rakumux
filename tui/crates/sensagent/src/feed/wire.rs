@@ -21,6 +21,8 @@ pub(crate) const MAX_UPLOAD_ENTRIES: usize = 50;
 pub(crate) const UPLOAD_BUDGET: usize = 768 * 1024;
 /// Entries asked for per read (the contract allows 200).
 pub(crate) const PAGE_LIMIT: u32 = 100;
+/// Entries asked for per older-page read as the user scrolls down.
+pub(crate) const OLDER_PAGE_LIMIT: u32 = 50;
 /// The longest reply text, in UTF-8 bytes (contract).
 pub(crate) const MAX_TEXT_BYTES: usize = 32 * 1024;
 /// Messages per chat upload (contract).
@@ -118,6 +120,8 @@ pub(crate) enum FeedRequest {
     Upload { ids: Vec<String>, body: Vec<u8> },
     /// Read a page: the newest (`after` absent) or the entries after a seq.
     Read { after: Option<u64> },
+    /// Read an older page before `before` (50 entries at a time).
+    Older { before: u64 },
     /// Upload a chat's messages, as `body`.
     Messages { body: Vec<u8> },
     /// Read the turn an entry finished, past `after` when given.
@@ -177,6 +181,11 @@ impl FeedRequest {
             Some(after) => format!("after={after}&limit={PAGE_LIMIT}"),
             None => format!("limit={PAGE_LIMIT}"),
         }
+    }
+
+    /// `GET /api/v1/feed`'s query for an older page before `before`.
+    pub fn older_query(before: u64) -> String {
+        format!("before={before}&limit={OLDER_PAGE_LIMIT}")
     }
 
     /// `GET /api/v1/feed/replies`' query, naming the asking machine so the

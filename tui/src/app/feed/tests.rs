@@ -48,6 +48,7 @@ pub fn page(generation: u64, revision: u64, entries: Vec<FeedEntry>, more: bool)
         open: None,
         machine: None,
         release: None,
+        has_older: false,
     }
 }
 
@@ -253,10 +254,10 @@ fn target(h: &mut Harness, hit: Hit) -> ratatui::layout::Rect {
         .unwrap_or_else(|| panic!("{hit:?} on screen"))
 }
 
-/// Click the feed's card `index` where it was last drawn.
+/// Click the feed's row `index` where it was last drawn.
 fn click_card(h: &mut Harness, index: usize) {
     let card = target(h, Hit::FeedEntry(index));
-    click_at(h, card.x + 2, card.y + 1);
+    click_at(h, card.x + 2, card.y);
 }
 
 /// A reply made here in session B (newest, so selected first) and one
@@ -354,6 +355,53 @@ async fn f_shows_the_inbox_in_the_left_column_and_esc_and_f_go_back_to_the_sessi
     // Hidden while it shows the Inbox, the keys move the sessions.
     h.press(KeyCode::Char('b')).await;
     assert!(!h.app.feed_has_keys() && !h.app.feed_shown());
+}
+
+#[tokio::test]
+async fn the_inbox_shows_top_50_by_default_and_pages_older_entries_on_scroll() {
+    use rakumux_sensagent::feed::FeedOlder;
+    let (mut h, account) = feed_harness(FakeAccount::with_feed(), SessionLayout::Sidebar);
+    // Initial cloud cache has 75 entries (seq 51..=125) and more older entries in the cloud.
+    let initial: Vec<FeedEntry> = (51..=125)
+        .map(|seq| entry(&format!("E{seq:03}"), "B", seq as i64 * 1_000, Some(seq)))
+        .collect();
+    account.queue_feed(FeedPage {
+        has_older: true,
+        ..page(1, 1, initial, false)
+    });
+    // Cloud older page before seq 51 returns 50 older entries (seq 1..=50).
+    let older_batch: Vec<FeedEntry> = (1..=50)
+        .map(|seq| entry(&format!("E{seq:03}"), "B", seq as i64 * 1_000, Some(seq)))
+        .collect();
+    account
+        .feed_older_pages
+        .lock()
+        .unwrap()
+        .push_back(FeedOlder {
+            status: FeedStatus::Ready,
+            entries: older_batch,
+            has_older: false,
+        });
+
+    show_feed(&mut h).await;
+    // By default, only the top 50 cards are displayed.
+    assert_eq!(h.app.feed.cards().len(), super::PAGE_SIZE);
+    assert_eq!(h.app.feed.cards()[0].key(), "E125");
+    assert_eq!(h.app.feed.cards()[49].key(), "E076");
+    assert!(account.feed_older_asks.lock().unwrap().is_empty());
+
+    // Scrolling near the end of the first 50 expands to show the cached 75 locally,
+    // and moving down near the end of those 75 triggers fetching the next 50 from cloud.
+    h.app.move_feed_selection(45);
+    h.app.process_pending();
+    assert_eq!(h.app.feed.cards().len(), 75);
+    assert!(account.feed_older_asks.lock().unwrap().is_empty());
+
+    h.app.move_feed_selection(25);
+    h.app.process_pending();
+    assert_eq!(*account.feed_older_asks.lock().unwrap(), vec![51]);
+    assert_eq!(h.app.feed.cards().len(), 125);
+    assert_eq!(h.app.feed.cards().last().unwrap().key(), "E001");
 }
 
 #[tokio::test]
@@ -849,34 +897,6 @@ fn turn(messages: Vec<TranscriptMessage>, next: Option<u64>) -> FeedTurn {
 // The reply's own tests read it in the Feed tab (Tabs), where it shows
 // beside the cards, as wide as the session would be.
 
-/// The cells of the row that shows `needle`, left to right, that have the
-/// prompt bar's background (the storm `surface` or, selected, `selection`).
-fn bar_cells(h: &mut Harness, needle: &str) -> Vec<String> {
-    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 48)).unwrap();
-    terminal.draw(|f| crate::ui::draw(f, &mut h.app)).unwrap();
-    let buffer = terminal.backend().buffer().clone();
-    let p = crate::theme::palette();
-    for y in 0..buffer.area.height {
-        let row: String = (0..buffer.area.width)
-            .map(|x| buffer.get(x, y).symbol().to_string())
-            .collect();
-        if let Some(at) = row.find(needle) {
-            let column = row[..at].chars().count() as u16;
-            if column > 48 {
-                continue;
-            }
-            return (0..48)
-                .filter(|x| {
-                    let bg = buffer.get(*x, y).bg;
-                    bg == p.surface || bg == p.selection
-                })
-                .map(|x| buffer.get(x, y).symbol().to_string())
-                .collect();
-        }
-    }
-    panic!("{needle:?} not on screen");
-}
-
 fn screen(h: &mut Harness) -> String {
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 48)).unwrap();
     terminal.draw(|f| crate::ui::draw(f, &mut h.app)).unwrap();
@@ -1321,21 +1341,15 @@ async fn cards_show_the_prompt_then_the_answer_or_that_it_is_coming() {
         text.find(needle)
             .unwrap_or_else(|| panic!("{needle:?} not in\n{text}"))
     };
-    // Newest first: the waiting prompt, then the finished turn.
-    // The selected card's borders are heavy.
-    assert!(at("┃  Now the docs") < at("agent is working on a reply"));
-    assert!(at("agent is working on a reply") < at("│  Fix the flaky parser test"));
-    assert!(at("│  Fix the flaky parser test") < at("Reply A"));
+    // Newest first in the table: the waiting prompt row, then the finished turn row.
     assert!(
-        !text.contains("›"),
-        "prompts sit on a bar, not behind a chevron"
+        text.contains("SESSION") && text.contains("MESSAGE") && text.contains("TIME"),
+        "{text}"
     );
-    // The prompt's bar runs from the card's border to its border.
-    let bar = bar_cells(&mut h, "Fix the flaky parser test");
-    assert!(bar.len() >= 40, "{bar:?}");
+    assert!(at("working… Now the") < at("Reply A"), "{text}");
     assert!(text.contains(" ago · working"), "{text}");
-    // The waiting prompt's detail says its answer comes there.
-    assert_eq!(text.matches("agent is working on a reply").count(), 2);
+    // The waiting prompt's detail pane says its answer is coming.
+    assert!(text.contains("agent is working on a reply"), "{text}");
     assert!(!text.to_lowercase().contains("waiting for"), "{text}");
     // Their spinners turn while the Inbox shows.
     assert!(h.app.feed.working());
@@ -1489,9 +1503,9 @@ fn scrollbar_column(h: &mut Harness) -> String {
         .collect()
 }
 
-/// The selected card is drawn heavy all round (`┏━┓┃┗┛`), in the accent
-/// while the Inbox has the keys, the others rounded; moving the selection
-/// moves the heavy border, and nothing shifts.
+/// The selected table row is highlighted across the full width with a leading
+/// accent bar (`▎`) while the Inbox has the keys; moving the selection moves
+/// the bar without shifting rows.
 #[tokio::test]
 async fn the_selected_card_is_drawn_heavy_all_round() {
     let (mut h, account) = feed_harness(FakeAccount::with_feed(), SessionLayout::Sidebar);
@@ -1502,30 +1516,25 @@ async fn the_selected_card_is_drawn_heavy_all_round() {
     h.app.resize(160, 48);
     show_feed(&mut h).await;
     tick(&mut h, Duration::from_millis(10));
-    let tops = |lines: &[String]| -> Vec<(usize, char)> {
+    let rows_of = |lines: &[String]| -> Vec<(usize, char)> {
         lines
             .iter()
             .enumerate()
             .filter_map(|(row, line)| {
-                let corner = line.chars().nth(1)?;
-                matches!(corner, '┏' | '╭').then_some((row, corner))
+                line.contains(" │ Reply E")
+                    .then(|| (row, line.chars().next().unwrap_or(' ')))
             })
             .collect()
     };
     let lines = feed_lines(&mut h);
-    let before = tops(&lines);
+    let before = rows_of(&lines);
     assert_eq!(
         before.iter().map(|(_, c)| *c).collect::<String>(),
-        "┏╭╭",
+        "▎  ",
         "{lines:#?}"
     );
     let (top, _) = before[0];
-    assert!(lines[top].trim_end().ends_with('┓'), "{lines:#?}");
-    assert!(lines[top + 1].starts_with(" ┃ "), "{lines:#?}");
-    assert!(lines[top + 1].trim_end().ends_with('┃'), "{lines:#?}");
-    assert!(lines[top + 2].starts_with(" ┗━"), "{lines:#?}");
-    assert!(lines[top + 2].trim_end().ends_with("━┛"), "{lines:#?}");
-    // In the accent, bold, while the Inbox has the keys; the others not.
+    // Highlighted with the accent bar and selection background while focused.
     let area = h.app.area;
     let mut terminal =
         ratatui::Terminal::new(ratatui::backend::TestBackend::new(area.width, area.height))
@@ -1537,31 +1546,31 @@ async fn the_selected_card_is_drawn_heavy_all_round() {
         terminal
             .backend()
             .buffer()
-            .get(body.x + 1, body.y + row as u16)
+            .get(body.x, body.y + row as u16)
             .clone()
     };
     assert_eq!(cell(top).fg, p.accent_primary);
-    assert!(cell(top).modifier.contains(ratatui::style::Modifier::BOLD));
-    assert_eq!(cell(before[1].0).fg, p.border);
-    // Down: the next card is the heavy one, every card where it was.
+    assert_eq!(cell(top).bg, p.selection);
+    assert_eq!(cell(before[1].0).bg, p.background);
+    // Down: the next row gets the bar, every row stays where it was.
     h.press(KeyCode::Down).await;
-    let after = tops(&feed_lines(&mut h));
-    assert_eq!(after.iter().map(|(_, c)| *c).collect::<String>(), "╭┏╭");
+    let after = rows_of(&feed_lines(&mut h));
+    assert_eq!(after.iter().map(|(_, c)| *c).collect::<String>(), " ▎ ");
     assert_eq!(
         after.iter().map(|(row, _)| *row).collect::<Vec<_>>(),
         before.iter().map(|(row, _)| *row).collect::<Vec<_>>()
     );
 }
 
-/// The cards have a scrollbar in the column right of them (`▐`) once they
-/// don't all fit: at the top with the first card shown, at the bottom with
+/// The table has a scrollbar in the column right of it (`▐`) once its rows
+/// don't all fit: at the top with the first row shown, at the bottom with
 /// the last; none while they all fit. A reply read whole longer than the
 /// pane has one too.
 #[tokio::test]
 async fn the_inbox_has_a_scrollbar_when_its_cards_overflow() {
     let (mut h, account) = feed_harness(FakeAccount::with_feed(), SessionLayout::Sidebar);
     account.queue_feed(page(1, 1, vec![entry("E1", "A", 1_000, Some(1))], false));
-    h.app.resize(160, 48);
+    h.app.resize(160, 24);
     show_feed(&mut h).await;
     tick(&mut h, Duration::from_millis(10));
     let column = scrollbar_column(&mut h);
@@ -1581,7 +1590,8 @@ async fn the_inbox_has_a_scrollbar_when_its_cards_overflow() {
         .collect();
     let rows = column.chars().count();
     assert!(!thumb.is_empty(), "{:#?}", feed_lines(&mut h));
-    assert_eq!(thumb[0], 0, "{column:?}");
+    // Starts right under the 2-row sticky table header.
+    assert_eq!(thumb[0], 2, "{column:?}");
     assert!(thumb.len() < rows / 2, "{column:?}");
     // In one piece, nowhere but that column.
     assert_eq!(
@@ -1604,22 +1614,22 @@ async fn the_inbox_has_a_scrollbar_when_its_cards_overflow() {
     let thumb_cell = terminal
         .backend()
         .buffer()
-        .get(body.right() - 1, body.y)
+        .get(body.right() - 1, body.y + 2)
         .clone();
     assert_eq!(thumb_cell.fg, crate::theme::palette().accent_primary);
 
-    // Down the list it moves down; at the last card it's at the bottom.
+    // Down the list it moves down; at the last row it's at the bottom.
     for _ in 0..20 {
         h.press(KeyCode::Down).await;
     }
     let middle = scrollbar_column(&mut h);
     let at = middle.find('▐').map(|byte| middle[..byte].chars().count());
-    assert!(at.is_some_and(|at| at > 0), "{middle:?}");
+    assert!(at.is_some_and(|at| at > 2), "{middle:?}");
     assert!(!middle.ends_with('▐'), "{middle:?}");
     h.press(KeyCode::End).await;
     let end = scrollbar_column(&mut h);
     assert!(end.ends_with('▐'), "{end:?}");
-    assert!(!end.starts_with('▐'), "{end:?}");
+    assert_ne!(end.chars().nth(2), Some('▐'), "{end:?}");
 
     // A reply read whole that's longer than the pane.
     let mut long = entry("L", "A", 100_000, Some(41));
@@ -1713,62 +1723,52 @@ async fn cards_show_ten_lines_of_an_answer_and_expand_to_show_all_they_say() {
     tick(&mut h, Duration::from_millis(10));
 
     let lines = feed_lines(&mut h);
+    assert!(
+        lines[0].contains("SESSION") && lines[0].contains("MESSAGE") && lines[0].contains("TIME"),
+        "{lines:#?}"
+    );
+    assert!(lines[1].contains("┼"), "{lines:#?}");
     let top = lines
         .iter()
-        .position(|line| line.contains("  docs  claude"))
+        .position(|line| line.contains("docs") && line.contains("Line 1 of the answer."))
         .unwrap_or_else(|| panic!("{lines:#?}"));
-    // The header names the folder, then the repository (this machine's
-    // session, named unlike its folder) and the branch.
-    assert!(
-        lines[top].contains("docs  claude · repo · focal-md ⎇ paper-links ━"),
-        "{lines:#?}"
-    );
-    // Ten lines of the answer, and `▾ more` on its bottom border (heavy:
-    // the card is selected).
-    assert!(
-        lines[top + 1].contains("Line 1 of the answer."),
-        "{lines:#?}"
-    );
-    assert!(
-        lines[top + 10].contains("Line 10 of the answer. …"),
-        "{lines:#?}"
-    );
-    assert!(lines[top + 11].contains("┗━"), "{lines:#?}");
-    assert!(lines[top + 11].contains(" ▾ more ━┛"), "{lines:#?}");
-    // A row, then the next card: another machine's, so no repository is
-    // known; all it says fits, so nothing to expand.
-    assert_eq!(lines[top + 12], "", "{lines:#?}");
-    assert!(
-        lines[top + 13].contains("  nightly  claude · repo ⎇ main ─"),
-        "{lines:#?}"
-    );
-    // As tall as what it says: one line, no more.
-    assert!(lines[top + 15].contains("╰─"), "{lines:#?}");
-    assert!(!lines[top + 15].contains("more"), "{lines:#?}");
+    // By default each item is a single compact table row; the next row sits right below it.
+    assert!(lines[top].starts_with("▎● docs"), "{lines:#?}");
+    assert!(lines[top + 1].starts_with(" ● nightly"), "{lines:#?}");
+    assert!(lines[top + 1].contains("Reply S"), "{lines:#?}");
 
-    // Space shows the selected card whole, blank lines kept; again, back.
+    // Space opens an inline detail drawer showing metadata and the full answer, with `▴ less`.
     h.press(KeyCode::Char(' ')).await;
     let lines = feed_lines(&mut h);
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("claude · repo · focal-md ⎇ paper-links")),
+        "{lines:#?}"
+    );
     assert!(
         lines
             .iter()
             .any(|line| line.contains("Line 20 of the answer.")),
         "{lines:#?}"
     );
-    assert_eq!(lines[top + 2].trim_matches(|c| c == ' ' || c == '┃'), "");
-    // Line n is on row 2n - 1 inside; the bottom border after line 20.
-    let bottom = top + 40;
-    assert!(lines[bottom - 1].contains("Line 20"), "{lines:#?}");
-    assert!(lines[bottom].contains(" ▴ less ━┛"), "{lines:#?}");
-    assert!(lines[bottom + 2].contains("  nightly  "), "{lines:#?}");
-    h.press(KeyCode::Char(' ')).await;
-    assert!(feed_lines(&mut h)[top + 11].contains(" ▾ more "));
-    // A click on `▾ more` expands it too, and selects its card.
-    h.app.feed.select(1);
+    assert!(
+        lines.iter().any(|line| line.contains("▴ less")),
+        "{lines:#?}"
+    );
+
+    // Clicking `▴ less` collapses it back to a single table row.
     let toggle = target(&mut h, Hit::FeedExpand(0));
     click_at(&mut h, toggle.x + 1, toggle.y);
-    assert_eq!(h.app.feed.selected_index(), Some(0));
-    assert!(feed_lines(&mut h)
-        .iter()
-        .any(|line| line.contains("Line 20 of the answer.")));
+    let collapsed = feed_lines(&mut h);
+    assert!(
+        !collapsed
+            .iter()
+            .any(|line| line.contains("Line 20 of the answer.")),
+        "{collapsed:#?}"
+    );
+    assert!(
+        collapsed[top + 1].starts_with(" ● nightly"),
+        "{collapsed:#?}"
+    );
 }

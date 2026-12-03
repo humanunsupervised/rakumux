@@ -35,8 +35,8 @@ use crate::feed::{
     ActionWork, ChatSync, ChatWork, DeletionWork, DeviceView, FeedCompletion, FeedFailure, FeedJob,
     FeedPage, FeedReply, FeedRequest, FeedResult, FeedSync, Fetch, Fetched, HeartbeatAction,
     HeartbeatActionFailure, HeartbeatActionSync, HeartbeatSync, HeartbeatWork, LogSync, MoveWork,
-    NewSessionSync, NewSessionWork, PairingAction, PairingSync, PairingView, PokeEvent, PokeSync,
-    RealtimeToken, RenameWork, ReplySync, ReplyWork, ResourceSync, ResourceWork,
+    NewSessionSync, NewSessionWork, PageRead, PairingAction, PairingSync, PairingView, PokeEvent,
+    PokeSync, RealtimeToken, RenameWork, ReplySync, ReplyWork, ResourceSync, ResourceWork,
     SessionDeletionSync, SessionMessage, SessionMoveSync, SessionRenameSync, SessionSync, TurnRead,
     Uploads,
 };
@@ -99,6 +99,7 @@ enum Command {
     Summarize(SessionId, Sender<()>),
     SetFeatures(FeatureChange, Reply<()>),
     FeedTurn(String, Option<u64>, Sender<Result<TurnRead, FeedFailure>>),
+    FeedOlder(u64, Sender<Result<PageRead, FeedFailure>>),
     /// A reply: entry, text, and its id when the TUI made one.
     FeedReply(
         String,
@@ -292,6 +293,7 @@ enum Work<A, C> {
     ChatUpload(FeedJob<A, C>),
     /// Read a turn for a TUI, answered straight to it.
     Turn(FeedJob<A, C>, Sender<Result<TurnRead, FeedFailure>>),
+    Older(FeedJob<A, C>, Sender<Result<PageRead, FeedFailure>>),
     /// Read replies, or report one's status.
     ReplyRequest(FeedJob<A, C>),
     /// Upload this machine's session list.
@@ -725,6 +727,16 @@ impl RefreshClient {
     ) -> Result<Result<TurnRead, FeedFailure>, RefreshError> {
         let (reply, answer) = mpsc::channel();
         self.send(Command::FeedTurn(entry, after, reply))?;
+        answer.recv().map_err(|_| RefreshError::Stopped)
+    }
+
+    /// An older page of feed entries before `before` (50 at a time), from rakumux.com.
+    pub(crate) fn feed_older(
+        &self,
+        before: u64,
+    ) -> Result<Result<PageRead, FeedFailure>, RefreshError> {
+        let (reply, answer) = mpsc::channel();
+        self.send(Command::FeedOlder(before, reply))?;
         answer.recv().map_err(|_| RefreshError::Stopped)
     }
 
@@ -1726,6 +1738,16 @@ fn own<S, A, C>(
                     }
                 }
             }
+            Message::Command(Command::FeedOlder(before, reply)) => {
+                match refresher.feed_job(FeedRequest::Older { before }) {
+                    Some(job) => {
+                        let _ = work.send(Work::Older(job, reply));
+                    }
+                    None => {
+                        let _ = reply.send(Err(FeedFailure::Unauthorized));
+                    }
+                }
+            }
             Message::Command(command) => control(
                 &mut refresher,
                 command,
@@ -1813,6 +1835,7 @@ fn control<S, A, C>(
         // Answered by the owner loop, which holds the feed.
         Command::Feed(..)
         | Command::FeedTurn(..)
+        | Command::FeedOlder(..)
         | Command::FeedReply(..)
         | Command::SessionMessage(..)
         | Command::MachineEnrol(..)
@@ -2818,6 +2841,18 @@ where
                 let outcome = match panic::catch_unwind(AssertUnwindSafe(|| job.run())) {
                     Ok(completion) => match completion.outcome {
                         Ok(FeedResult::Turn(turn)) => Ok(turn),
+                        Ok(_) => Err(FeedFailure::Invalid),
+                        Err(failure) => Err(failure),
+                    },
+                    Err(_) => Err(FeedFailure::Unavailable(None)),
+                };
+                let _ = reply.send(outcome);
+                continue;
+            }
+            Ok(Work::Older(job, reply)) => {
+                let outcome = match panic::catch_unwind(AssertUnwindSafe(|| job.run())) {
+                    Ok(completion) => match completion.outcome {
+                        Ok(FeedResult::Page(page)) => Ok(page),
                         Ok(_) => Err(FeedFailure::Invalid),
                         Err(failure) => Err(failure),
                     },

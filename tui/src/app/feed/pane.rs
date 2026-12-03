@@ -14,7 +14,7 @@
 use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use rakumux_sensagent::feed::{FeedPage, FeedTurn};
+use rakumux_sensagent::feed::{FeedOlder, FeedPage, FeedTurn};
 use ratatui::layout::Rect;
 use session_core::ids::SessionId;
 
@@ -31,8 +31,8 @@ const FEED_EVERY: Duration = Duration::from_secs(2);
 /// How often otherwise, while the account's feed is on: to count
 /// what's new.
 pub(in crate::app) const FEED_HIDDEN_EVERY: Duration = Duration::from_secs(10);
-/// About the rows of a card and the row after it, for paging through them.
-const CARD_ROWS: isize = 12;
+/// Rows per tabular inbox entry when collapsed, for paging through the table.
+const CARD_ROWS: isize = 1;
 
 impl App {
     /// The feed has Rakumux mode's keys.
@@ -242,7 +242,48 @@ impl App {
         if more {
             self.read_feed(Instant::now());
         }
+        self.maybe_load_older_feed();
         self.follow_turn();
+    }
+
+    /// Expand the visible Inbox page by 50 and fetch older entries from
+    /// rakumux.com when selection approaches the end of the current page.
+    fn maybe_load_older_feed(&mut self) {
+        if let Some(before) = self.feed.page_more_if_needed() {
+            self.read_feed_older(before);
+        }
+    }
+
+    fn read_feed_older(&mut self, before: u64) {
+        self.feed.older_busy = true;
+        let generation = self.feed.request_generation;
+        let access = self.account_access.clone();
+        self.exec.job(move || AppEvent::FeedOlder {
+            generation,
+            result: access.feed_older(before),
+        });
+    }
+
+    pub(in crate::app) fn on_feed_older(
+        &mut self,
+        generation: u64,
+        result: Result<FeedOlder, String>,
+    ) {
+        if generation != self.feed.request_generation {
+            return;
+        }
+        self.feed.older_busy = false;
+        match result {
+            Ok(page) => {
+                self.feed.apply_older(page);
+                if self.feed_shown() {
+                    self.feed.mark_seen();
+                }
+            }
+            Err(_) => {
+                self.feed.older_failed = true;
+            }
+        }
     }
 
     /// Rakumux mode keys while the feed has them; `false` leaves the key to
@@ -309,7 +350,11 @@ impl App {
 
     /// Select the card `delta` along (the newest first).
     pub fn move_feed_selection(&mut self, delta: isize) {
+        if delta > 0 {
+            self.feed.older_failed = false;
+        }
         self.feed.move_selection(delta);
+        self.maybe_load_older_feed();
         self.follow_turn();
     }
 
@@ -320,6 +365,7 @@ impl App {
         let again = self.feed_has_keys() && self.feed.selected_index() == Some(index);
         self.show_left_tab(LeftTab::Inbox);
         self.feed.select(index);
+        self.maybe_load_older_feed();
         if again || self.phone() {
             self.open_feed_entry();
         }
