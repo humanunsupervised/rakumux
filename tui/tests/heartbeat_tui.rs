@@ -306,9 +306,9 @@ fn the_left_columns_tabs_switch_and_help_is_searched_in_the_real_tui() {
     let screen = start_tui(&world);
     // A start shows the sessions, under the column's top header tabs.
     screen.shows("+ New session");
-    let shown = screen.shows("≡ Catchup");
+    let shown = screen.shows("▾ All workspaces");
     assert!(
-        shown.contains("▾ All workspaces") && shown.contains("♥  Heartbeats"),
+        shown.contains("≡ Catchup") && shown.contains("♥  Heartbeats"),
         "{shown}"
     );
     assert!(shown.contains("◔ Status"), "{shown}");
@@ -428,9 +428,9 @@ fn a_heartbeat_is_made_edited_and_deleted_in_the_real_tui() {
     // Heartbeats, empty: the row that makes one, and its form.
     screen.shows("+ New session");
     // The Workspaces tab names the one shown.
-    let shown = screen.shows("≡ Catchup");
+    let shown = screen.shows("▾ All workspaces");
     assert!(
-        shown.contains("▾ All workspaces") && shown.contains("♥  Heartbeats"),
+        shown.contains("≡ Catchup") && shown.contains("♥  Heartbeats"),
         "{shown}"
     );
     screen.send("B", &[]);
