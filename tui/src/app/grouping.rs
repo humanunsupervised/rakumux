@@ -9,12 +9,15 @@
 //!
 //! Everything here is derived from a `SessionView` alone; nothing draws.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use session_core::activity::ActivityPhase;
+use session_core::ids::WorkspaceId;
 use session_core::model::{Lifecycle, ScopeRoot, SessionStatus, SessionView};
 
 use super::session_list::PINNED_ORDER;
+use super::workspaces::NO_WORKSPACE;
 
 /// A tab of the list's top row: what the list is grouped and filtered by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -22,9 +25,9 @@ pub enum Grouping {
     /// A section per folder, its linked worktrees under it: no longer a tab,
     /// but the folders' order, which the session tab bar (Tabs) follows.
     Folder,
-    /// A section per repository: the one a session works in now, its
-    /// worktrees and branches included, named by its `origin` ([`RepoKey`]).
-    Repo,
+    /// A section per workspace: each named workspace, plus `No workspace` for
+    /// unassigned sessions ([`WorkspaceKey`]).
+    Workspace,
     /// A section per app (the Agent tab): the agent or program a session runs.
     App,
     /// A section per status: what a session is doing; where the list
@@ -40,7 +43,7 @@ impl Grouping {
     pub const ALL: [Grouping; 4] = [
         Grouping::Pinned,
         Grouping::Status,
-        Grouping::Repo,
+        Grouping::Workspace,
         Grouping::App,
     ];
 
@@ -55,7 +58,7 @@ impl Grouping {
     pub fn name(self) -> &'static str {
         match self {
             Grouping::Folder => "Folders",
-            Grouping::Repo => "Repos",
+            Grouping::Workspace => "Workspaces",
             Grouping::App => "Agent",
             Grouping::Status => "Status",
             Grouping::Pinned => "Pinned",
@@ -66,49 +69,48 @@ impl Grouping {
     pub fn plural(self) -> &'static str {
         match self {
             Grouping::Folder => "folders",
-            Grouping::Repo => "repos",
+            Grouping::Workspace => "workspaces",
             Grouping::App => "agents",
             Grouping::Status | Grouping::Pinned => "statuses",
         }
     }
 }
 
-/// The repository a session works in now, as the Repo tab groups it: its git
-/// context's `repo` (the `origin` remote's name, else the main checkout's
-/// folder name), so its worktrees and branches go under the repository
-/// itself; outside any repository, its folder's name.
+/// The workspace a session belongs to, as the Workspaces tab groups it: its
+/// workspace's name (`Some`), or unassigned (`None`, shown as `No workspace`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct RepoKey(String);
+pub struct WorkspaceKey(Option<String>);
 
-impl RepoKey {
-    /// The repository `session` works in now (see [`RepoKey`]).
-    pub fn of(session: &SessionView) -> RepoKey {
-        let repo = session
-            .git
-            .as_ref()
-            .and_then(|git| git.repo.as_deref())
-            .map(str::trim)
-            .filter(|repo| !repo.is_empty());
-        let folder = session
-            .scope
-            .path()
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned());
-        RepoKey(
-            repo.map(str::to_owned)
-                .or(folder)
-                .unwrap_or_else(|| session.scope.path().display().to_string()),
-        )
-    }
-
-    /// The repository called `name` (tests).
+impl WorkspaceKey {
+    /// Unassigned: sessions in no workspace (`No workspace`).
     #[cfg(test)]
-    pub fn named(name: &str) -> RepoKey {
-        RepoKey(name.to_string())
+    pub const UNASSIGNED: WorkspaceKey = WorkspaceKey(None);
+
+    /// The workspace `session` belongs to, looking up its id in `workspaces`.
+    pub fn of(session: &SessionView, workspaces: &HashMap<WorkspaceId, String>) -> WorkspaceKey {
+        let name = session
+            .workspace
+            .as_ref()
+            .and_then(|id| workspaces.get(id))
+            .map(|name| name.trim())
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned);
+        WorkspaceKey(name)
     }
 
-    pub fn as_str(&self) -> &str {
-        &self.0
+    /// A named workspace.
+    pub fn named(name: impl Into<String>) -> WorkspaceKey {
+        WorkspaceKey(Some(name.into()))
+    }
+
+    /// The workspace's name, or `None` for unassigned sessions.
+    pub fn name(&self) -> Option<&str> {
+        self.0.as_deref()
+    }
+
+    /// Its display label: the workspace's name, or `No workspace`.
+    pub fn label(&self) -> &str {
+        self.0.as_deref().unwrap_or(NO_WORKSPACE)
     }
 }
 
@@ -347,10 +349,10 @@ impl ReadPeriod {
     }
 }
 
-/// A section of the list under the App or Status tab.
+/// A section of the list under the Workspaces, App, Status or Pinned tab.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Section {
-    Repo(RepoKey),
+    Workspace(WorkspaceKey),
     App(AppKey),
     Status(StatusGroup),
     /// A status's pinned sessions, under the Pinned tab.
@@ -365,16 +367,16 @@ impl Section {
     }
 
     /// Whether its sessions are listed under a sub-header per status: a
-    /// repository's and an app's are.
+    /// workspace's and an app's are.
     pub fn has_status_subgroups(&self) -> bool {
-        matches!(self, Section::Repo(_) | Section::App(_))
+        matches!(self, Section::Workspace(_) | Section::App(_))
     }
 
     /// How the order of its sessions is saved (`sessions.section_order`):
-    /// `app:claude`, `status:working`.
+    /// `workspace:Launch`, `workspace:`, `app:claude`, `status:working`.
     pub fn key(&self) -> String {
         match self {
-            Section::Repo(repo) => format!("repo:{}", repo.as_str()),
+            Section::Workspace(ws) => format!("workspace:{}", ws.name().unwrap_or("")),
             Section::App(app) => format!("app:{}", app.as_str()),
             Section::Status(status) => format!("status:{}", status.saved_name()),
             // One order for every pinned session, whatever its status.
@@ -382,12 +384,16 @@ impl Section {
         }
     }
 
-    /// The section `session` is in under `grouping`; `None` under All
-    /// folders, whose sections are folders.
-    pub fn of(grouping: Grouping, session: &SessionView) -> Option<Section> {
+    /// The section `session` is in under `grouping`; `None` under Folders,
+    /// whose sections are folders.
+    pub fn of(
+        grouping: Grouping,
+        session: &SessionView,
+        workspaces: &HashMap<WorkspaceId, String>,
+    ) -> Option<Section> {
         match grouping {
             Grouping::Folder => None,
-            Grouping::Repo => Some(Section::Repo(RepoKey::of(session))),
+            Grouping::Workspace => Some(Section::Workspace(WorkspaceKey::of(session, workspaces))),
             Grouping::App => Some(Section::App(AppKey::of(session))),
             Grouping::Status => Some(Section::Status(StatusGroup::of(session))),
             Grouping::Pinned => session
@@ -399,17 +405,18 @@ impl Section {
     /// The tab it belongs to.
     pub fn grouping(&self) -> Grouping {
         match self {
-            Section::Repo(_) => Grouping::Repo,
+            Section::Workspace(_) => Grouping::Workspace,
             Section::App(_) => Grouping::App,
             Section::Status(_) => Grouping::Status,
             Section::Pinned(_) => Grouping::Pinned,
         }
     }
 
-    /// Its name in the header, the modal and the tab: `claude`, `working`.
+    /// Its name in the header, the modal and the tab: `Launch`, `No workspace`,
+    /// `claude`, `working`.
     pub fn label(&self) -> &str {
         match self {
-            Section::Repo(repo) => repo.as_str(),
+            Section::Workspace(ws) => ws.label(),
             Section::App(app) => app.as_str(),
             Section::Status(status) | Section::Pinned(status) => status.label(),
         }
@@ -417,9 +424,9 @@ impl Section {
 }
 
 /// Put sections in display order, which activity never changes: statuses
-/// in [`StatusGroup`]'s order; repositories by name (ignoring case); apps
-/// that are agents (some session's `agent.kind`) first, then other
-/// programs, then the shell, each by name.
+/// in [`StatusGroup`]'s order; workspaces by name (ignoring case) with
+/// `No workspace` last; apps that are agents (some session's `agent.kind`)
+/// first, then other programs, then the shell, each by name.
 pub fn sort_sections(sections: &mut [Section], sessions: &[SessionView]) {
     let is_agent = |app: &AppKey| {
         sessions.iter().any(|s| {
@@ -429,24 +436,26 @@ pub fn sort_sections(sections: &mut [Section], sessions: &[SessionView]) {
         })
     };
     let rank = |section: &Section| match section {
+        Section::Workspace(ws) if ws.name().is_none() => 1,
+        Section::Workspace(_) => 0,
         Section::App(app) if app.as_str() == AppKey::SHELL => 2,
         Section::App(app) if is_agent(app) => 0,
         Section::App(_) => 1,
-        Section::Status(_) | Section::Pinned(_) | Section::Repo(_) => 0,
+        Section::Status(_) | Section::Pinned(_) => 0,
     };
     // Sections of different kinds never share a list: by kind, for a total order.
     let kind = |section: &Section| match section {
-        Section::Repo(_) => 0,
+        Section::Workspace(_) => 0,
         Section::App(_) => 1,
         Section::Status(_) => 2,
         Section::Pinned(_) => 3,
     };
     sections.sort_by(|a, b| {
         rank(a).cmp(&rank(b)).then_with(|| match (a, b) {
-            (Section::Repo(a), Section::Repo(b)) => a
-                .as_str()
+            (Section::Workspace(a), Section::Workspace(b)) => a
+                .label()
                 .to_lowercase()
-                .cmp(&b.as_str().to_lowercase())
+                .cmp(&b.label().to_lowercase())
                 .then_with(|| a.cmp(b)),
             (Section::App(a), Section::App(b)) => a.cmp(b),
             (Section::Status(a), Section::Status(b)) | (Section::Pinned(a), Section::Pinned(b)) => {
@@ -484,47 +493,54 @@ mod tests {
         // Status is the grouping the list starts with; Pinned is the first tab.
         assert_eq!(Grouping::default(), Grouping::Status);
         let names: Vec<&str> = Grouping::ALL.iter().map(|g| g.name()).collect();
-        assert_eq!(names, ["Pinned", "Status", "Repos", "Agent"]);
+        assert_eq!(names, ["Pinned", "Status", "Workspaces", "Agent"]);
         assert_eq!(Grouping::Pinned.step(-1), Grouping::Pinned);
         assert_eq!(Grouping::Pinned.step(1), Grouping::Status);
-        assert_eq!(Grouping::Status.step(1), Grouping::Repo);
-        assert_eq!(Grouping::Repo.step(1), Grouping::App);
+        assert_eq!(Grouping::Status.step(1), Grouping::Workspace);
+        assert_eq!(Grouping::Workspace.step(1), Grouping::App);
         assert_eq!(Grouping::App.step(1), Grouping::App);
-        assert_eq!(Grouping::App.step(-1), Grouping::Repo);
-        assert_eq!(Grouping::Repo.step(-1), Grouping::Status);
+        assert_eq!(Grouping::App.step(-1), Grouping::Workspace);
+        assert_eq!(Grouping::Workspace.step(-1), Grouping::Status);
         assert_eq!(Grouping::Status.step(-1), Grouping::Pinned);
     }
 
     #[test]
-    fn a_session_is_grouped_under_the_repository_it_works_in_by_its_origin() {
+    fn a_session_is_grouped_under_its_workspace_or_no_workspace_last() {
+        let workspaces = HashMap::from([
+            (WorkspaceId::from_string("W1"), "Launch".into()),
+            (WorkspaceId::from_string("W2"), "api".into()),
+        ]);
         let mut session = view("A", "a", 0);
-        // Outside any repository: its folder's name.
-        assert_eq!(RepoKey::of(&session).as_str(), "repo");
-        // In a worktree or on a branch of `monorepo` (its `origin`), from a
-        // folder named otherwise: under `monorepo`.
-        session.git = Some(session_core::model::GitInfo {
-            repo_root: "/repo/worktrees/fix".into(),
-            branch: Some("fix".into()),
-            worktree: Some("fix".into()),
-            repo: Some("monorepo".into()),
-            ..Default::default()
-        });
-        assert_eq!(RepoKey::of(&session).as_str(), "monorepo");
+        // Unassigned: No workspace.
         assert_eq!(
-            Section::of(Grouping::Repo, &session)
+            WorkspaceKey::of(&session, &workspaces).label(),
+            "No workspace"
+        );
+        assert_eq!(
+            Section::of(Grouping::Workspace, &session, &workspaces)
                 .map(|s| s.key())
                 .as_deref(),
-            Some("repo:monorepo")
+            Some("workspace:")
         );
-        // A repository's sections by name, ignoring case.
+        // In a named workspace: grouped by its workspace name.
+        session.workspace = Some(WorkspaceId::from_string("W1"));
+        assert_eq!(WorkspaceKey::of(&session, &workspaces).label(), "Launch");
+        assert_eq!(
+            Section::of(Grouping::Workspace, &session, &workspaces)
+                .map(|s| s.key())
+                .as_deref(),
+            Some("workspace:Launch")
+        );
+        // Named workspaces sort by name (ignoring case), with No workspace last.
         let mut sections = vec![
-            Section::Repo(RepoKey("web".into())),
-            Section::Repo(RepoKey("Api".into())),
-            Section::Repo(RepoKey("monorepo".into())),
+            Section::Workspace(WorkspaceKey::UNASSIGNED),
+            Section::Workspace(WorkspaceKey::named("web")),
+            Section::Workspace(WorkspaceKey::named("Api")),
+            Section::Workspace(WorkspaceKey::named("Launch")),
         ];
         sort_sections(&mut sections, &[]);
         let names: Vec<&str> = sections.iter().map(|s| s.label()).collect();
-        assert_eq!(names, ["Api", "monorepo", "web"]);
+        assert_eq!(names, ["Api", "Launch", "web", "No workspace"]);
     }
 
     #[test]
@@ -682,9 +698,10 @@ mod tests {
                 Section::Status(StatusGroup::Dead),
             ]
         );
-        assert_eq!(Section::of(Grouping::Folder, &sessions[0]), None);
+        let empty = HashMap::new();
+        assert_eq!(Section::of(Grouping::Folder, &sessions[0], &empty), None);
         assert_eq!(
-            Section::of(Grouping::App, &sessions[0]).map(|s| s.label().to_string()),
+            Section::of(Grouping::App, &sessions[0], &empty).map(|s| s.label().to_string()),
             Some("claude".into())
         );
     }

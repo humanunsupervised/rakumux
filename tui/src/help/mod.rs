@@ -200,7 +200,7 @@ pub enum KeyAction {
     PreviousSession,
     /// `f`: show the left column's Inbox, or go back to the sessions.
     Feed,
-    /// `→`: the list's next tab (Pinned, Status, Repos, Agent).
+    /// `→`: the list's next tab (Pinned, Status, Workspaces, Agent).
     NextTab,
     /// `←`: the previous tab.
     PreviousTab,
@@ -416,7 +416,7 @@ impl KeyAction {
             KeyAction::NextSession => "Next session",
             KeyAction::PreviousSession => "Previous session",
             KeyAction::Feed => "Catchup (show, or back to the sessions)",
-            KeyAction::NextTab => "Next tab (Pinned, Status, Repos, Agent)",
+            KeyAction::NextTab => "Next tab (Pinned, Status, Workspaces, Agent)",
             KeyAction::PreviousTab => "Previous tab",
             KeyAction::Top => "Top of the list",
             KeyAction::Bottom => "Bottom of the list",
@@ -583,7 +583,7 @@ impl KeyAction {
                 None => "Option/Alt+↑/↓ are turned off in your settings; ↑/↓ and j/k move.".into(),
             },
             KeyAction::Top => {
-                "The tabs (Pinned, Status, Repos, Agent) are the first row; ←/→ switch them."
+                "The tabs (Pinned, Status, Workspaces, Agent) are the first row; ←/→ switch them."
                     .into()
             }
             KeyAction::Feed => "Catchup: the newest agent turn per session across your machines, \
@@ -1839,21 +1839,21 @@ fn overview(doc: &mut Doc, ctx: &ModalContext, k: &KeyNames) {
     doc.text(
         "Every session belongs to a folder: the one it was started in, such as a git \
          repository, a worktree or any other folder. Rakumux shows the sessions of all \
-         folders; the Repos tab groups them under a bar per repository. `Enter` on the Repos \
-         tab (or `P`) narrows the list to one folder or several, or adds a folder. The \
+         folders; `P` narrows the list to one folder or several, or adds a folder. The \
+         Workspaces tab groups sessions under a bar per workspace. The \
          Sessions tab has the details.",
     );
 
     doc.heading("The screen");
     match ctx.layout {
         SessionLayout::Sidebar => doc.bullet(format!(
-            "Session list, on the left: the tabs on top (Status, {} Repos, Agent), \
+            "Session list, on the left: the tabs on top (Status, {} Workspaces, Agent), \
              then the sessions in the order you keep them (a new one goes at the bottom), each \
              with a status mark, a bold title, and its app name in its agent's colour before \
              the git branch; the selected title is white, the others a softer foreground \
-             colour. Each repository, agent or status has a bar over its sessions (a click or \
+             colour. Each workspace, agent or status has a bar over its sessions (a click or \
              Space collapses it); a pinned session shows ★ left of its name.",
-            ctx.icons.folder()
+            ctx.icons.workspace()
         )),
         SessionLayout::Tabs => doc.bullet(format!(
             "Tab bar, along the top: the folder filter ({} Folders) at the left, then the \
@@ -1919,11 +1919,11 @@ fn moving_around(doc: &mut Doc, k: &KeyNames) {
         row(
             "↑, ↓, j, k",
             "Select a session or a header; the right side shows the session (the tabs, \
-             Pinned, Status, Repos and Agent, are above the first)",
+             Pinned, Status, Workspaces and Agent, are above the first)",
         ),
         row(
             "←, →",
-            "Switch between the tabs, Pinned, Status, Repos and Agent (h, l on the tabs too)",
+            "Switch between the tabs, Pinned, Status, Workspaces and Agent (h, l on the tabs too)",
         ),
         row(
             "*",
@@ -1989,7 +1989,7 @@ fn mouse(doc: &mut Doc) {
     doc.heading("Mouse");
     doc.bullet("Click a session in the list to show it; click the session to work in it.");
     doc.bullet(
-        "Click a tab at the top of the list (Pinned, Status, Repos, Agent) to group the list \
+        "Click a tab at the top of the list (Pinned, Status, Workspaces, Agent) to group the list \
          by it; click the active one (▾) to open its modal; click a row there to show it alone, All \
          to show everything, or outside it to close it.",
     );
@@ -2132,9 +2132,7 @@ fn sessions(doc: &mut Doc, k: &KeyNames) {
          others by name. `{` and `}` jump between folders.",
     );
     doc.text(
-        "The folder filter at the top of the list (at the left end of the tab bar in the Tabs \
-         layout) says what's shown on the Repos tab: Repos (all of them), one folder's name, or how many. \
-         `Enter` on it, `P` or a click opens the Folders modal: All folders, then every folder \
+        "`P` opens the Folders modal: All folders, then every folder \
          that has sessions. Type to narrow the rows; `Enter` shows the folder under the cursor \
          alone, and on All folders every folder again. Tick several with `Tab` or `Space` and \
          press `Enter` to see them together. Type a folder path to add a folder (it's created \
@@ -2147,14 +2145,14 @@ fn sessions(doc: &mut Doc, k: &KeyNames) {
          status (with none, it says so), Status (where the list starts), a header per \
          state (waiting for you, unread, working, waiting for response, running, exited, \
          dead, then ready: the sessions you've read, most recently read first, under last \
-         hour, last day and older), Repos, a bar per repository (named by its origin, its \
-         worktrees and branches under it), Agent, a bar per agent or program (claude, \
-         codex, opencode, …, then other programs, then shell), and inside each repository \
+         hour, last day and older), Workspaces, a bar per workspace (with unassigned sessions \
+         under No workspace), Agent, a bar per agent or program (claude, \
+         codex, opencode, …, then other programs, then shell), and inside each workspace \
          and agent a quieter bar per status; `←`/`→` there (or a click) switch them. One tab is active at a \
          time: it decides the headers and the only filter that applies, and each tab keeps \
          its own while another is active. A click on a section's bar, or `Space` on it, \
-         collapses it, and again opens it. `Enter` on the active tab opens its modal (Agents, \
-         Statuses; Repos: the Folders modal) like the Folders modal: tick several with `Tab` (or `Space` while nothing \
+         collapses it, and again opens it. `Enter` on the active tab opens its modal (Workspaces, \
+         Agents, Statuses) like the Folders modal: tick several with `Tab` (or `Space` while nothing \
          is typed), `Enter` shows them, `Esc` closes. A session you \
          select stays shown when its status leaves the filter, until you select another.",
     );
@@ -2173,9 +2171,9 @@ fn sessions(doc: &mut Doc, k: &KeyNames) {
     doc.text(
         "To move a session, drag it up or down with the mouse (in the Tabs layout, drag its tab \
          left or right), or press `J` or `K` in Rakumux mode to move the selected one down \
-         or up. It stays in its folder (under App and Status, its app or status; under \
-         Repos and Agent, its status too; under Pinned, its status). The order is saved in ~/.rakumux/config.json \
-         as `sessions.session_order` (`sessions.section_order` for an app, a status and \
+         or up. It stays in its folder (under Workspaces, App and Status, its workspace, app or status; under \
+         Workspaces and Agent, its status too; under Pinned, its status). The order is saved in ~/.rakumux/config.json \
+         as `sessions.session_order` (`sessions.section_order` for a workspace, an app, a status and \
          Pinned).",
     );
 
@@ -4255,7 +4253,7 @@ mod tests {
             ("Back to the session you came from", "Esc, C-a"),
             ("Go into the selected session", "Enter, i, l"),
             ("Catchup (show, or back to the sessions)", "f"),
-            ("Next tab (Pinned, Status, Repos, Agent)", "→"),
+            ("Next tab (Pinned, Status, Workspaces, Agent)", "→"),
             ("Previous tab", "←"),
             ("Last session", "Tab"),
             ("Go into session 1 to 9", "1-9"),

@@ -33,12 +33,12 @@ pub fn sessions_label(total: usize) -> String {
     }
 }
 
-/// How many sessions an app or a status has, as its header and the modal
-/// say it: `2/3 live` for an app, `3 sessions` for a status.
+/// How many sessions a workspace, an app or a status has, as its header and the
+/// modal say it: `2/3 live` for a workspace or app, `3 sessions` for a status.
 pub fn section_count(app: &App, section: &Section) -> String {
     let (live, total) = app.list.section_counts(section);
     match section {
-        Section::Repo(_) | Section::App(_) => count_label(live, total),
+        Section::Workspace(_) | Section::App(_) => count_label(live, total),
         Section::Status(_) | Section::Pinned(_) => sessions_label(total),
     }
 }
@@ -82,7 +82,7 @@ pub fn draw_section_picker(
     f.render_widget(Clear, popup);
     let (title, noun, one) = match picker.grouping {
         Grouping::Status | Grouping::Pinned => (" Statuses ", "statuses", "status"),
-        Grouping::Repo => (" Repos ", "repos", "repo"),
+        Grouping::Workspace => (" Workspaces ", "workspaces", "workspace"),
         Grouping::Folder | Grouping::App => (" Agents ", "agents", "agent"),
     };
     let block = Block::default()
@@ -157,7 +157,7 @@ pub fn draw_section_picker(
     let lead = 6;
     let name_width = |row: &SectionRow| match row {
         SectionRow::All => str_width("All ") + str_width(noun),
-        SectionRow::Section(Section::Repo(repo)) => str_width(repo.as_str()),
+        SectionRow::Section(Section::Workspace(ws)) => str_width(ws.label()),
         SectionRow::Section(Section::App(app)) => str_width(app.as_str()),
         SectionRow::Section(Section::Status(status) | Section::Pinned(status)) => {
             2 + str_width(status.label())
@@ -172,7 +172,7 @@ pub fn draw_section_picker(
                 .count();
             match picker.grouping {
                 Grouping::Status | Grouping::Pinned => sessions_label(sessions.len()),
-                Grouping::Folder | Grouping::Repo | Grouping::App => {
+                Grouping::Folder | Grouping::Workspace | Grouping::App => {
                     count_label(live, sessions.len())
                 }
             }
@@ -234,8 +234,19 @@ pub fn draw_section_picker(
             SectionRow::Section(Section::App(app)) => {
                 vec![Span::styled(truncate(app.as_str(), name_w), name_style)]
             }
-            SectionRow::Section(Section::Repo(repo)) => vec![Span::styled(
-                truncate(repo.as_str(), name_w),
+            SectionRow::Section(Section::Workspace(ws)) if !at_cursor => {
+                let style = match ws.name() {
+                    Some(name) => {
+                        let colors = p.repo_labels();
+                        let color = colors[app.workspace_colors.of(name, colors.len())];
+                        name_style.fg(color).add_modifier(Modifier::BOLD)
+                    }
+                    None => muted,
+                };
+                vec![Span::styled(truncate(ws.label(), name_w), style)]
+            }
+            SectionRow::Section(Section::Workspace(ws)) => vec![Span::styled(
+                truncate(ws.label(), name_w),
                 name_style.add_modifier(Modifier::BOLD),
             )],
             SectionRow::Section(Section::Status(status) | Section::Pinned(status)) => {

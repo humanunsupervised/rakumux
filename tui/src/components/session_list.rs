@@ -446,7 +446,7 @@ pub fn section_header_line(
             let (glyph, style) = status_group_glyph(*status);
             (format!("{glyph} "), style)
         }
-        Section::Repo(_) | Section::App(_) => (" ".repeat(GUTTER), Style::default()),
+        Section::Workspace(_) | Section::App(_) => (" ".repeat(GUTTER), Style::default()),
     };
     // " mark name … count ▾ ": the name gets what's left, at least a column
     // before the count.
@@ -457,7 +457,16 @@ pub fn section_header_line(
     let name_color = if selected {
         p.text_bright
     } else {
-        p.accent_purple
+        match section {
+            Section::Workspace(ws) => match ws.name() {
+                Some(name) => {
+                    let colors = p.repo_labels();
+                    colors[app.workspace_colors.of(name, colors.len())]
+                }
+                None => p.text_muted,
+            },
+            _ => p.accent_purple,
+        }
     };
     Line::from(vec![
         Span::styled(" ", on_bar(Style::default())),
@@ -1756,10 +1765,10 @@ mod tests {
         }
     }
 
-    /// The tabs with `labels` and `marks` (given for Repos, Agent, Status),
+    /// The tabs with `labels` and `marks` (given for Workspaces, Agent, Status),
     /// in the tabs' order, without Pinned.
     fn tabs(marks: [&'static str; 3], labels: [&str; 3]) -> Vec<(Grouping, &'static str, String)> {
-        let given = [Grouping::Repo, Grouping::App, Grouping::Status];
+        let given = [Grouping::Workspace, Grouping::App, Grouping::Status];
         Grouping::ALL
             .iter()
             .filter(|tab| given.contains(tab))
@@ -1827,35 +1836,35 @@ mod tests {
 
     #[test]
     fn tabs_narrow_their_gaps_then_drop_the_arrow_then_show_marks_alone_then_cut_the_label() {
-        let plain = ["▤", "◇", "◔"];
-        let shown = tabs(plain, ["Repos", "Agent", "Status"]);
+        let plain = ["⊞", "◇", "◔"];
+        let shown = tabs(plain, ["Workspaces", "Agent", "Status"]);
         let at = |room| {
             let layout = lay_out_tabs(&shown, Grouping::App, room);
             (layout.gap, layout.arrows, layout.compact, layout.width)
         };
-        // `◔ Status    ▤ Repos    ◇ Agent ▾`: 10 + 9 + 9 with every
+        // `◔ Status    ⊞ Workspaces    ◇ Agent ▾`: 10 + 14 + 9 with every
         // filter's arrow room, two apart, then one.
-        assert_eq!(at(34), (2, true, false, 32));
-        assert_eq!(at(30), (1, true, false, 30));
-        // `◔ Status  ▤ Repos  ◇ Agent`: the names stay, the arrow goes (from
+        assert_eq!(at(39), (2, true, false, 37));
+        assert_eq!(at(35), (1, true, false, 35));
+        // `◔ Status  ⊞ Workspaces  ◇ Agent`: the names stay, the arrow goes (from
         // every tab: switching still moves nothing).
-        assert_eq!(at(29), (2, false, false, 26));
-        assert_eq!(at(25), (1, false, false, 24));
-        // `◔  ▤  ◇ Agent ▾`.
-        assert_eq!(at(23), (2, true, true, 15));
+        assert_eq!(at(34), (2, false, false, 31));
+        assert_eq!(at(30), (1, false, false, 29));
+        // `◔  ⊞  ◇ Agent ▾`.
+        assert_eq!(at(28), (2, true, true, 15));
         assert_eq!(at(14), (1, true, true, 13));
         // Then the active label is cut.
         let cut = lay_out_tabs(&shown, Grouping::App, 10);
         assert_eq!((cut.active_label.as_str(), cut.width), ("A…", 10));
         // Whatever the room, marks, labels and their width, the tabs fit
         // it once there's room for the marks and the arrow.
-        let emoji = ["📁", "🤖", "🚦"];
+        let emoji = ["🗂", "🤖", "🚦"];
         for marks in [plain, emoji] {
             for labels in [
-                ["Repos", "Agent", "Status"],
-                ["web", "Agent", "Status"],
-                ["Repos", "Agent", "waiting for response"],
-                ["12 folders", "opencode", "Status"],
+                ["Workspaces", "Agent", "Status"],
+                ["Launch", "Agent", "Status"],
+                ["Workspaces", "Agent", "waiting for response"],
+                ["12 workspaces", "opencode", "Status"],
             ] {
                 let shown = tabs(marks, labels);
                 for active in Grouping::ALL {
@@ -1870,14 +1879,15 @@ mod tests {
 
     #[test]
     fn section_headers_are_bars_that_fit_their_width_and_end_in_their_count_and_toggle() {
-        use crate::app::grouping::{AppKey, RepoKey, StatusGroup};
+        use crate::app::grouping::{AppKey, StatusGroup, WorkspaceKey};
         use crate::app::testing::{harness, view};
         let mut h = harness(vec![view("A", "a", 0)]);
         let p = theme::palette();
         let sections = [
             Section::App(AppKey::new("opencode")),
-            Section::Repo(RepoKey::of(&view("B", "b", 0))),
+            Section::Workspace(WorkspaceKey::named("Launch")),
             Section::Status(StatusGroup::WaitingForResponse),
+            Section::Workspace(WorkspaceKey::UNASSIGNED),
         ];
         for section in &sections {
             for width in 24..100 {
@@ -1898,6 +1908,13 @@ mod tests {
                 assert!(!text.contains('─'), "{text}");
             }
         }
+        // Named workspace header uses its workspace colour; No workspace is muted.
+        let named = section_header_line(&h.app, &sections[1], 40, false);
+        let ws_colors = p.repo_labels();
+        let expected_color = ws_colors[h.app.workspace_colors.of("Launch", ws_colors.len())];
+        assert_eq!(named.spans[2].style.fg, Some(expected_color));
+        let unassigned = section_header_line(&h.app, &sections[3], 40, false);
+        assert_eq!(unassigned.spans[2].style.fg, Some(p.text_muted));
         // Selected: the selection's background, the name white.
         let line = section_header_line(&h.app, &sections[2], 40, true);
         let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();

@@ -116,10 +116,17 @@ impl App {
             .map_or_else(|| NO_WORKSPACE.to_owned(), |w| w.name.clone())
     }
 
+    /// Keep the session list and workspace colours in sync with `self.workspaces`.
+    fn sync_list_workspaces(&mut self) {
+        self.list.set_workspaces(&self.workspaces);
+        self.assign_repo_colors();
+    }
+
     /// A sync read the daemon's workspaces (`None`: it keeps none). A saved
     /// workspace that's gone shows All.
     pub(super) fn apply_workspaces(&mut self, workspaces: Option<Vec<Workspace>>) {
         self.workspaces = workspaces.unwrap_or_default();
+        self.sync_list_workspaces();
         let gone = match self.list.workspace_view() {
             WorkspaceView::In(id) => !self.workspaces.iter().any(|w| &w.id == id),
             _ => false,
@@ -409,6 +416,7 @@ impl App {
         if let Some(known) = self.workspaces.iter_mut().find(|w| w.id == workspace.id) {
             known.name = workspace.name.clone();
         }
+        self.sync_list_workspaces();
         if let AppMode::Workspaces(picker) = &mut self.mode {
             if picker.renaming.as_ref() == Some(&workspace.id) {
                 picker.naming = None;
@@ -506,6 +514,7 @@ impl App {
         if !self.workspaces.iter().any(|w| w.id == id) {
             self.workspaces.push(workspace);
         }
+        self.sync_list_workspaces();
         match purpose {
             WorkspacePurpose::Switch => self.pick_view(WorkspaceView::In(id)),
             WorkspacePurpose::Move { session, .. } => self.move_session_to(session, Some(id)),
@@ -521,6 +530,7 @@ impl App {
             }
         };
         self.workspaces.retain(|w| w.id != workspace.id);
+        self.sync_list_workspaces();
         let shown = self.list.workspace_view() == &WorkspaceView::In(workspace.id.clone());
         self.list.forget_workspace(&workspace.id);
         if shown {

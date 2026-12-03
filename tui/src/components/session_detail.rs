@@ -131,7 +131,7 @@ fn draw_terminal(f: &mut Frame, app: &App, area: Rect, focused: bool) -> Option<
                     Line::from(""),
                 ];
                 let filtering = match grouping {
-                    Grouping::Folder | Grouping::Repo => {
+                    Grouping::Folder => {
                         let filter = app.list.folder_filter();
                         lines.extend(filter.iter().map(|folder| {
                             Line::from(vec![
@@ -144,13 +144,16 @@ fn draw_terminal(f: &mut Frame, app: &App, area: Rect, focused: bool) -> Option<
                         }));
                         !filter.is_empty()
                     }
-                    Grouping::App | Grouping::Status | Grouping::Pinned => false,
+                    Grouping::Workspace | Grouping::App | Grouping::Status | Grouping::Pinned => {
+                        false
+                    }
                 };
                 if filtering {
                     lines.push(Line::from(""));
                 }
                 let what = match grouping {
-                    Grouping::Folder | Grouping::Repo => " to filter by folder or add one.",
+                    Grouping::Folder => " to filter by folder or add one.",
+                    Grouping::Workspace => " to filter by workspace.",
                     Grouping::App => " to filter by agent.",
                     Grouping::Status | Grouping::Pinned => " to filter by status.",
                 };
@@ -161,21 +164,25 @@ fn draw_terminal(f: &mut Frame, app: &App, area: Rect, focused: bool) -> Option<
                 ]));
                 lines.push(Line::from(vec![
                     Span::styled("← →", key),
-                    Span::styled(" switch between Pinned, Status, Repos and Agent.", muted),
+                    Span::styled(
+                        " switch between Pinned, Status, Workspaces and Agent.",
+                        muted,
+                    ),
                 ]));
                 lines
             } else if app.list.is_loaded() && app.list.filter.is_empty() {
-                // Nothing in the folders (apps, statuses) shown.
+                // Nothing in the folders (workspaces, apps, statuses) shown.
                 let title = match (grouping, app.list.folder_filter()) {
-                    (Grouping::App | Grouping::Status | Grouping::Pinned, _)
-                        if !app.list.section_filter(grouping).is_empty() =>
-                    {
+                    (
+                        Grouping::Workspace | Grouping::App | Grouping::Status | Grouping::Pinned,
+                        _,
+                    ) if !app.list.section_filter(grouping).is_empty() => {
                         format!("No sessions in {}", app.filter_label())
                     }
-                    (Grouping::Folder | Grouping::Repo, [only]) => {
+                    (Grouping::Folder, [only]) => {
                         format!("No sessions in {} yet", app.folders.name_of(only))
                     }
-                    (Grouping::Folder | Grouping::Repo, many) if many.len() > 1 => {
+                    (Grouping::Folder, many) if many.len() > 1 => {
                         format!("No sessions in these {} folders yet", many.len())
                     }
                     _ => "No sessions yet".to_string(),

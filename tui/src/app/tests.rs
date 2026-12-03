@@ -223,7 +223,7 @@ async fn protocol_mismatch_asks_before_restarting_the_daemon() {
 
 #[tokio::test]
 async fn events_from_other_clients_keep_the_list_live() {
-    let mut h = harness(vec![view("A", "a", 10), view("B", "b", 20)]).on_repos_tab();
+    let mut h = harness(vec![view("A", "a", 10), view("B", "b", 20)]).on_workspaces_tab();
     h.event(
         "C",
         SessionEvent::Created {
@@ -822,7 +822,7 @@ async fn vim_keys_move_and_gg_goes_to_the_top() {
         aged("B", "b", 2, 20),
         aged("C", "c", 3, 10),
     ])
-    .on_repos_tab();
+    .on_workspaces_tab();
     h.press(KeyCode::Char('G')).await;
     assert_eq!(h.app.list.selection(), &session_list::Selection::NewSession);
     h.press(KeyCode::Char('g')).await;
@@ -2465,7 +2465,7 @@ async fn clicking_new_session_creates_once_and_enters_the_shell_without_a_keyboa
 
 #[tokio::test]
 async fn clicking_a_row_selects_it_and_paste_goes_to_the_focused_session() {
-    let mut h = harness(vec![aged("A", "a", 1, 20), aged("B", "b", 2, 10)]).on_repos_tab();
+    let mut h = harness(vec![aged("A", "a", 1, 20), aged("B", "b", 2, 10)]).on_workspaces_tab();
     let backend = ratatui::backend::TestBackend::new(160, 48);
     let mut terminal = ratatui::Terminal::new(backend).unwrap();
     terminal.draw(|f| crate::ui::draw(f, &mut h.app)).unwrap();
@@ -2591,12 +2591,15 @@ fn saved_order(h: &Harness) -> serde_json::Value {
     saved["sessions"]["session_order"].clone()
 }
 
-/// The Repos tab's section of the repository `name`.
-fn repo_section(name: &str) -> grouping::Section {
-    grouping::Section::Repo(grouping::RepoKey::named(name))
+/// The Workspaces tab's section of workspace `name`.
+fn workspace_section(name: Option<&str>) -> grouping::Section {
+    grouping::Section::Workspace(match name {
+        Some(name) => grouping::WorkspaceKey::named(name),
+        None => grouping::WorkspaceKey::UNASSIGNED,
+    })
 }
 
-/// The order saved for the Repos, Agent and Status tabs' sections.
+/// The order saved for the Workspaces, Agent and Status tabs' sections.
 fn saved_section_order(h: &Harness) -> serde_json::Value {
     let saved = std::fs::read_to_string(h.home.path().join("config.json")).unwrap();
     let saved: serde_json::Value = serde_json::from_str(&saved).unwrap();
@@ -2618,7 +2621,7 @@ async fn dragging_a_session_moves_it_live_and_saves_the_order_on_release() {
         view("B", "bravo", 20),
         view("C", "charlie", 30),
     ])
-    .on_repos_tab();
+    .on_workspaces_tab();
     draw(&mut h);
     let (a, b, c) = (list_row(&h, "A"), list_row(&h, "B"), list_row(&h, "C"));
     let x = a.x + 4;
@@ -2661,7 +2664,7 @@ async fn dragging_a_session_moves_it_live_and_saves_the_order_on_release() {
     assert_eq!(visible_ids(&h), ["B", "C", "A"]);
     assert_eq!(
         saved_section_order(&h),
-        serde_json::json!({"repo:repo": ["B", "C", "A"]})
+        serde_json::json!({"workspace:": ["B", "C", "A"]})
     );
     assert_eq!(h.app.drag, None);
     let buffer = draw(&mut h);
@@ -2915,10 +2918,7 @@ async fn a_drag_stays_in_its_folder_group() {
         &[(x, a1.y + 1), (x, a1.y + 2), (x, 46)],
     );
     assert_eq!(visible_ids(&h), ["R2", "R1", "A1", "W1"]);
-    assert_eq!(
-        saved_section_order(&h),
-        serde_json::json!({"repo:repo": ["R2", "R1"]})
-    );
+    assert_eq!(saved_order(&h), serde_json::json!({"/repo": ["R2", "R1"]}));
     // A1 dragged up over /repo stays the first (and only) of /api.
     draw(&mut h);
     let (r2, a1) = (list_row(&h, "R2"), list_row(&h, "A1"));
@@ -3144,14 +3144,14 @@ async fn shift_j_and_k_move_the_selected_session_and_the_order_survives_a_restar
         view("B", "b", 20),
         view("C", "c", 30),
     ])
-    .on_repos_tab();
+    .on_workspaces_tab();
     // The newest is last and selected (most recently used).
     assert_eq!(h.selected().as_deref(), Some("C"));
     shift(&mut h, 'K').await;
     assert_eq!(visible_ids(&h), ["A", "C", "B"]);
     assert_eq!(
         saved_section_order(&h),
-        serde_json::json!({"repo:repo": ["A", "C", "B"]})
+        serde_json::json!({"workspace:": ["A", "C", "B"]})
     );
     shift(&mut h, 'K').await;
     shift(&mut h, 'K').await;
@@ -3192,7 +3192,7 @@ async fn shift_j_and_k_move_the_selected_session_and_the_order_survives_a_restar
     fake.state.lock().unwrap().sessions.push(view("D", "d", 1));
     let mut options = options(&fake, scope(), &home);
     options.settings = Settings::load_from(&home.path().join("config.json")).unwrap();
-    let h = start(options, fake, home).on_repos_tab();
+    let h = start(options, fake, home).on_workspaces_tab();
     assert_eq!(visible_ids(&h), ["A", "C", "B", "D"]);
 }
 
@@ -3246,7 +3246,7 @@ async fn done_periods_have_headers_with_counts_and_enter_opens_the_status_modal_
 
 #[tokio::test]
 async fn the_keys_tab_lists_and_runs_the_move_actions() {
-    let mut h = harness(vec![view("A", "a", 10), view("B", "b", 20)]).on_repos_tab();
+    let mut h = harness(vec![view("A", "a", 10), view("B", "b", 20)]).on_workspaces_tab();
     let row = |action: crate::help::KeyAction| {
         crate::help::KeyAction::ALL
             .iter()
@@ -3271,7 +3271,7 @@ async fn the_keys_tab_lists_and_runs_the_move_actions() {
     assert_eq!(visible_ids(&h), ["B", "A"]);
     assert_eq!(
         saved_section_order(&h),
-        serde_json::json!({"repo:repo": ["B", "A"]})
+        serde_json::json!({"workspace:": ["B", "A"]})
     );
 }
 
@@ -3466,23 +3466,14 @@ async fn cycling_and_movement_run_across_folder_groups() {
     );
     h.alt(KeyCode::Up).await;
     assert_eq!(h.selected().as_deref(), Some("W1"));
-    // Arrow keys stop on the repositories' bars; the tabs are first and
+    // Arrow keys stop on the folders' headers; the tabs are first and
     // "+ New session" last.
     h.press(KeyCode::Home).await;
     assert_eq!(h.app.list.selection(), &session_list::Selection::Folders);
     h.press(KeyCode::Down).await;
     assert_eq!(
         h.app.list.selection(),
-        &session_list::Selection::SectionHeader(repo_section("repo"))
-    );
-    // Then on the row of its status.
-    h.press(KeyCode::Down).await;
-    assert_eq!(
-        h.app.list.selection(),
-        &session_list::Selection::StatusHeader(
-            repo_section("repo"),
-            grouping::StatusGroup::Running
-        )
+        &session_list::Selection::FolderHeader(folder("/repo"))
     );
     h.press(KeyCode::Down).await;
     assert_eq!(h.selected().as_deref(), Some("R1"));
@@ -3490,12 +3481,11 @@ async fn cycling_and_movement_run_across_folder_groups() {
     assert_eq!(h.app.list.selection(), &session_list::Selection::NewSession);
     h.press(KeyCode::Up).await;
     h.press(KeyCode::Up).await;
-    h.press(KeyCode::Up).await;
     assert_eq!(
         h.app.list.selection(),
-        &session_list::Selection::SectionHeader(repo_section("web"))
+        &session_list::Selection::FolderHeader(folder("/web"))
     );
-    // `{` and `}` jump between repositories.
+    // `{` and `}` jump between folders.
     h.press(KeyCode::Char('{')).await;
     assert_eq!(h.selected().as_deref(), Some("A1"));
     h.press(KeyCode::Char('{')).await;
@@ -4020,7 +4010,6 @@ async fn new_sessions_go_in_the_current_folder() {
     h.press(KeyCode::Home).await;
     h.press(KeyCode::Down).await;
     h.press(KeyCode::Down).await;
-    h.press(KeyCode::Down).await;
     assert_eq!(h.selected().as_deref(), Some("R1"));
     h.press(KeyCode::Char('n')).await;
     assert_eq!(created_folder(&h), scope());
@@ -4394,11 +4383,11 @@ async fn every_start_opens_the_status_tab_on_the_most_recent_session() {
 async fn arrows_on_the_top_row_switch_tabs_and_enter_opens_the_active_ones_modal() {
     use grouping::Grouping;
     let mut h = agents_harness();
-    h.app.show_tab(Grouping::Repo);
-    assert_eq!(h.app.list.grouping(), Grouping::Repo);
+    h.app.show_tab(Grouping::Workspace);
+    assert_eq!(h.app.list.grouping(), Grouping::Workspace);
     h.press(KeyCode::Home).await;
     assert_eq!(h.app.list.selection(), &session_list::Selection::Folders);
-    // → and l go along the tabs (Pinned, Status, Repos, Agent) and stop
+    // → and l go along the tabs (Pinned, Status, Workspaces, Agent) and stop
     // at the last; the top row stays selected; ← and h come back.
     h.press(KeyCode::Right).await;
     assert_eq!(h.app.list.grouping(), Grouping::App);
@@ -4430,11 +4419,11 @@ async fn arrows_on_the_top_row_switch_tabs_and_enter_opens_the_active_ones_modal
     assert!(matches!(h.app.mode, AppMode::Normal));
     assert_eq!(h.app.list.grouping(), Grouping::App);
     assert!(h.app.list.section_filter(Grouping::App).is_empty());
-    // The Repos tab's modal is the Folders modal.
+    // The Workspaces tab's modal is the Workspaces section picker.
     h.press(KeyCode::Char('h')).await;
-    assert_eq!(h.app.list.grouping(), Grouping::Repo);
+    assert_eq!(h.app.list.grouping(), Grouping::Workspace);
     h.press(KeyCode::Enter).await;
-    assert!(matches!(h.app.mode, AppMode::Folders(_)));
+    assert_eq!(section_picker(&h).grouping, Grouping::Workspace);
     h.press(KeyCode::Esc).await;
     // Off the top row ← and → switch tabs too, the session staying
     // selected; Enter (or `l`) goes in.
@@ -4445,7 +4434,7 @@ async fn arrows_on_the_top_row_switch_tabs_and_enter_opens_the_active_ones_modal
     h.press(KeyCode::Left).await;
     assert_eq!(h.app.list.grouping(), Grouping::Status);
     h.press(KeyCode::Right).await;
-    assert_eq!(h.app.list.grouping(), Grouping::Repo);
+    assert_eq!(h.app.list.grouping(), Grouping::Workspace);
     assert_eq!(h.app.focus, Focus::List);
     assert_eq!(h.app.list.selected_id(), Some(&selected));
     h.press(KeyCode::Enter).await;
@@ -4601,26 +4590,26 @@ async fn clicks_switch_tabs_open_the_active_ones_modal_and_pick_its_rows() {
     click(&mut h, Hit::FolderSelector);
     assert_eq!(section_picker(&h).grouping, Grouping::Status);
     h.press(KeyCode::Esc).await;
-    // The Repos tab, clicked twice: the Folders modal, its filter.
-    click(&mut h, Hit::ListTab(Grouping::Repo));
-    assert_eq!(h.app.list.grouping(), Grouping::Repo);
-    click(&mut h, Hit::ListTab(Grouping::Repo));
-    assert!(matches!(h.app.mode, AppMode::Folders(_)));
+    // The Workspaces tab, clicked twice: the Workspaces section modal.
+    click(&mut h, Hit::ListTab(Grouping::Workspace));
+    assert_eq!(h.app.list.grouping(), Grouping::Workspace);
+    click(&mut h, Hit::ListTab(Grouping::Workspace));
+    assert_eq!(section_picker(&h).grouping, Grouping::Workspace);
 }
 
 #[tokio::test]
-async fn the_folders_modal_from_another_tab_shows_folders_under_the_repos_tab() {
+async fn the_folders_modal_from_another_tab_shows_folders_under_the_folders_view() {
     use grouping::Grouping;
     let mut h = agents_harness();
     h.app
         .show_sections(Grouping::App, vec![app_section("claude")]);
     assert_eq!(visible_ids(&h), ["R2", "R1"]);
     // `P` still opens the Folders modal; a folder picked there makes the
-    // Repos tab active, narrowed to that folder's sessions.
+    // Folders view active, narrowed to that folder's sessions.
     h.press(KeyCode::Char('P')).await;
     cursor_to(&mut h, "/web");
     h.press(KeyCode::Enter).await;
-    assert_eq!(h.app.list.grouping(), Grouping::Repo);
+    assert_eq!(h.app.list.grouping(), Grouping::Folder);
     assert_eq!(h.app.list.folder_filter(), [folder("/web")]);
     assert_eq!(visible_ids(&h), ["W1"]);
     assert_eq!(h.app.tab_label(Grouping::App), "Agent");
@@ -4628,7 +4617,66 @@ async fn the_folders_modal_from_another_tab_shows_folders_under_the_repos_tab() 
     h.app.show_tab(Grouping::App);
     assert_eq!(visible_ids(&h), ["R2", "R1"]);
     assert_eq!(h.app.tab_label(Grouping::App), "claude");
-    assert_eq!(h.app.tab_label(Grouping::Repo), "Repos");
+    assert_eq!(h.app.tab_label(Grouping::Workspace), "Workspaces");
+}
+
+#[tokio::test]
+async fn the_workspaces_tab_groups_and_filters_sessions_by_workspace() {
+    use grouping::Grouping;
+    use session_core::ids::WorkspaceId;
+    use session_core::workspace::Workspace;
+    let launch = Workspace {
+        id: WorkspaceId::from_string("W1"),
+        name: "Launch".into(),
+        created_at: 1,
+    };
+    let ops = Workspace {
+        id: WorkspaceId::from_string("W2"),
+        name: "Ops".into(),
+        created_at: 2,
+    };
+    let mut a = view("A", "landing", 30);
+    a.workspace = Some(launch.id.clone());
+    let mut b = view("B", "deploy", 20);
+    b.workspace = Some(ops.id.clone());
+    let c = view("C", "scratch", 10);
+    let fake = FakeApi::new(vec![a, b, c]);
+    {
+        let mut state = fake.state.lock().unwrap();
+        state.workspaces = vec![launch, ops];
+        state.keeps_workspaces = true;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = start(options(&fake, scope(), &dir), fake, dir).on_workspaces_tab();
+    assert_eq!(h.app.list.grouping(), Grouping::Workspace);
+    assert_eq!(visible_ids(&h), ["A", "B", "C"]);
+    let headers: Vec<String> = h
+        .app
+        .list
+        .rows()
+        .into_iter()
+        .filter_map(|row| match row {
+            ListRow::SectionHeader(section) => Some(section.label().to_string()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(headers, ["Launch", "Ops", "No workspace"]);
+    // Enter on the top row opens the Workspaces modal to filter by workspace.
+    h.press(KeyCode::Home).await;
+    h.press(KeyCode::Enter).await;
+    assert_eq!(section_picker(&h).grouping, Grouping::Workspace);
+    assert_eq!(
+        section_rows(&h),
+        [">[x] all", " [ ] Launch", " [ ] Ops", " [ ] No workspace"]
+    );
+    h.press(KeyCode::Down).await;
+    h.press(KeyCode::Enter).await;
+    assert_eq!(
+        h.app.list.section_filter(Grouping::Workspace),
+        [workspace_section(Some("Launch"))]
+    );
+    assert_eq!(h.app.tab_label(Grouping::Workspace), "Launch");
+    assert_eq!(visible_ids(&h), ["A"]);
 }
 
 #[tokio::test]
@@ -5521,7 +5569,7 @@ async fn hovering_a_session_shows_a_pin_that_a_click_toggles() {
             .find(|(_, hit)| *hit == wanted)
             .map(|(area, _)| (area.x + 1, area.y + area.height - 1))
     };
-    let mut h = harness(vec![view("A", "a", 20), view("B", "b", 10)]).on_repos_tab();
+    let mut h = harness(vec![view("A", "a", 20), view("B", "b", 10)]).on_workspaces_tab();
     let selected = h.app.list.selection().clone();
     screen_rows(&mut h, 160, 48);
     let row = h
@@ -5548,7 +5596,7 @@ async fn hovering_a_session_shows_a_pin_that_a_click_toggles() {
     assert!(
         screen
             .iter()
-            .any(|line| line.starts_with("   repo ") && line.contains("2/2 live ▾")),
+            .any(|line| line.starts_with("   No workspace ") && line.contains("2/2 live ▾")),
         "{}",
         screen.join("\n")
     );
@@ -5671,7 +5719,7 @@ async fn a_sessions_details_follow_its_name_with_no_message_or_description_betwe
     let mut with_output = view("A", "api", 20);
     with_output.agent_output = Some("Bash: Run the tests".into());
     with_output.user_prompt = Some("Fix the flaky test".into());
-    let mut h = harness(vec![with_output.clone(), view("B", "docs", 10)]).on_repos_tab();
+    let mut h = harness(vec![with_output.clone(), view("B", "docs", 10)]).on_workspaces_tab();
     let plain = screen_rows(&mut h, 160, 48);
     let screen = plain.join("\n");
     assert!(!screen.contains("Fix the flaky test"), "{screen}");
@@ -5680,7 +5728,7 @@ async fn a_sessions_details_follow_its_name_with_no_message_or_description_betwe
     let mut without = with_output;
     without.agent_output = None;
     without.user_prompt = None;
-    let mut h = harness(vec![without, view("B", "docs", 10)]).on_repos_tab();
+    let mut h = harness(vec![without, view("B", "docs", 10)]).on_workspaces_tab();
     assert_eq!(screen_rows(&mut h, 160, 48), plain);
 }
 
@@ -5700,7 +5748,7 @@ async fn the_lines_under_a_name_stop_short_of_its_age_and_mark() {
         ..Default::default()
     });
     long.git = on_branch("main");
-    let mut h = harness(vec![long]).on_repos_tab();
+    let mut h = harness(vec![long]).on_workspaces_tab();
     h.app.workspaces = vec![ws];
     let screen = screen_rows(&mut h, 160, 48);
     let title = screen.iter().position(|row| row.contains(" api ")).unwrap();
@@ -5802,7 +5850,7 @@ async fn a_sessions_places_open_under_its_row_with_w_or_a_click() {
         place("/repo/worktrees/fix", "fix", 30, true),
         place("/repo", "main", 600, false),
     ];
-    let mut h = harness(vec![agent, view("B", "plain", 10)]).on_repos_tab();
+    let mut h = harness(vec![agent, view("B", "plain", 10)]).on_workspaces_tab();
     // The list draws its ages from its clock: fixed, so a second passing
     // can't change them.
     h.app.list.set_clock(now);
@@ -5972,7 +6020,7 @@ fn worked_in(id: &str, name: &str, places: &[&str]) -> session_core::model::Sess
 #[tokio::test]
 async fn an_open_places_path_copies_with_y_or_a_click() {
     let agent = worked_in("A", "agent", &["/repo/worktrees/fix", "/srv/other"]);
-    let mut h = harness(vec![agent, view("B", "plain", 10)]).on_repos_tab();
+    let mut h = harness(vec![agent, view("B", "plain", 10)]).on_workspaces_tab();
     let a = SessionId::from_string("A");
     h.app.list.select(Selection::Session(a.clone()));
     screen_rows(&mut h, 160, 48);
@@ -6108,7 +6156,7 @@ async fn an_open_places_path_copies_with_y_or_a_click() {
 async fn a_session_taller_than_the_list_scrolls_to_its_place() {
     let paths: Vec<String> = (1..=12).map(|n| format!("/srv/place{n:02}")).collect();
     let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
-    let mut h = harness(vec![worked_in("A", "agent", &paths)]).on_repos_tab();
+    let mut h = harness(vec![worked_in("A", "agent", &paths)]).on_workspaces_tab();
     let a = SessionId::from_string("A");
     h.app.list.select(Selection::Session(a.clone()));
     h.app.places_open.insert(a);
@@ -6346,7 +6394,7 @@ async fn places_name_their_repository_before_the_branch() {
         repo: Some("focal-md".into()),
         ..GitInfo::default()
     });
-    let mut h = harness(vec![paper, citations, release]).on_repos_tab();
+    let mut h = harness(vec![paper, citations, release]).on_workspaces_tab();
     h.app.list.set_clock(now);
     let a = SessionId::from_string("A");
     h.app.list.select(Selection::Session(a.clone()));
@@ -6379,7 +6427,7 @@ async fn places_name_their_repository_before_the_branch() {
     assert_eq!(
         list(&mut h, 60),
         [
-            "   focal-md                                     3/3 live ▾",
+            "   No workspace                                 3/3 live ▾",
             "",
             "  ○ ready                                     3 sessions",
             "",
@@ -6416,7 +6464,7 @@ async fn places_name_their_repository_before_the_branch() {
     assert_eq!(
         list(&mut h, 40),
         [
-            "   focal-md                 3/3 live ▾",
+            "   No workspace             3/3 live ▾",
             "",
             "  ○ ready                 3 sessions",
             "",
@@ -6473,7 +6521,7 @@ async fn session_rows_line_up_with_their_headers_text() {
         now,
     );
     citations.lifecycle = Lifecycle::Done;
-    let mut h = harness(vec![paper, citations]).on_repos_tab();
+    let mut h = harness(vec![paper, citations]).on_workspaces_tab();
     h.app.list.set_clock(now);
     let a = SessionId::from_string("A");
     h.app.list.select(Selection::Session(a.clone()));
@@ -6503,7 +6551,7 @@ async fn session_rows_line_up_with_their_headers_text() {
     assert_eq!(
         list(&mut h, 60, 40),
         [
-            "   focal-md                                     2/2 live ▾",
+            "   No workspace                                 2/2 live ▾",
             "",
             "  ● unread                                     1 session",
             "",
@@ -6537,7 +6585,7 @@ async fn session_rows_line_up_with_their_headers_text() {
     assert_eq!(
         list(&mut h, 40, 40),
         [
-            "   focal-md                 2/2 live ▾",
+            "   No workspace             2/2 live ▾",
             "",
             "  ● unread                 1 session",
             "",

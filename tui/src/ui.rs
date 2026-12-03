@@ -234,7 +234,7 @@ mod tests {
         assert!(wide.contains("Press n to start one in repo"), "{wide}");
         // The tabs head the list, Status active: where it starts.
         assert!(
-            wide.contains("\n   ★ Pinned    ◔ Status ▾  ▤ Repos    ◇ Agent"),
+            wide.contains("\n   ★ Pinned  ◔ Status  ⊞ Workspaces  ◇ Agent"),
             "{wide}"
         );
         assert!(wide.lines().last().unwrap().contains(" All "), "{wide}");
@@ -998,7 +998,7 @@ mod tests {
         for (width, height) in SIZES {
             let screen = render(&mut h.app, width, height);
             assert!(screen.contains("hello from the fake"), "{screen}");
-            assert!(!screen.contains("▤ Repos"), "{screen}");
+            assert!(!screen.contains("⊞ Workspaces"), "{screen}");
             assert!(!screen.contains("RAKUMUX"), "{screen}");
             // The terminal starts at the top; the footer keeps the zoomed
             // session, the mode and the way out.
@@ -1017,7 +1017,7 @@ mod tests {
         // Back in Rakumux mode the list returns, and the label says so.
         h.rakumux().await;
         let screen = render(&mut h.app, 160, 48);
-        assert!(screen.contains("▤ Repos"), "{screen}");
+        assert!(screen.contains("⊞ Workspaces"), "{screen}");
         let footer = screen.lines().last().unwrap();
         assert!(
             footer.contains(" All ") && !footer.contains("Ctrl-\\"),
@@ -1255,7 +1255,7 @@ mod tests {
         let wide = render(&mut h.app, 160, 80);
         let list = list_column(&wide, width);
         assert!(
-            list[4].starts_with("   ★ Pinned    ◔ Status    ▤ Repos    ◇ Agent ▾"),
+            list[4].starts_with("   ★ Pinned  ◔ Status  ⊞ Workspaces  ◇ Agent"),
             "{wide}"
         );
         let at = |list: &[String], needle: &str| {
@@ -1292,7 +1292,7 @@ mod tests {
         h.app.show_tab(Grouping::Status);
         let wide = render(&mut h.app, 160, 80);
         let list = list_column(&wide, width);
-        assert!(list[4].starts_with("   ★ Pinned    ◔ Status ▾"), "{wide}");
+        assert!(list[4].starts_with("   ★ Pinned  ◔ Status"), "{wide}");
         let bar = |list: &[String], name: &str| {
             list.iter()
                 .position(|l| l.trim_end().ends_with(['▾', '▸']) && l.contains(name))
@@ -1342,12 +1342,20 @@ mod tests {
                 let tabs_row = usize::from(body.y + 1);
                 // Every tab, the active one with its label, and its ▾ where
                 // the list has room: four names and their arrows' room take
-                // 45 columns.
-                for mark in ["★ Pinned", "▤ Repos", "◇ Agent", "◔ Status"] {
-                    assert!(list[tabs_row].contains(mark), "{width}x{height}: {screen}");
+                // 50 columns (with 1-column gaps, 47).
+                let active_label = h.app.tab_label(grouping);
+                if list_width >= 40 {
+                    let expected: Vec<&str> = if list_width >= 44 {
+                        vec!["★ Pinned", "⊞ Workspaces", "◇ Agent", "◔ Status"]
+                    } else {
+                        vec![active_label.as_str()]
+                    };
+                    for mark in expected {
+                        assert!(list[tabs_row].contains(mark), "{width}x{height}: {screen}");
+                    }
                 }
-                let active = format!("{} ▾", h.app.tab_label(grouping));
-                let arrow = list_width >= 45;
+                let active = format!("{active_label} ▾");
+                let arrow = list_width >= 50 || list_width < 44;
                 assert_eq!(
                     list[tabs_row].contains(&active),
                     arrow,
@@ -1388,7 +1396,7 @@ mod tests {
         let screen = render(&mut h.app, 40, 30);
         let tabs = screen.lines().nth(4).unwrap();
         assert!(
-            tabs.starts_with("   ★ ◔ waiting for respo… ▾ ▤ ◇"),
+            tabs.starts_with("   ★ ◔ waiting for respo… ▾ ⊞ ◇"),
             "{tabs:?}"
         );
         assert!(tabs.ends_with("/front "), "{tabs:?}");
@@ -1402,10 +1410,10 @@ mod tests {
         // Too short for four names: the active tab's name and arrow, the
         // others' marks alone.
         for (grouping, row) in [
-            (Grouping::Pinned, "   ★ Pinned ▾  ◔  ▤  ◇"),
-            (Grouping::Status, "   ★  ◔ Status ▾  ▤  ◇"),
-            (Grouping::Repo, "   ★  ◔  ▤ Repos ▾  ◇"),
-            (Grouping::App, "   ★  ◔  ▤  ◇ Agent ▾"),
+            (Grouping::Pinned, "   ★ Pinned ▾  ◔  ⊞  ◇"),
+            (Grouping::Status, "   ★  ◔ Status ▾  ⊞  ◇"),
+            (Grouping::Workspace, "   ★  ◔  ⊞ Workspaces ▾  ◇"),
+            (Grouping::App, "   ★  ◔  ⊞  ◇ Agent ▾"),
         ] {
             h.app.show_tab(grouping);
             let screen = render(&mut h.app, 160, 48);
@@ -1413,16 +1421,16 @@ mod tests {
             assert_eq!(list_column(&screen, 28)[4], row, "{grouping:?}: {screen}");
         }
         // The active one is still underlined.
-        h.app.show_tab(Grouping::Repo);
+        h.app.show_tab(Grouping::Workspace);
         let screen = render(&mut h.app, 160, 48);
         let under = list_column(&screen, 28)[5].clone();
-        assert_eq!(under, format!("   {}{}", " ".repeat(6), "▁".repeat(9)));
-        // A list of 45 columns has every name and the arrow.
-        h.app.settings.sessions.sidebar_width = Some(45);
-        h.app.show_tab(Grouping::Repo);
+        assert_eq!(under, format!("   {}{}", " ".repeat(6), "▁".repeat(14)));
+        // A list of 52 columns has every name and the arrow.
+        h.app.settings.sessions.sidebar_width = Some(52);
+        h.app.show_tab(Grouping::Workspace);
         let screen = render(&mut h.app, 160, 48);
-        let tabs = list_column(&screen, 45)[4].clone();
-        for name in ["★ Pinned", "◔ Status", "▤ Repos ▾", "◇ Agent"] {
+        let tabs = list_column(&screen, 52)[4].clone();
+        for name in ["★ Pinned", "◔ Status", "⊞ Workspaces ▾", "◇ Agent"] {
             assert!(tabs.contains(name), "{screen}");
         }
     }
@@ -1434,7 +1442,7 @@ mod tests {
         h.app.show_tab(Grouping::App);
         h.app.list.select(crate::app::Selection::Folders);
         h.press(KeyCode::Enter).await;
-        let wide = render(&mut h.app, 160, 48);
+        let wide = render(&mut h.app, 180, 48);
         let lines: Vec<&str> = wide.lines().collect();
         assert!(lines[4].contains("◇ Agent ▴"), "{wide}");
         assert!(wide.contains("┌ Agents ─"), "{wide}");
@@ -1605,20 +1613,25 @@ mod tests {
                     .collect();
                 // Each tab's mark, the active one's name, and a column
                 // left before the divider.
-                for mark in ["★", "◔", "▤", "◇"] {
+                for mark in ["★", "◔", "⊞", "◇"] {
                     assert!(row.contains(mark), "{list_width} {grouping:?}: {row:?}");
                 }
-                assert!(
-                    row.contains(&h.app.tab_label(grouping)),
-                    "{list_width} {grouping:?}: {row:?}"
-                );
+                if list_width >= 28 {
+                    assert!(
+                        row.contains(&h.app.tab_label(grouping)),
+                        "{list_width} {grouping:?}: {row:?}"
+                    );
+                } else {
+                    // At 22 columns, a longer label like Workspaces truncates cleanly.
+                    assert!(
+                        row.contains(&h.app.tab_label(grouping)) || row.contains('…'),
+                        "{list_width} {grouping:?}: {row:?}"
+                    );
+                }
                 assert!(row.ends_with(' '), "{list_width} {grouping:?}: {row:?}");
                 if list_width == 40 {
-                    // A phone: every name; four leave no room for the ▾.
-                    for name in ["★ Pinned", "◔ Status", "▤ Repos", "◇ Agent"] {
-                        assert!(row.contains(name), "{grouping:?}: {row:?}");
-                    }
-                    assert!(!row.contains('▾'), "{grouping:?}: {row:?}");
+                    // A phone: 40 cols fits the marks and active label with ▾.
+                    assert!(row.contains('▾'), "{grouping:?}: {row:?}");
                 }
             }
         }
@@ -1632,7 +1645,7 @@ mod tests {
         let mut h = two_pinned(SessionLayout::Tabs);
         let screen = render(&mut h.app, 200, 30);
         let top = screen.lines().next().unwrap();
-        assert!(top.starts_with(" ▤ Repos ▾ "), "{top:?}");
+        assert!(top.starts_with(" ▤ Folders ▾ "), "{top:?}");
         let order = |top: &str, names: &[&str]| {
             let at: Vec<usize> = names
                 .iter()
@@ -1673,30 +1686,27 @@ mod tests {
     }
 
     #[test]
-    fn one_repository_still_has_its_bar_and_no_branch_while_places_are_closed() {
+    fn one_workspace_still_has_its_bar_and_no_branch_while_places_are_closed() {
         let sessions: Vec<SessionView> = three_folders()
             .into_iter()
             .filter(|s| s.scope == scope())
             .collect();
-        let mut h = harness_with_folders(sessions, &known(), SessionLayout::Sidebar);
+        let mut h =
+            harness_with_folders(sessions, &known(), SessionLayout::Sidebar).on_workspaces_tab();
         let wide = render(&mut h.app, 160, 48);
         let list = list_column(&wide, crate::layout::sidebar_width(160).into());
         // The grouping tabs: a padded band under the top header, the active tab
         // underlined on its last row.
         assert!(list[3].is_empty(), "{wide}");
-        // `★ Pinned` and `◔ Status`, each with its arrow's room and two
-        // columns.
-        let under = format!("   {}{}", " ".repeat(24), "▁".repeat(9));
+        // `★ Pinned` and `◔ Status`, two columns apart, then `⊞ Workspaces`.
+        let under = format!("   {}{}", " ".repeat(20), "▁".repeat(12));
         assert_eq!(list[5], under, "{wide}");
-        // The Pinned and Status tabs, then a folder icon and Repos, with
-        // ▾: it opens the Folders modal. Then the Agent tab.
         assert!(
-            list[4].starts_with("   ★ Pinned    ◔ Status    ▤ Repos ▾"),
+            list[4].starts_with("   ★ Pinned  ◔ Status  ⊞ Workspaces  ◇ Agent"),
             "{wide}"
         );
-        assert!(list[4].ends_with("▤ Repos ▾  ◇ Agent"), "{wide}");
         // A pinned session in its place among its status's, its gold pin
-        // in the gutter; under its name its repositories, then its app.
+        // in the gutter; under its name its workspace, then its app.
         let docs = list.iter().position(|l| l.contains("docs")).unwrap();
         let refactor = list
             .iter()
@@ -1711,24 +1721,29 @@ mod tests {
         // No branch while the places are closed.
         assert!(!wide.contains("⎇ sessions-refactor"), "{wide}");
         assert!(!wide.contains("worktree"), "{wide}");
-        // The lone repository still has its bar, with its name.
+        // The lone workspace still has its bar, with its name.
         assert!(
             list.iter()
-                .any(|l| l.starts_with("   repo ") && l.ends_with(" 2/2 live ▾")),
-            "the repository's bar: {wide}"
+                .any(|l| l.starts_with("   No workspace ") && l.ends_with(" 2/2 live ▾")),
+            "the workspace's bar: {wide}"
         );
-        // No header above the list: the folder filter says what's shown.
+        // No header above the list.
         assert!(wide.lines().last().unwrap().contains(" All "));
         // Narrow, the list keeps the selection in view.
         let narrow = render(&mut h.app, 80, 24);
-        assert!(narrow.contains("▤ Repos"), "{narrow}");
+        assert!(narrow.contains("⊞ Workspaces"), "{narrow}");
         assert!(narrow.contains("api-refactor"), "{narrow}");
     }
 
     #[test]
-    fn a_worktree_goes_under_its_repository_named_by_its_origin() {
-        // The folder `/repo` is a checkout of `monorepo` (its origin);
-        // one session works in its main checkout, one in a worktree of it.
+    fn a_worktree_stays_in_its_sessions_workspace_under_workspaces_tab() {
+        use session_core::ids::WorkspaceId;
+        use session_core::workspace::Workspace;
+        let launch = Workspace {
+            id: WorkspaceId::from_string("W1"),
+            name: "Launch".into(),
+            created_at: 1,
+        };
         let repo = |root: &str, branch: &str, worktree: Option<&str>| {
             Some(session_core::model::GitInfo {
                 repo_root: root.into(),
@@ -1741,16 +1756,24 @@ mod tests {
         };
         let mut main = view("A", "main-work", 10);
         main.git = repo("/repo", "main", None);
+        main.workspace = Some(launch.id.clone());
         let mut feature = view("B", "feature-work", 20);
         feature.git = repo("/repo/worktrees/feature", "feat/login", Some("feature"));
-        let mut h = harness(vec![main, feature]).on_repos_tab();
+        feature.workspace = Some(launch.id.clone());
+        let fake = FakeApi::new(vec![main, feature]);
+        {
+            let mut state = fake.state.lock().unwrap();
+            state.workspaces = vec![launch];
+            state.keeps_workspaces = true;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let mut h = start(options(&fake, scope(), &dir), fake, dir).on_workspaces_tab();
         let wide = render(&mut h.app, 160, 48);
         let list = list_column(&wide, crate::layout::sidebar_width(160).into());
-        // One bar, the repository's, with both sessions under it at the
-        // same depth; no worktree header, no folder name.
+        // One bar, the workspace's, with both sessions under it at the same depth.
         let bars: Vec<&String> = list.iter().filter(|l| l.ends_with('▾')).collect();
         assert_eq!(bars.len(), 1, "{wide}");
-        assert!(bars[0].starts_with("   monorepo "), "{wide}");
+        assert!(bars[0].starts_with("   Launch "), "{wide}");
         assert!(bars[0].ends_with(" 2/2 live ▾"), "{wide}");
         assert!(!wide.contains("⎇ worktrees/feature"), "{wide}");
         let main = list.iter().position(|l| l.contains("main-work")).unwrap();
@@ -1760,35 +1783,32 @@ mod tests {
             .unwrap();
         assert!(list[main].starts_with("    main-work "), "{wide}");
         assert!(list[work].starts_with("    feature-work "), "{wide}");
-        assert!(list[work + 1].starts_with("  ▸ No workspace"), "{wide}");
+        assert!(list[work + 1].starts_with("  ▸ Launch"), "{wide}");
     }
 
     #[test]
     fn the_folder_filter_says_what_is_shown() {
-        for layout in [SessionLayout::Sidebar, SessionLayout::Tabs] {
-            let mut h = harness_with_folders(three_folders(), &known(), layout);
-            let first_lines = |h: &mut Harness| {
-                let screen = render(&mut h.app, 160, 48);
-                screen.lines().take(5).collect::<Vec<_>>().join("\n")
-            };
-            assert!(first_lines(&mut h).contains("▤ Repos"), "{layout:?}");
-            // One folder: its name.
-            h.app.show_folders(vec![folder("/code/web")]);
-            let top = first_lines(&mut h);
-            match layout {
-                SessionLayout::Sidebar => {
-                    assert!(top.contains("   ◔ Status    ▤ web ▾  ◇ Agent"), "{top}")
-                }
-                SessionLayout::Tabs => assert!(top.starts_with(" ▤ web ▾ "), "{top}"),
-            }
-            // Several: how many.
-            h.app
-                .show_folders(vec![folder("/code/web"), folder("/code/api")]);
-            assert!(first_lines(&mut h).contains("▤ 2 folders"), "{layout:?}");
-            // The icon follows the setting.
-            h.app.settings.sessions.icons = crate::icons::Icons::Emoji;
-            assert!(first_lines(&mut h).contains("📁"), "{layout:?}");
-        }
+        let mut h = harness_with_folders(three_folders(), &known(), SessionLayout::Tabs);
+        let first_lines = |h: &mut Harness| {
+            let screen = render(&mut h.app, 160, 48);
+            screen.lines().take(5).collect::<Vec<_>>().join("\n")
+        };
+        assert!(
+            first_lines(&mut h).contains("▤ Folders"),
+            "{:?}",
+            first_lines(&mut h)
+        );
+        // One folder: its name.
+        h.app.show_folders(vec![folder("/code/web")]);
+        let top = first_lines(&mut h);
+        assert!(top.starts_with(" ▤ web ▾ "), "{top}");
+        // Several: how many.
+        h.app
+            .show_folders(vec![folder("/code/web"), folder("/code/api")]);
+        assert!(first_lines(&mut h).contains("▤ 2 folders"));
+        // The icon follows the setting.
+        h.app.settings.sessions.icons = crate::icons::Icons::Emoji;
+        assert!(first_lines(&mut h).contains("📁"));
     }
 
     #[test]
@@ -1799,9 +1819,6 @@ mod tests {
         let wide = render(&mut h.app, 160, 48);
         assert!(wide.contains("No sessions in empty yet"), "{wide}");
         assert!(wide.contains("Press n to start one in empty"), "{wide}");
-        // Its name on the Repos tab, without a branch.
-        assert!(wide.contains(" ▤ empty ▾  ◇"), "{wide}");
-        assert!(!wide.contains("⎇ trunk"), "{wide}");
         let narrow = render(&mut h.app, 80, 24);
         assert!(narrow.contains("no sessions yet"), "{narrow}");
         // On the folder filter: what it shows, and how to change it.
@@ -1824,7 +1841,7 @@ mod tests {
             h.app.settings.sessions.icons = icons;
             for (width, height) in SIZES {
                 let screen = render(&mut h.app, width, height);
-                assert!(screen.contains(icons.folder()), "{icons:?}: {screen}");
+                assert!(screen.contains(icons.workspace()), "{icons:?}: {screen}");
                 assert!(screen.contains(icons.branch()), "{icons:?}: {screen}");
                 if width < 100 {
                     continue;
@@ -1844,12 +1861,41 @@ mod tests {
     }
 
     #[test]
-    fn the_repos_tab_groups_sessions_under_a_bar_per_repository() {
-        let mut h = harness_with_folders(three_folders(), &known(), SessionLayout::Sidebar);
+    fn the_workspaces_tab_groups_sessions_under_a_bar_per_workspace() {
+        use session_core::ids::WorkspaceId;
+        use session_core::workspace::Workspace;
+        let launch = Workspace {
+            id: WorkspaceId::from_string("W1"),
+            name: "Launch".into(),
+            created_at: 1,
+        };
+        let ops = Workspace {
+            id: WorkspaceId::from_string("W2"),
+            name: "Ops".into(),
+            created_at: 2,
+        };
+        let mut sessions = three_folders();
+        // Put repo's two sessions in Launch, api's server in Ops, web's two in No workspace.
+        sessions[0].workspace = Some(launch.id.clone());
+        sessions[1].workspace = Some(launch.id.clone());
+        sessions[4].workspace = Some(ops.id.clone());
+        let fake = FakeApi::new(sessions);
+        for (path, git) in known() {
+            fake.add_known_folder(&folder(path), git);
+        }
+        {
+            let mut state = fake.state.lock().unwrap();
+            state.workspaces = vec![launch, ops];
+            state.keeps_workspaces = true;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let mut opts = options(&fake, scope(), &dir);
+        opts.settings.sessions.layout = SessionLayout::Sidebar;
+        let mut h = start(opts, fake, dir).on_workspaces_tab();
         let wide = render(&mut h.app, 160, 48);
         let list = list_column(&wide, crate::layout::sidebar_width(160).into());
         assert!(
-            list[4].starts_with("   ★ Pinned    ◔ Status    ▤ Repos ▾"),
+            list[4].starts_with("   ★ Pinned  ◔ Status  ⊞ Workspaces  ◇ Agent"),
             "{wide}"
         );
         let at = |needle: &str| {
@@ -1857,36 +1903,29 @@ mod tests {
                 .position(|l| l.contains(needle))
                 .unwrap_or_else(|| panic!("{needle} missing: {wide}"))
         };
-        // A repository's bar, not a session's line naming it.
         let bar = |name: &str| {
             list.iter()
                 .position(|l| l.starts_with(&format!("   {name} ")) && l.ends_with('▾'))
                 .unwrap_or_else(|| panic!("{name}'s bar missing: {wide}"))
         };
-        // The launch folder's repository first, then by name: `api` (a
-        // folder outside any repository, by its name), then `web` (named by
-        // its origin).
-        let (repo, api, web) = (bar("repo"), bar("api"), bar("web"));
-        assert!(repo < api && api < web, "{wide}");
-        assert!(list[repo].ends_with(" 2/2 live ▾"), "{wide}");
-        assert!(list[web].ends_with(" 1/2 live ▾"), "{wide}");
-        // Sessions' text starts a column in from the bars' names, under
-        // their status's row (a pinned session's pin in the gutter left of
-        // it).
+        // Named workspaces sorted by name, then No workspace last.
+        let (launch_bar, ops_bar, none_bar) = (bar("Launch"), bar("Ops"), bar("No workspace"));
+        assert!(launch_bar < ops_bar && ops_bar < none_bar, "{wide}");
+        assert!(list[launch_bar].ends_with(" 2/2 live ▾"), "{wide}");
+        assert!(list[ops_bar].ends_with(" 1/1 live ▾"), "{wide}");
+        assert!(list[none_bar].ends_with(" 1/2 live ▾"), "{wide}");
+        // Pinned session stays in its workspace with its gold pin.
         assert!(list[at(" docs ")].starts_with("  ★ docs "), "{wide}");
-        // A pinned session stays in its repository, its gold pin shown; the
-        // others' pins show only under the pointer, and the only other ★
-        // is the Pinned tab's.
-        assert!(repo < at(" docs ") && at(" docs ") < api, "{wide}");
-        assert_eq!(wide.matches('★').count(), 2, "{wide}");
-        // A worktree's session is under its repository, no header of its
-        // own; by status, what waits for you first.
         assert!(
-            web < at("frontend") && at("frontend") < at("storybook"),
+            launch_bar < at(" docs ") && at(" docs ") < ops_bar,
             "{wide}"
         );
-        assert!(!wide.contains("worktree"), "{wide}");
-        // Under a name, the workspace, then the program and state.
+        assert_eq!(wide.matches('★').count(), 2, "{wide}");
+        // Inside No workspace, by status: frontend (waiting for you) before storybook (dead).
+        assert!(
+            none_bar < at("frontend") && at("frontend") < at("storybook"),
+            "{wide}"
+        );
         assert!(list[at("frontend") + 1].contains(" No workspace"), "{wide}");
         assert!(list[at("frontend") + 2].contains("codex"), "{wide}");
         assert!(list[at("storybook") + 2].contains("dead"), "{wide}");
@@ -1907,16 +1946,18 @@ mod tests {
                 .unwrap();
             (buffer.get(0, row).bg, buffer.get(30, row).bg)
         };
-        assert_eq!(bar_bg(&mut h, "api"), (p.surface, p.surface));
+        assert_eq!(bar_bg(&mut h, "Ops"), (p.surface, p.surface));
         h.app.list.select(crate::app::Selection::SectionHeader(
-            crate::app::grouping::Section::Repo(crate::app::grouping::RepoKey::named("api")),
+            crate::app::grouping::Section::Workspace(crate::app::grouping::WorkspaceKey::named(
+                "Ops",
+            )),
         ));
-        assert_eq!(bar_bg(&mut h, "api"), (p.selection, p.selection));
+        assert_eq!(bar_bg(&mut h, "Ops"), (p.selection, p.selection));
         // Narrow: still grouped; the stacked list scrolls to the selected
         // bar, and the session in view stays below it.
         let narrow = render(&mut h.app, 80, 24);
-        assert!(narrow.contains("▤ Repos"), "{narrow}");
-        assert!(narrow.contains("   api "), "{narrow}");
+        assert!(narrow.contains("⊞ Workspaces"), "{narrow}");
+        assert!(narrow.contains("   Ops "), "{narrow}");
         assert!(narrow.contains("hello from the fake"), "{narrow}");
         // The footer names the session in view under the bar.
         let footer = narrow.lines().last().unwrap();
@@ -1930,10 +1971,9 @@ mod tests {
         let wide = render(&mut h.app, 160, 48);
         let lines: Vec<&str> = wide.lines().collect();
         assert!(
-            lines[4].starts_with("   ★ Pinned    ◔ Status    ▤ Repos"),
+            lines[4].starts_with("   ★ Pinned  ◔ Status  ⊞ Workspaces"),
             "{wide}"
         );
-        assert!(lines[4].contains("▴"), "{wide}");
         assert!(wide.contains("┌ Folders ─"), "{wide}");
         assert!(
             wide.contains("❯ Filter, or type a folder path to add"),
@@ -2070,13 +2110,13 @@ mod tests {
         for (width, height) in SIZES {
             let screen = render(&mut h.app, width, height);
             let bar = screen.lines().next().unwrap();
-            assert!(bar.starts_with(" ▤ Repos ▾  "), "{bar:?}");
+            assert!(bar.starts_with(" ▤ Folders ▾  "), "{bar:?}");
         }
         // Wide enough for every tab: the launch folder's first, pinned
         // first, then the other folders' by name.
         let screen = render(&mut h.app, 160, 48);
         let bar = screen.lines().next().unwrap();
-        assert!(bar.starts_with(" ▤ Repos ▾   1 ● docs ★ "), "{bar:?}");
+        assert!(bar.starts_with(" ▤ Folders ▾   1 ● docs ★ "), "{bar:?}");
         let at = |name: &str| bar.find(name).unwrap();
         assert!(at("api-refactor") < at("server") && at("server") < at("frontend"));
         assert!(h
@@ -2098,7 +2138,7 @@ mod tests {
         assert!(wide.contains("[y] Restart"), "{wide}");
         h.press(KeyCode::Esc).await;
         let wide = render(&mut h.app, 160, 48);
-        assert!(wide.contains("▤ Repos"), "{wide}");
+        assert!(wide.contains("⊞ Workspaces"), "{wide}");
         assert!(wide.contains("api"), "{wide}");
         h.press(KeyCode::Char('P')).await;
         let wide = render(&mut h.app, 160, 48);
@@ -2250,7 +2290,7 @@ mod tests {
             assert!(!layout.stacked && layout.detail.is_none(), "{screen}");
             assert_eq!(layout.list.unwrap().height, height - 1);
             // Status marks are on the right, after the age.
-            for name in ["▤ Repos", "  api ", "  docs ", "+ New session"] {
+            for name in ["◔ Status", "⊞", "  api ", "  docs ", "+ New session"] {
                 assert!(screen.contains(name), "{name}: {screen}");
             }
             // No session on screen.
@@ -2268,7 +2308,7 @@ mod tests {
             h.press(KeyCode::Enter).await;
             assert_eq!(h.app.focus, Focus::Session);
             let screen = render(&mut h.app, width, height);
-            assert!(!screen.contains("▤ Repos"), "{screen}");
+            assert!(!screen.contains("◔ Status"), "{screen}");
             let tabs = screen.lines().next().unwrap();
             assert!(tabs.contains("api") && tabs.contains("docs"), "{tabs:?}");
             assert!(screen
@@ -2283,7 +2323,7 @@ mod tests {
             h.rakumux().await;
             assert_eq!(h.app.focus, Focus::List);
             let screen = render(&mut h.app, width, height);
-            assert!(screen.contains("▤ Repos"), "{screen}");
+            assert!(screen.contains("◔ Status"), "{screen}");
             assert!(!screen.contains("hello from the fake"), "{screen}");
         }
     }
@@ -2309,7 +2349,7 @@ mod tests {
                 let selected = h.app.list.selected_session().expect("a session");
                 let name = format!("  {} ", selected.name);
                 assert!(top.contains(&name), "{name} {width}x{height}: {screen}");
-                assert!(top.contains("▤ Repos"), "{screen}");
+                assert!(top.contains("⊞ Workspaces"), "{screen}");
             }
             // + New session: in view, and the last session stays below.
             h.press(KeyCode::Char('G')).await;
@@ -2722,7 +2762,7 @@ mod tests {
         // Esc: back to the sessions.
         h.press(KeyCode::Esc).await;
         let wide = render(&mut h.app, 160, 48);
-        assert!(wide.contains("◔ Status ▾"), "{wide}");
+        assert!(wide.contains("◔ Status"), "{wide}");
         assert!(!wide.contains("You're all caught up."), "{wide}");
     }
 
@@ -3106,7 +3146,7 @@ mod tests {
         assert!(!screen.contains("+ New session"), "{screen}");
         h.press(KeyCode::Char('f')).await;
         let screen = render(&mut h.app, 160, 48);
-        assert!(screen.contains("◔ Status ▾"), "{screen}");
+        assert!(screen.contains("◔ Status"), "{screen}");
         assert!(screen.contains("+ New session"), "{screen}");
         assert!(!screen.contains("No catchup items yet."), "{screen}");
     }

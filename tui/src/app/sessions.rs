@@ -778,7 +778,7 @@ impl App {
             return;
         };
         let filter = self.list.folder_filter();
-        let folder_tab = matches!(self.list.grouping(), Grouping::Folder | Grouping::Repo);
+        let folder_tab = self.list.grouping() == Grouping::Folder;
         if folder_tab && !filter.is_empty() && !filter.contains(&folder) {
             let mut folders = filter.to_vec();
             folders.push(folder);

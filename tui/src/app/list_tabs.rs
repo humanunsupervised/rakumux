@@ -1,10 +1,10 @@
-//! The tabs on the session list's top row (Pinned, Status, Repos and Agent;
-//! `grouping`) and the App and Status modals. ←/→, or a click, switch tabs;
+//! The tabs on the session list's top row (Pinned, Status, Workspaces and Agent;
+//! `grouping`) and the Workspaces, App and Status modals. ←/→, or a click, switch tabs;
 //! Enter on the top row, or a click on the active tab, opens the active
-//! tab's modal (the Folders modal for All folders, `folders.rs`). Choosing
+//! tab's modal (the Folders modal for Folders, `folders.rs`). Choosing
 //! one gives the list the keys back from the feed (`feed/pane.rs`).
-//! The App and Status modals list All apps (All statuses), then each app
-//! (status) with its sessions; typing narrows the rows, Tab (Space, while
+//! The Workspaces, App and Status modals list All workspaces (All agents, All statuses), then each
+//! workspace (app, status) with its sessions; typing narrows the rows, Tab (Space, while
 //! nothing is typed) ticks several, Enter shows the one under the cursor
 //! (after ticking, the ticked ones) and makes the tab active, Esc closes
 //! without changes.
@@ -16,21 +16,16 @@ use super::App;
 
 impl App {
     /// What a tab of the top row says. The active one names its filter:
-    /// All folders, `web` or `3 folders`; App, `claude` or `2 apps`; Status,
+    /// Workspaces, `Launch` or `2 workspaces`; Agent, `claude` or `2 agents`; Status,
     /// `working` or `2 statuses`. The others say what the list shows of them
-    /// while they're inactive: Folders, App, Status.
+    /// while they're inactive: Pinned, Status, Workspaces, Agent.
     pub fn tab_label(&self, grouping: Grouping) -> String {
         if self.list.grouping() != grouping {
             return grouping.name().into();
         }
         match grouping {
-            // The Repos tab names its folder filter, as the Folders tab did.
             Grouping::Folder => self.folder_label(),
-            Grouping::Repo => match self.list.folder_filter() {
-                [] => grouping.name().into(),
-                _ => self.folder_label(),
-            },
-            Grouping::App | Grouping::Status | Grouping::Pinned => {
+            Grouping::Workspace | Grouping::App | Grouping::Status | Grouping::Pinned => {
                 match self.list.section_filter(grouping).as_slice() {
                     [] => grouping.name().into(),
                     [only] => only.label().into(),
@@ -81,17 +76,17 @@ impl App {
     /// Enter on the top row, or a click on the active tab: its modal.
     pub fn open_tab_picker(&mut self) {
         match self.list.grouping() {
-            Grouping::Folder | Grouping::Repo => self.open_folder_picker(),
+            Grouping::Folder => self.open_folder_picker(),
             grouping => self.open_section_picker(grouping, None),
         }
     }
 
-    /// The App or Status modal, ticked like its filter, the cursor on
-    /// `focus` (else the filter's first, else All).
+    /// The Workspaces, App or Status modal, ticked like its filter, the cursor
+    /// on `focus` (else the filter's first, else All).
     pub fn open_section_picker(&mut self, grouping: Grouping, focus: Option<Section>) {
         match grouping {
-            Grouping::Folder | Grouping::Repo => return self.open_folder_picker(),
-            Grouping::App | Grouping::Status | Grouping::Pinned => {}
+            Grouping::Folder => return self.open_folder_picker(),
+            Grouping::Workspace | Grouping::App | Grouping::Status | Grouping::Pinned => {}
         }
         let filter = self.list.section_filter(grouping);
         let focus = match focus.or_else(|| filter.first().cloned()) {
@@ -102,8 +97,8 @@ impl App {
         self.refilter_section_picker(Some(&focus));
     }
 
-    /// What the modal lists: every app (status) that has sessions and the
-    /// filter's, in display order. Status lists every status but
+    /// What the modal lists: every workspace (app, status) that has sessions
+    /// and the filter's, in display order. Status lists every status but
     /// `unknown`, sessions or not, so one that nothing is in yet can be
     /// picked (to see sessions as they get there).
     pub fn picker_sections(&self, grouping: Grouping) -> Vec<Section> {
@@ -114,13 +109,13 @@ impl App {
                 .copied()
                 .map(Section::Status)
                 .collect(),
-            Grouping::Folder | Grouping::Repo | Grouping::App | Grouping::Pinned => Vec::new(),
+            Grouping::Folder | Grouping::Workspace | Grouping::App | Grouping::Pinned => Vec::new(),
         };
         let listed = self
             .list
             .sessions()
             .iter()
-            .filter_map(|s| Section::of(grouping, s));
+            .filter_map(|s| self.list.section_of(grouping, s));
         for section in listed.chain(self.list.section_filter(grouping)) {
             if !sections.contains(&section) {
                 sections.push(section);
