@@ -2177,8 +2177,7 @@ Tabs.
 
 **Workspaces.** With a daemon that has `workspaces`, the left column's Workspaces tab names the one
 shown after a chevron, and nothing else (`▾ Launch`, `▴` while its menu is open; cut short of room; `All` for All workspaces): All workspaces (every session), a workspace, or No workspace (the sessions in
-none). A click on it (`App::click_left_tab`; from the Inbox, Heartbeats or a session it shows the sessions
-too) opens the workspaces menu as a popover right under it (`components/workspaces.rs`, `popover`): a
+none). A click on it (`App::click_left_tab`, `click_workspaces_tab`) switches to the sessions tab when coming from Catchup or Heartbeats without opening the menu, and when already on Workspaces opens the workspaces menu as a popover right under it (`components/workspaces.rs`, `popover`): a
 row each with its sessions' count, the one shown ticked; Enter or a click switches the sessions
 listed, a click off it or Esc closes it. The Inbox and Heartbeats go across workspaces. The Tabs layout
 has no column: there `⊞` (the menu, as a modal) and a button per view (`Hit::WorkspaceTab`) are in

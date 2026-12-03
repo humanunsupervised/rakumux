@@ -99,27 +99,27 @@ new-session flow, and code boundaries.
   display order = enum order; `saved_name` keeps the old `status:done`/`status:idle` keys), `Section`
   (an app or a status) and `sort_sections` (agents first, then programs, then `shell`, by name).
   `is_shell` is the one shell list (`format.rs` uses it too).
-- `feed/`: the agent feed (`FeedStore`: state only, entries newest first by `finished_at`,
-  capped at 500, the selection kept by id, the reply's scroll, `reading` (the selected reply
-  read whole in the cards' place), the service's generation and revision, and the ids that were
-  on screen: `mark_seen`, `unseen` counts the rest that finished after the window started) and
-  `pane.rs`, which puts it on the left column's Inbox tab (`left.rs`, below): `feed_has_keys` and
-  `feed_shown` are the column's on that tab; `feed_columns` puts the reply beside the cards from
-  100 columns in the Tabs layout; `toggle_feed` (`f`, the footer's `FooterKey::Feed`, Settings'
-  `KeyAction::Feed`) is `toggle_left_tab(Inbox)`; `feed_back` is the feed's Esc. It polls `AccountAccess::feed` off the UI thread every 2 s while
+- `feed/`: Catchup (`FeedStore`: state only, entries newest first by `finished_at`,
+  capped at 500, deduplicated to the latest card per `(machine, session_id)` in `latest_cards()`,
+  partitioned into `CatchupFilter::Unread` and `CatchupFilter::Read` via `read_keys`,
+  the selection kept by card key, the card body's `scroll`, the service's generation and revision,
+  and the ids that were on screen: `mark_seen`, `unseen` counts the rest that finished after the
+  window started) and `pane.rs`, which puts it on the left column's Catchup tab (`LeftTab::Inbox`,
+  `left.rs`, below): `feed_has_keys` and `feed_shown` are the column's on that tab; `toggle_feed`
+  (`f`, the footer's `FooterKey::Feed`, Settings' `KeyAction::Feed`) is `toggle_left_tab(Inbox)`;
+  `feed_back` is the feed's Esc. It polls `AccountAccess::feed` off the UI thread every 2 s while
   on screen, and every 10 s as a background read while the account's feed is on, so
-  `feed_unseen` can count for the footer and the Inbox tab (again at once while `more`). Its keys
-  (`feed_key`: ←/→ and `h` do nothing, `l` is Enter, ↑/↓ scroll a reply being read, Space
-  expands the selected card in the list, `toggle_feed_expand`; `Hit::FeedExpand` is its
-  `▾ more`/`▴ less`, `click_feed_expand`) and Enter
-  (`open_feed_entry`: read the reply whole; from there, or beside the cards, a reply whose
-  session is listed here goes into it under the grouping the sessions last had, one from
-  another machine says where it runs). A reply on screen whole brings its whole turn
+  `feed_unseen` can count for the footer and the Catchup tab (again at once while `more`). Its
+  keys (`feed_key`: `←`/`→` or `h`/`l` step cards, `↑`/`↓` or `j`/`k` scroll the card body,
+  `Tab` toggles Unread/Read, `u` keeps unread / marks unread from Read, `d`/Space marks read,
+  `r` replies inline and marks read on send, `Enter`/`i` opens the card's session via
+  `go_into_feed_session`). The active card fetches its full turn
   (`AccountAccess::feed_turn`, off the UI thread, the rest asked for at once while `next`;
   `FeedStore` keeps the last 20 turns, `TurnState`), drawn in order by
   `components::feed::turn_lines` (`›` prompts, quiet reasoning, `●` tool calls with the first
-  lines of their output). `components/feed.rs::draw_feed` draws the cards, or
-  the reply under a `‹` row.
+  lines of their output). `components/feed.rs::draw_feed` draws the Unread/Read switcher, card
+  stepper, rounded card with inline reply bar and `Keep unread` / `Read` CTAs, and centered empty
+  state.
 - `left.rs`: the left column's tabs (`LeftTab`: Sessions, shown as Workspaces, Inbox, Heartbeats; `App::left_tab`, this
   window's, Workspaces at every start) and `keys_panel`, what has Rakumux mode's keys instead of the
   sessions (`drawer::Panel`: the drawer, else the column's Inbox or Heartbeats on screen). `left_pane` is
@@ -219,8 +219,9 @@ new-session flow, and code boundaries.
   App and Status modals' rows (`Hit::FolderRow`, `Hit::SectionRow`), and the footer's
   label (`Hit::ModeBadge`: `enter_rakumux_mode` / `return_to_session`) and key hints
   (`Hit::FooterKey`: what the keys do), the left column's tabs (`Hit::LeftTab`), their `«` and the hidden column's rail
-  (`Hit::HideList`, `Hit::ShowList`: `toggle_list`, in either mode), and the feed (`Hit::FeedEntry`
-  selects a card, a second click opens it; `Hit::FeedBack`, `Hit::FeedReply`, `Hit::LeftPane` anywhere else on it), rtop
+  (`Hit::HideList`, `Hit::ShowList`: `toggle_list`, in either mode), and Catchup (`Hit::FeedFilter`,
+  `Hit::FeedPrev`, `Hit::FeedNext`, `Hit::FeedOpenSession`, `Hit::FeedReply`, `Hit::FeedKeepUnread`,
+  `Hit::FeedMarkRead`, `Hit::FeedBack`, `Hit::LeftPane` anywhere else on it), rtop
   (`Hit::RtopRow`, `Hit::Drawer`) and the Tabs layout's `Hit::PanelTab`: a click on one gives it
   the keys. The divider drags side to side, or up and down when
   stacked; the line left of the docked drawer (`Screen::feed_divider`) drags side to side.
