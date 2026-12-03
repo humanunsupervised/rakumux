@@ -164,6 +164,9 @@ impl App {
         if self.left_tab != tab {
             self.left_tab = tab;
             self.feed.reading = false;
+            if tab == LeftTab::Inbox {
+                self.feed.scroll_to_bottom();
+            }
             self.hovered_row = None;
             self.hovered_place = None;
         }

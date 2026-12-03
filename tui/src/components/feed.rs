@@ -701,7 +701,10 @@ fn draw_catchup_card(
 
     let total = body_lines.len();
     let room = body_h as usize;
-    let scroll = app.feed.scroll.min(total.saturating_sub(room));
+    let max_scroll = total.saturating_sub(room);
+    app.feed.set_max_scroll(max_scroll);
+    let from_bottom = app.feed.scroll.min(max_scroll);
+    let scroll = max_scroll.saturating_sub(from_bottom);
     let visible: Vec<Line<'static>> = body_lines.into_iter().skip(scroll).take(room).collect();
     f.render_widget(Paragraph::new(visible), body_rect);
 

@@ -612,14 +612,18 @@ async fn enter_reads_a_reply_in_the_pane_and_again_goes_into_its_session() {
     h.app.show_tab(Grouping::App);
     show_feed(&mut h).await;
     assert_eq!(ids(&h.app.feed), ["R", "L"]);
-    // ↓ scrolls the active card, gg goes back to its top.
+    // Catchup cards start scrolled at the bottom (`scroll == 0`); ↑ scrolls up, ↓ back to bottom,
+    // and gg jumps to the top.
     assert!(h.app.feed_reply_shown());
-    h.press(KeyCode::Down).await;
+    assert_eq!(h.app.feed.scroll, 0);
+    h.press(KeyCode::Up).await;
     assert_eq!(h.app.feed.scroll, 1);
     assert_eq!(h.app.feed.selected_index(), Some(0));
-    h.press(KeyCode::Char('g')).await;
-    h.press(KeyCode::Char('g')).await;
+    h.press(KeyCode::Down).await;
     assert_eq!(h.app.feed.scroll, 0);
+    h.press(KeyCode::Char('g')).await;
+    h.press(KeyCode::Char('g')).await;
+    assert_eq!(h.app.feed.scroll, usize::MAX);
     // Enter on a remote card says it runs elsewhere.
     h.press(KeyCode::Enter).await;
     assert_eq!(h.app.focus, Focus::List);
@@ -1565,19 +1569,19 @@ async fn the_inbox_has_a_scrollbar_when_its_cards_overflow() {
     account.queue_feed(page(2, 1, vec![long], false));
     tick(&mut h, Duration::from_secs(3));
     let lines = feed_lines(&mut h);
-    let top_thumb = lines
-        .iter()
-        .position(|l| l.contains('▐'))
-        .unwrap_or_else(|| panic!("expected scrollbar thumb:\n{lines:#?}"));
-    for _ in 0..400 {
-        h.press(KeyCode::Down).await;
-    }
-    let scrolled = feed_lines(&mut h);
-    let bottom_thumb = scrolled
+    let bottom_thumb = lines
         .iter()
         .rposition(|l| l.contains('▐'))
+        .unwrap_or_else(|| panic!("expected scrollbar thumb:\n{lines:#?}"));
+    for _ in 0..400 {
+        h.press(KeyCode::Up).await;
+    }
+    let scrolled = feed_lines(&mut h);
+    let top_thumb = scrolled
+        .iter()
+        .position(|l| l.contains('▐'))
         .unwrap_or_else(|| panic!("expected scrolled thumb:\n{scrolled:#?}"));
-    assert!(bottom_thumb > top_thumb, "{top_thumb} -> {bottom_thumb}");
+    assert!(bottom_thumb > top_thumb, "{bottom_thumb} -> {top_thumb}");
 }
 
 #[test]

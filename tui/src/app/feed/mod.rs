@@ -14,6 +14,7 @@ mod reply;
 #[cfg(test)]
 mod tests;
 
+use std::cell::Cell;
 use std::cmp::Reverse;
 use std::collections::{HashSet, VecDeque};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -219,8 +220,10 @@ pub struct FeedStore {
     read_keys: HashSet<String>,
     /// The selected card's key ([`Card::key`]); `None` selects the newest.
     selected: Option<String>,
-    /// Rows of the selected reply scrolled past.
+    /// Rows scrolled up from the bottom of the selected Catchup card (`0` = at the bottom).
     pub scroll: usize,
+    /// Last drawn maximum scroll offset (`total - room`) for the active card.
+    max_scroll: Cell<Option<usize>>,
     /// The selected reply is read whole in the cards' place (Enter on a
     /// card; Esc goes back to them).
     pub reading: bool,
@@ -268,6 +271,7 @@ impl FeedStore {
             read_keys: HashSet::new(),
             selected: None,
             scroll: 0,
+            max_scroll: Cell::new(None),
             reading: false,
             busy: false,
             due: None,
@@ -418,7 +422,7 @@ impl FeedStore {
         if self.filter != filter {
             self.filter = filter;
             self.selected = None;
-            self.scroll = 0;
+            self.scroll_to_bottom();
             self.reading = false;
         }
     }
@@ -495,7 +499,7 @@ impl FeedStore {
     }
 
     fn reconcile_selection_after_move(&mut self, before_index: Option<usize>) {
-        self.scroll = 0;
+        self.scroll_to_bottom();
         let deck = self.cards();
         if deck.is_empty() {
             self.selected = None;
@@ -603,7 +607,7 @@ impl FeedStore {
             self.entries.clear();
             self.open.clear();
             self.replies.clear();
-            self.scroll = 0;
+            self.scroll_to_bottom();
             self.visible_limit = PAGE_SIZE;
             self.has_older = page.has_older;
             self.fetched_older = false;
@@ -809,7 +813,7 @@ impl FeedStore {
         self.selected_card().and_then(|card| card.entry())
     }
 
-    /// Select the card at `index` (clamped); it's read from the top.
+    /// Select the card at `index` (clamped); it starts scrolled to the bottom.
     pub fn select(&mut self, index: usize) {
         let cards = self.cards();
         let Some(last) = cards.len().checked_sub(1) else {
@@ -817,7 +821,7 @@ impl FeedStore {
         };
         let key = cards[index.min(last)].key();
         if self.selected.as_ref() != Some(&key) {
-            self.scroll = 0;
+            self.scroll_to_bottom();
         }
         self.selected = Some(key);
     }
@@ -828,10 +832,34 @@ impl FeedStore {
         self.select((current + delta).max(0) as usize);
     }
 
-    /// Scroll the selected reply `delta` rows (down when positive), never
-    /// above its top; drawing stops it at its end.
+    /// Record the active card's maximum scrollable distance from the last draw.
+    pub fn set_max_scroll(&self, max: usize) {
+        self.max_scroll.set(Some(max));
+    }
+
+    /// Anchor the active card at its bottom (`0` rows up from the bottom).
+    pub fn scroll_to_bottom(&mut self) {
+        self.scroll = 0;
+        self.max_scroll.set(None);
+    }
+
+    /// Jump to the top of the active card (`gg` / `Home`).
+    pub fn scroll_to_top(&mut self) {
+        self.scroll = self.max_scroll.get().unwrap_or(usize::MAX);
+    }
+
+    /// Scroll the selected card `delta` rows (positive = down toward bottom,
+    /// negative = up toward top), clamped between bottom (`0`) and top.
     pub fn scroll_by(&mut self, delta: isize) {
-        self.scroll = (self.scroll as isize + delta).max(0) as usize;
+        match self.max_scroll.get() {
+            Some(max) => {
+                let current = self.scroll.min(max) as isize;
+                self.scroll = (current - delta).clamp(0, max as isize) as usize;
+            }
+            None => {
+                self.scroll = (self.scroll as isize - delta).max(0) as usize;
+            }
+        }
     }
 
     /// Forget everything (the account signed out elsewhere) but what was

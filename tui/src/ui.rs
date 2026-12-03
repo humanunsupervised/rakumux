@@ -3048,6 +3048,56 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn catchup_card_starts_scrolled_at_the_bottom_and_resets_when_reopened() {
+        use rakumux_sensagent::feed::FeedStatus;
+        let body = (1..=40)
+            .map(|n| format!("Response line {n:02}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut long_reply = reply("R1", "S1", "api", "lab", 1, &body);
+        long_reply.prompt = Some(rakumux_sensagent::feed::FeedPrompt {
+            id: "P1".into(),
+            text: "Very first prompt line".into(),
+            truncated: false,
+            at: Some(1_000),
+        });
+        let mut h = feed_harness(
+            crate::app::testing::FakeAccount::with_feed(),
+            Some(feed_page(FeedStatus::Ready, vec![long_reply])),
+        );
+        // Opening Catchup immediately displays the bottom of the last response.
+        let initial = render(&mut h.app, 120, 26);
+        assert!(
+            initial.contains("Response line 40"),
+            "should start at bottom:\n{initial}"
+        );
+        assert!(
+            !initial.contains("Very first prompt line"),
+            "top prompt should be scrolled above viewport:\n{initial}"
+        );
+        // `gg` jumps to the top of the card to read the prompt.
+        h.press(KeyCode::Char('g')).await;
+        h.press(KeyCode::Char('g')).await;
+        let at_top = render(&mut h.app, 120, 26);
+        assert!(
+            at_top.contains("Very first prompt line"),
+            "gg should show top prompt:\n{at_top}"
+        );
+        assert!(
+            !at_top.contains("Response line 40"),
+            "bottom line should be below viewport:\n{at_top}"
+        );
+        // Leaving Catchup and coming back starts at the bottom again.
+        h.press(KeyCode::Char('f')).await;
+        h.press(KeyCode::Char('f')).await;
+        let reopened = render(&mut h.app, 120, 26);
+        assert!(
+            reopened.contains("Response line 40"),
+            "reopening Catchup should start at bottom again:\n{reopened}"
+        );
+    }
+
+    #[tokio::test]
     async fn f_shows_the_inbox_in_the_sessions_place_and_again_brings_them_back() {
         let mut h = feed_harness(crate::app::testing::FakeAccount::with_feed(), None);
         let screen = render(&mut h.app, 160, 48);

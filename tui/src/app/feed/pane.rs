@@ -356,7 +356,7 @@ impl App {
 
     /// `gg` and Home while Catchup has the keys: scroll to the top of the card.
     pub fn feed_to_top(&mut self) {
-        self.feed.scroll = 0;
+        self.feed.scroll_to_top();
     }
 
     /// Select the card `delta` along (the newest first).

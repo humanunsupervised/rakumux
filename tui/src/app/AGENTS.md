@@ -102,7 +102,8 @@ new-session flow, and code boundaries.
 - `feed/`: Catchup (`FeedStore`: state only, entries newest first by `finished_at`,
   capped at 500, deduplicated to the latest card per `(machine, session_id)` in `latest_cards()`,
   partitioned into `CatchupFilter::Unread` and `CatchupFilter::Read` via `read_keys`,
-  the selection kept by card key, the card body's `scroll`, the service's generation and revision,
+  the selection kept by card key, the card body's `scroll` (rows up from the bottom; `0` anchors
+  at the bottom so cards open showing the end of the latest response), the service's generation and revision,
   and the ids that were on screen: `mark_seen`, `unseen` counts the rest that finished after the
   window started) and `pane.rs`, which puts it on the left column's Catchup tab (`LeftTab::Inbox`,
   `left.rs`, below): `feed_has_keys` and `feed_shown` are the column's on that tab; `toggle_feed`
