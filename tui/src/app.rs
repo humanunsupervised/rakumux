@@ -198,17 +198,21 @@ pub enum Hit {
     /// A tab on the list's top row: activates it, or opens its modal when
     /// it's the active one.
     ListTab(grouping::Grouping),
-    /// A card in the feed (its index, newest first): focuses the feed and
-    /// selects it, or opens it as Enter does when it's selected already (at
-    /// once on a phone).
-    FeedEntry(usize),
-    /// A card's `▾ more` (`▴ less`) on its bottom border (its index): shows
-    /// it whole in the list, or back at its usual height.
-    FeedExpand(usize),
-    /// The Reply button over a reply read whole: writes back to it.
+    /// The Reply bar on a Catchup card: opens the reply input.
     FeedReply,
     /// The `‹` on the feed's band while a reply is read: back to the cards.
     FeedBack,
+    /// Catchup segmented filter tab (`Unread` / `Read`) or empty-state switch CTA.
+    FeedFilter(feed::CatchupFilter),
+    /// Previous / next Catchup card buttons (`<` / `>`).
+    FeedPrev,
+    FeedNext,
+    /// Catchup card `Keep unread` CTA.
+    FeedKeepUnread,
+    /// Catchup card `Read` CTA.
+    FeedMarkRead,
+    /// Catchup card header: open this card's session.
+    FeedOpenSession,
     /// Anywhere else on the drawer: focuses it.
     Drawer,
     /// A panel's tab in the Tabs layout's bar, or rtop's name on its band:
@@ -285,7 +289,6 @@ pub enum FooterKey {
     Account,
     /// `f ≡ Feed` (Rakumux mode): shows and focuses the feed, focuses it,
     /// or hides it while it's focused, as `f` does.
-    #[allow(dead_code)]
     Feed,
     /// The footer's `⊞` (and `+N` for tabs that don't fit): the workspaces
     /// modal, as `m` does.

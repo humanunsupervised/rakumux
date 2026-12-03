@@ -152,6 +152,12 @@ impl App {
             if let Some(reply) = written.reply {
                 self.feed.take_reply(reply);
             }
+            if let Some(card) = self.feed.selected_card() {
+                if !self.feed.is_read(card) {
+                    let key = card.key();
+                    self.feed.mark_read(&key);
+                }
+            }
         }
         self.set_status(place);
     }

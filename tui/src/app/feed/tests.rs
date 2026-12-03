@@ -56,6 +56,10 @@ fn ids(store: &FeedStore) -> Vec<&str> {
     store.entries().iter().map(|e| e.id.as_str()).collect()
 }
 
+fn card_ids(store: &FeedStore) -> Vec<String> {
+    store.cards().into_iter().map(|c| c.key()).collect()
+}
+
 #[test]
 fn entries_are_newest_first_and_the_selection_stays_on_its_reply() {
     let mut store = FeedStore::new("studio".into());
@@ -65,8 +69,8 @@ fn entries_are_newest_first_and_the_selection_stays_on_its_reply() {
         1,
         2,
         vec![
-            entry("A", "S", 1_000, Some(1)),
-            entry("B", "S", 3_000, Some(2)),
+            entry("A", "S1", 1_000, Some(1)),
+            entry("B", "S2", 3_000, Some(2)),
         ],
         false,
     ));
@@ -75,21 +79,22 @@ fn entries_are_newest_first_and_the_selection_stays_on_its_reply() {
     assert_eq!(store.selected().unwrap().id, "B", "the newest by default");
     store.move_selection(1);
     assert_eq!(store.selected().unwrap().id, "A");
-    // A newer reply arrives on top; the selection stays on A. A pending
-    // one of the same moment goes first; a changed entry is replaced.
-    let mut confirmed = entry("A", "S", 1_000, Some(1));
+    // A newer reply arrives on top; the selection stays on A. A newer entry
+    // in the same session replaces the older one so only one card per session shows.
+    let mut confirmed = entry("A", "S1", 1_000, Some(1));
     confirmed.text = "Edited".into();
     store.apply(page(
         1,
         4,
         vec![
-            entry("C", "S", 5_000, Some(3)),
-            entry("D", "S", 5_000, None),
+            entry("C", "S3", 5_000, Some(3)),
+            entry("D", "S4", 5_000, None),
+            entry("B2", "S2", 4_000, Some(4)),
             confirmed,
         ],
         false,
     ));
-    assert_eq!(ids(&store), ["D", "C", "B", "A"]);
+    assert_eq!(card_ids(&store), ["D", "C", "B2", "A"]);
     assert_eq!(store.selected().unwrap().text, "Edited");
     store.move_selection(-10);
     assert_eq!(store.selected_index(), Some(0));
@@ -203,10 +208,9 @@ async fn a_release_rakumux_com_announces_is_offered_at_once() {
     }
 }
 
-/// Show the feed pane directly for internal feed store/rendering tests.
+/// The feed shown with `f`, with the keys.
 async fn show_feed(h: &mut Harness) {
-    h.app.toggle_feed();
-    h.app.process_pending();
+    h.press(KeyCode::Char('f')).await;
     assert!(h.app.feed_has_keys(), "the inbox has the keys");
     assert!(h.app.feed_shown(), "the inbox shows");
 }
@@ -255,12 +259,6 @@ fn target(h: &mut Harness, hit: Hit) -> ratatui::layout::Rect {
         .unwrap_or_else(|| panic!("{hit:?} on screen"))
 }
 
-/// Click the feed's row `index` where it was last drawn.
-fn click_card(h: &mut Harness, index: usize) {
-    let card = target(h, Hit::FeedEntry(index));
-    click_at(h, card.x + 2, card.y);
-}
-
 /// A reply made here in session B (newest, so selected first) and one
 /// from the machine `lab`.
 fn here_and_elsewhere(account: &FakeAccount) {
@@ -307,23 +305,71 @@ async fn nothing_shows_a_hidden_feed_by_itself() {
 }
 
 #[tokio::test]
-async fn f_does_not_open_inbox_in_the_tui() {
+async fn f_shows_the_inbox_in_the_left_column_and_esc_and_f_go_back_to_the_sessions() {
     let (mut h, _) = feed_harness(FakeAccount::with_feed(), SessionLayout::Sidebar);
     let before = h.app.screen();
-    h.press(KeyCode::Char('f')).await;
+    show_feed(&mut h).await;
+    // In the list's place: nothing moves, the session keeps its columns.
     assert_eq!(h.app.screen(), before);
+    assert_eq!(h.app.left_tab(), LeftTab::Inbox);
+    assert_eq!(h.app.left_pane(), before.list);
+    // ←/→ and `h` do nothing while the Inbox has the keys.
+    for code in [KeyCode::Left, KeyCode::Right, KeyCode::Char('h')] {
+        h.press(code).await;
+        assert!(h.app.feed_has_keys(), "{code:?}");
+    }
+    assert_eq!(h.app.list.grouping(), Grouping::Status);
+    // Esc cancels a pending key first, then goes back to the sessions.
+    h.press(KeyCode::Char('g')).await;
+    h.press(KeyCode::Esc).await;
+    assert!(h.app.feed_has_keys());
+    h.press(KeyCode::Esc).await;
+    assert!(!h.app.feed_has_keys() && !h.app.feed_shown());
     assert_eq!(h.app.left_tab(), LeftTab::Sessions);
-    assert!(!h.app.feed_shown());
-    assert!(!h.app.feed_has_keys());
+    assert_eq!(h.app.focus, Focus::List);
+    h.press(KeyCode::Right).await;
+    assert_eq!(h.app.list.grouping(), Grouping::Repo);
+    // `f` shows it, `f` again goes back.
+    h.press(KeyCode::Char('f')).await;
+    assert!(h.app.feed_has_keys());
+    h.press(KeyCode::Char('f')).await;
+    assert_eq!(h.app.left_tab(), LeftTab::Sessions);
+    // From Heartbeats it goes to the Inbox, and B back to Heartbeats.
+    h.press(KeyCode::Char('B')).await;
+    assert!(h.app.beats_has_keys());
+    h.press(KeyCode::Char('f')).await;
+    assert!(h.app.feed_has_keys());
+    h.press(KeyCode::Char('B')).await;
+    assert!(h.app.beats_has_keys() && !h.app.feed_shown());
+    // Picking a grouping (P, a tab's modal) shows the sessions.
+    show_feed(&mut h).await;
+    h.app.show_tab(Grouping::App);
+    assert_eq!(h.app.left_tab(), LeftTab::Sessions);
+    // With the column hidden, f shows it again, on the Inbox.
+    h.press(KeyCode::Char('b')).await;
+    assert!(h.app.screen().rail.is_some());
+    h.press(KeyCode::Char('f')).await;
+    assert!(h.app.feed_has_keys() && h.app.feed_shown());
+    assert!(h.app.screen().rail.is_none());
+    // Hidden while it shows the Inbox, the keys move the sessions.
+    h.press(KeyCode::Char('b')).await;
+    assert!(!h.app.feed_has_keys() && !h.app.feed_shown());
 }
 
 #[tokio::test]
 async fn the_inbox_shows_top_50_by_default_and_pages_older_entries_on_scroll() {
     use rakumux_sensagent::feed::FeedOlder;
     let (mut h, account) = feed_harness(FakeAccount::with_feed(), SessionLayout::Sidebar);
-    // Initial cloud cache has 75 entries (seq 51..=125) and more older entries in the cloud.
+    // Initial cloud cache has 75 distinct-session entries (seq 51..=125) and more older entries in the cloud.
     let initial: Vec<FeedEntry> = (51..=125)
-        .map(|seq| entry(&format!("E{seq:03}"), "B", seq as i64 * 1_000, Some(seq)))
+        .map(|seq| {
+            entry(
+                &format!("E{seq:03}"),
+                &format!("S{seq:03}"),
+                seq as i64 * 1_000,
+                Some(seq),
+            )
+        })
         .collect();
     account.queue_feed(FeedPage {
         has_older: true,
@@ -331,7 +377,14 @@ async fn the_inbox_shows_top_50_by_default_and_pages_older_entries_on_scroll() {
     });
     // Cloud older page before seq 51 returns 50 older entries (seq 1..=50).
     let older_batch: Vec<FeedEntry> = (1..=50)
-        .map(|seq| entry(&format!("E{seq:03}"), "B", seq as i64 * 1_000, Some(seq)))
+        .map(|seq| {
+            entry(
+                &format!("E{seq:03}"),
+                &format!("S{seq:03}"),
+                seq as i64 * 1_000,
+                Some(seq),
+            )
+        })
         .collect();
     account
         .feed_older_pages
@@ -368,7 +421,7 @@ async fn the_inbox_shows_top_50_by_default_and_pages_older_entries_on_scroll() {
 async fn the_left_columns_tabs_switch_what_it_shows() {
     let (mut h, account) = feed_harness(FakeAccount::with_feed(), SessionLayout::Sidebar);
     here_and_elsewhere(&account);
-    for tab in [LeftTab::Beats, LeftTab::Sessions] {
+    for tab in [LeftTab::Beats, LeftTab::Inbox, LeftTab::Sessions] {
         let area = target(&mut h, Hit::LeftTab(tab));
         // At the top of the column.
         let list = h.app.screen().list.unwrap();
@@ -377,8 +430,15 @@ async fn the_left_columns_tabs_switch_what_it_shows() {
         assert_eq!(h.app.left_tab(), tab);
         assert_eq!(h.app.keys_panel(), tab.panel());
     }
+    // Clicking Catchup keeps focus on Catchup.
+    show_feed(&mut h).await;
+    tick(&mut h, Duration::from_secs(3));
+    let inbox = target(&mut h, Hit::LeftTab(LeftTab::Inbox));
+    click_at(&mut h, inbox.x + 2, inbox.y + 1);
+    assert!(h.app.feed_has_keys());
     // Session mode leaves the tab; a click on one gives Rakumux mode the
     // keys there.
+    h.press(KeyCode::Esc).await;
     h.press(KeyCode::Enter).await;
     assert_eq!(h.app.focus, Focus::Session);
     let beats = target(&mut h, Hit::LeftTab(LeftTab::Beats));
@@ -513,24 +573,28 @@ async fn a_click_gives_the_keys_to_the_side_it_lands_on_and_a_second_opens_a_car
     assert!(h.app.rtop_has_keys());
     h.press(KeyCode::Char('t')).await;
     assert!(h.app.feed_has_keys());
-    // A card: selected; again: read whole in the cards' place.
-    click_card(&mut h, 1);
+    // Next/prev clicks step through cards, Keep unread advances, Read marks read.
+    let next = target(&mut h, Hit::FeedNext);
+    click_at(&mut h, next.x, next.y);
     assert_eq!(h.app.feed.selected_index(), Some(1));
-    assert!(!h.app.feed.reading);
-    click_card(&mut h, 1);
-    assert!(h.app.feed.reading);
-    // Esc goes back to the cards.
-    h.press(KeyCode::Esc).await;
-    assert!(!h.app.feed.reading);
-    // From a session a click on a card gives Rakumux mode the feed's keys,
-    // and selects it.
+    let prev = target(&mut h, Hit::FeedPrev);
+    click_at(&mut h, prev.x, prev.y);
+    assert_eq!(h.app.feed.selected_index(), Some(0));
+    let keep = target(&mut h, Hit::FeedKeepUnread);
+    click_at(&mut h, keep.x + 1, keep.y);
+    assert_eq!(h.app.feed.selected_index(), Some(1));
+    let mark_read = target(&mut h, Hit::FeedMarkRead);
+    click_at(&mut h, mark_read.x + 1, mark_read.y);
+    assert_eq!(h.app.feed.unread_count(), 1);
+    assert_eq!(h.app.feed.read_count(), 1);
+    // From a session a click on the Catchup Read tab focuses Catchup on Read.
     h.press(KeyCode::Char('1')).await;
     assert_eq!(h.app.focus, Focus::Session);
-    click_card(&mut h, 0);
+    let read_tab = target(&mut h, Hit::FeedFilter(super::CatchupFilter::Read));
+    click_at(&mut h, read_tab.x + 1, read_tab.y);
     assert_eq!(h.app.focus, Focus::List);
     assert!(h.app.feed_has_keys());
-    assert_eq!(h.app.feed.selected_index(), Some(0));
-    assert!(!h.app.feed.reading);
+    assert_eq!(h.app.feed.filter(), super::CatchupFilter::Read);
 }
 
 #[tokio::test]
@@ -548,9 +612,7 @@ async fn enter_reads_a_reply_in_the_pane_and_again_goes_into_its_session() {
     h.app.show_tab(Grouping::App);
     show_feed(&mut h).await;
     assert_eq!(ids(&h.app.feed), ["R", "L"]);
-    // Enter: the reply whole in the cards' place; ↓ scrolls it, gg back.
-    h.press(KeyCode::Enter).await;
-    assert!(h.app.feed.reading);
+    // ↓ scrolls the active card, gg goes back to its top.
     assert!(h.app.feed_reply_shown());
     h.press(KeyCode::Down).await;
     assert_eq!(h.app.feed.scroll, 1);
@@ -558,31 +620,26 @@ async fn enter_reads_a_reply_in_the_pane_and_again_goes_into_its_session() {
     h.press(KeyCode::Char('g')).await;
     h.press(KeyCode::Char('g')).await;
     assert_eq!(h.app.feed.scroll, 0);
-    // Enter again: it runs elsewhere, which it says.
+    // Enter on a remote card says it runs elsewhere.
     h.press(KeyCode::Enter).await;
     assert_eq!(h.app.focus, Focus::List);
     let status = h.app.status().unwrap_or_default().to_owned();
     assert!(status.contains("lab"), "{status}");
-    // Esc: the cards again, where ↓ moves.
-    h.press(KeyCode::Esc).await;
-    assert!(!h.app.feed.reading);
-    assert!(h.app.feed_has_keys());
-    h.press(KeyCode::Down).await;
+    // → steps to the next card (`L`).
+    h.press(KeyCode::Right).await;
     assert_eq!(h.app.feed.selected_index(), Some(1));
-    // A reply made here: into its session, grouped as it was, the Inbox
-    // still beside it.
-    h.press(KeyCode::Enter).await;
+    // A card made here: Enter goes into its session, grouped as it was, with
+    // Catchup still beside it.
     h.press(KeyCode::Enter).await;
     assert_eq!(h.app.focus, Focus::Session);
     assert_eq!(h.selected().as_deref(), Some("B"));
     assert_eq!(h.app.list.grouping(), Grouping::App, "as they were");
     assert!(h.app.feed_shown());
     assert!(!h.app.feed_has_keys());
-    // Back in Rakumux mode it has the keys again, where it was.
+    // Back in Rakumux mode it has the keys again.
     h.rakumux().await;
     assert_eq!(h.app.focus, Focus::List);
     assert!(h.app.feed_has_keys());
-    assert!(h.app.feed.reading);
 }
 
 #[tokio::test]
@@ -603,12 +660,16 @@ async fn in_tabs_the_inbox_takes_the_sessions_place_with_a_tab_of_its_own() {
     assert!(screen.detail.is_none() && screen.terminal.is_none());
     assert!(h.app.feed_columns().is_some());
     assert!(h.app.feed_reply_shown());
-    // Esc goes back to the session you were on.
-    h.press(KeyCode::Esc).await;
-    assert!(!h.app.feed_has_keys());
-    assert!(h.app.bar_panels().is_empty());
-    assert_eq!(h.app.screen(), before);
-    assert_eq!(h.selected(), selected);
+    // Esc, or f: the session you were on.
+    h.press(KeyCode::Char('f')).await;
+    for code in [KeyCode::Esc, KeyCode::Char('f')] {
+        show_feed(&mut h).await;
+        h.press(code).await;
+        assert!(!h.app.feed_has_keys());
+        assert!(h.app.bar_panels().is_empty());
+        assert_eq!(h.app.screen(), before);
+        assert_eq!(h.selected(), selected);
+    }
     // A click on a session's tab goes back to the sessions.
     show_feed(&mut h).await;
     draw(&mut h);
@@ -617,7 +678,7 @@ async fn in_tabs_the_inbox_takes_the_sessions_place_with_a_tab_of_its_own() {
     assert!(!h.app.feed_has_keys());
     assert!(h.app.screen().detail.is_some());
     // Enter on a reply made here: into its session, under its tab.
-    show_feed(&mut h).await;
+    h.press(KeyCode::Char('f')).await;
     h.press(KeyCode::Enter).await;
     assert_eq!(h.app.focus, Focus::Session);
     assert_eq!(h.selected().as_deref(), Some("B"));
@@ -647,17 +708,38 @@ async fn in_tabs_the_inbox_takes_the_sessions_place_with_a_tab_of_its_own() {
 }
 
 #[tokio::test]
-async fn on_a_phone_the_inbox_is_not_a_left_tab() {
-    let (mut h, _account) = feed_harness(FakeAccount::with_feed(), SessionLayout::Sidebar);
+async fn on_a_phone_the_inbox_is_a_tap_on_its_tab_away() {
+    let (mut h, account) = feed_harness(FakeAccount::with_feed(), SessionLayout::Sidebar);
     h.app.resize(45, 40);
-    draw(&mut h);
-    assert!(
-        h.app
-            .hits
-            .iter()
-            .all(|(_, hit)| *hit != Hit::LeftTab(LeftTab::Inbox)),
-        "no Catchup/Inbox tab in TUI"
-    );
+    here_and_elsewhere(&account);
+    let list = h.app.screen().list;
+    let tab = target(&mut h, Hit::LeftTab(LeftTab::Inbox));
+    click_at(&mut h, tab.x + 1, tab.y + 1);
+    assert!(h.app.feed_has_keys());
+    tick(&mut h, Duration::from_secs(3));
+    let screen = h.app.screen();
+    assert_eq!(screen.list, list, "the whole screen, as the sessions");
+    assert!(screen.tabs.is_none() && screen.detail.is_none());
+    // → moves to the next card; Esc returns to sessions.
+    h.press(KeyCode::Right).await;
+    assert_eq!(h.app.feed.selected_index(), Some(1));
+    h.press(KeyCode::Esc).await;
+    assert_eq!(h.app.left_tab(), LeftTab::Sessions);
+    // Back in Catchup on card 0 (`L`, session B): clicking the header enters its session full screen.
+    show_feed(&mut h).await;
+    h.press(KeyCode::Left).await;
+    let header = target(&mut h, Hit::FeedOpenSession);
+    click_at(&mut h, header.x + 2, header.y);
+    assert_eq!(h.app.focus, Focus::Session);
+    assert_eq!(h.selected().as_deref(), Some("B"));
+    assert!(h.app.left_pane().is_none());
+    // The Tabs layout: under its bar.
+    let (mut h, _) = feed_harness(FakeAccount::with_feed(), SessionLayout::Tabs);
+    h.app.resize(45, 40);
+    show_feed(&mut h).await;
+    let screen = h.app.screen();
+    assert!(screen.tabs.is_some() && screen.detail.is_none());
+    assert_eq!(screen.panel.map(|panel| panel.height), Some(38));
 }
 
 #[tokio::test]
@@ -712,8 +794,8 @@ async fn too_narrow_to_dock_it_the_drawer_takes_the_sessions_place_in_rakumux_mo
 #[tokio::test]
 async fn the_feed_is_asked_every_two_seconds_while_shown_and_every_ten_while_kept() {
     let (mut h, account) = feed_harness(FakeAccount::signed_in(), SessionLayout::Sidebar);
-    account.queue_feed(page(7, 1, vec![entry("A", "S", 1, Some(1))], true));
-    account.queue_feed(page(7, 2, vec![entry("B", "S", 2, Some(2))], false));
+    account.queue_feed(page(7, 1, vec![entry("A", "S1", 1, Some(1))], true));
+    account.queue_feed(page(7, 2, vec![entry("B", "S2", 2, Some(2))], false));
     show_feed(&mut h).await;
     // The first page said more: asked again at once from where it ended.
     assert_eq!(account.feed_asks(), [(None, None), (Some(1), Some(7))]);
@@ -724,8 +806,7 @@ async fn the_feed_is_asked_every_two_seconds_while_shown_and_every_ten_while_kep
     tick(&mut h, Duration::from_secs(3));
     assert_eq!(account.feed_asks().last(), Some(&(Some(2), Some(7))));
     // Hidden with the switch off: no more questions.
-    h.app.toggle_feed();
-    h.app.process_pending();
+    h.press(KeyCode::Char('f')).await;
     let asked = account.feed_asks().len();
     tick(&mut h, Duration::from_secs(30));
     assert_eq!(account.feed_asks().len(), asked);
@@ -762,7 +843,7 @@ async fn replies_that_came_while_the_feed_was_hidden_are_counted_until_it_shows(
     // Shown: none is new, and they stay seen once it's hidden again.
     show_feed(&mut h).await;
     assert_eq!(h.app.feed_unseen(), 0);
-    h.app.toggle_feed();
+    h.press(KeyCode::Char('f')).await;
     assert_eq!(h.app.feed_unseen(), 0);
     // One more, then the account signs out and in: what was seen stays seen.
     account.queue_feed(page(1, 4, vec![fresh("N3", "S", 4)], false));
@@ -773,9 +854,9 @@ async fn replies_that_came_while_the_feed_was_hidden_are_counted_until_it_shows(
         2,
         1,
         vec![
-            fresh("N1", "S", 2),
-            fresh("N2", "S", 3),
-            fresh("N3", "S", 4),
+            fresh("N1", "S1", 2),
+            fresh("N2", "S2", 3),
+            fresh("N3", "S3", 4),
         ],
         false,
     ));
@@ -1029,6 +1110,10 @@ async fn r_writes_back_to_a_reply_which_then_shows_in_its_thread() {
     assert!(matches!(h.app.mode, AppMode::Normal));
     let status = h.app.status().unwrap_or_default().to_owned();
     assert!(status.contains("Sent"), "{status}");
+    // Sending a reply marks the card read; switching to Read shows its thread.
+    assert_eq!(h.app.feed.unread_count(), 0);
+    assert_eq!(h.app.feed.read_count(), 1);
+    h.press(KeyCode::Tab).await;
     let text = screen(&mut h);
     assert!(text.contains("Thread"), "{text}");
     assert!(text.contains("↩ you · "), "{text}");
@@ -1042,30 +1127,25 @@ async fn only_a_sessions_newest_message_can_be_answered() {
     let mut newer = conversing("B");
     newer.finished_at = 5_000;
     newer.seq = Some(2);
-    account.queue_feed(page(1, 1, vec![conversing("A"), newer], false));
+    let older = conversing("A");
+    account.queue_feed(page(1, 1, vec![older.clone(), newer], false));
     show_feed(&mut h).await;
     tick(&mut h, Duration::from_secs(3));
-    // The newest, B, has the button; A, older in the same session, doesn't.
-    assert!(screen(&mut h).contains("↩ Reply  r"));
-    h.press(KeyCode::Down).await;
-    assert!(!screen(&mut h).contains("↩ Reply"));
-    h.press(KeyCode::Char('r')).await;
-    assert!(matches!(h.app.mode, AppMode::Normal));
-    assert!(h
-        .app
-        .status()
-        .unwrap_or_default()
-        .contains("newest message"));
-    // A click on the button opens the box, as `r` does.
-    h.press(KeyCode::Up).await;
-    let _ = screen(&mut h);
+    // Only the newest card (`B`) is shown for the session; older `A` is deduplicated and cannot be answered.
+    assert_eq!(card_ids(&h.app.feed), ["B"]);
+    assert!(h.app.feed.reply_to(super::Card::Entry(&older)).is_none());
+    let rendered = screen(&mut h);
+    assert!(
+        rendered.contains("Reply to this message… (r)") && rendered.contains("↑"),
+        "{rendered}"
+    );
     let button = h
         .app
         .hits
         .iter()
         .find(|(_, hit)| *hit == Hit::FeedReply)
         .map(|(rect, _)| *rect)
-        .expect("a Reply button");
+        .expect("a Reply bar");
     for kind in [
         MouseEventKind::Down(MouseButton::Left),
         MouseEventKind::Up(MouseButton::Left),
@@ -1096,7 +1176,7 @@ async fn a_reply_that_isnt_stored_keeps_its_box_open_and_says_why() {
         .unwrap_or_default()
         .contains("can't be answered"));
 
-    h.press(KeyCode::Down).await;
+    h.press(KeyCode::Right).await;
     account.reply_answers.lock().unwrap().push_back(ReplyWrite {
         status: ReplyWriteStatus::Off,
         reply: None,
@@ -1150,8 +1230,8 @@ async fn a_reply_sent_again_keeps_its_id_until_its_text_changes() {
     assert!(ids
         .iter()
         .all(|id| rakumux_sensagent::feed::is_entry_id(id)));
-    // A new reply box makes a new id.
-    account.queue_feed(page(2, 1, vec![conversing("A")], false));
+    // A new reply box (on Read tab) makes a new id.
+    h.press(KeyCode::Tab).await;
     h.press(KeyCode::Char('r')).await;
     h.type_text("Run it").await;
     h.press(KeyCode::Enter).await;
@@ -1216,12 +1296,12 @@ fn a_prompt_is_a_card_until_its_answer_takes_it_over() {
     store.apply(first);
     let keys =
         |store: &FeedStore| -> Vec<String> { store.cards().iter().map(super::Card::key).collect() };
-    // The waiting prompt is newest: it leads, and is selected.
-    assert_eq!(keys(&store), ["open:p2", "A"]);
+    // The waiting prompt replaces the older entry for the same session.
+    assert_eq!(keys(&store), ["open:p2"]);
     assert_eq!(store.selected_card().unwrap().key(), "open:p2");
     assert!(store.selected().is_none(), "no entry yet");
 
-    // Its answer arrives with the same prompt: one card, still selected.
+    // Its answer arrives with the same prompt: still one card, still selected.
     let mut answer = conversing("B");
     answer.finished_at = 3_000;
     answer.seq = Some(2);
@@ -1229,7 +1309,7 @@ fn a_prompt_is_a_card_until_its_answer_takes_it_over() {
     let mut second = page(1, 2, vec![answer], false);
     second.open = Some(Vec::new());
     store.apply(second);
-    assert_eq!(keys(&store), ["B", "A"]);
+    assert_eq!(keys(&store), ["B"]);
     assert_eq!(store.selected().unwrap().id, "B");
 }
 
@@ -1258,22 +1338,28 @@ async fn cards_show_the_prompt_then_the_answer_or_that_it_is_coming() {
     show_feed(&mut h).await;
     tick(&mut h, Duration::from_secs(3));
     let text = screen(&mut h);
-    let at = |needle: &str| {
-        text.find(needle)
-            .unwrap_or_else(|| panic!("{needle:?} not in\n{text}"))
-    };
-    // Newest first in the table: the waiting prompt row, then the finished turn row.
+    // Card 1: the waiting prompt card shows its prompt and that the agent is working.
     assert!(
-        text.contains("SESSION") && text.contains("MESSAGE") && text.contains("TIME"),
+        text.contains("Unread 2") && text.contains("1 / 2"),
         "{text}"
     );
-    assert!(at("working… Now the") < at("Reply A"), "{text}");
-    assert!(text.contains(" ago · working"), "{text}");
-    // The waiting prompt's detail pane says its answer is coming.
+    assert!(
+        text.contains("PROMPT") && text.contains("Now the docs"),
+        "{text}"
+    );
+    assert!(text.contains("working…"), "{text}");
     assert!(text.contains("agent is working on a reply"), "{text}");
     assert!(!text.to_lowercase().contains("waiting for"), "{text}");
-    // Their spinners turn while the Inbox shows.
     assert!(h.app.feed.working());
+    // Card 2: the finished turn card shows its prompt then the answer.
+    h.press(KeyCode::Right).await;
+    let second = screen(&mut h);
+    assert!(
+        second.contains("2 / 2")
+            && second.contains("Fix the flaky parser test")
+            && second.contains("Reply A"),
+        "{second}"
+    );
 }
 
 #[test]
@@ -1293,17 +1379,18 @@ fn a_waiting_prompt_replies_to_its_chats_newest_entry_else_to_its_session() {
     };
 
     // A prompt waiting in the chat of the session's newest entry: the reply
-    // goes to that entry, so its thread goes on; the entry's own card, no
-    // longer the session's newest, takes none.
+    // goes to that entry, so its thread goes on; the entry itself, no longer
+    // the session's newest, takes none.
     let mut store = FeedStore::new("studio".into());
-    let mut read = page(1, 1, vec![conversing("A")], false);
+    let older = conversing("A");
+    let mut read = page(1, 1, vec![older.clone()], false);
     read.open = Some(vec![open_turn("p2", "S", 2_000, "Now add a test")]);
     store.apply(read);
     assert_eq!(
         reply_to(&store, "open:p2"),
         Some(ReplyTo::Entry("A".into()))
     );
-    assert_eq!(reply_to(&store, "A"), None);
+    assert_eq!(store.reply_to(Card::Entry(&older)), None);
 
     // In a new chat, or a session with no entry yet: the session itself.
     let mut store = FeedStore::new("studio".into());
@@ -1335,9 +1422,9 @@ fn a_waiting_prompt_replies_to_its_chats_newest_entry_else_to_its_session() {
     let mut other_chat = open_turn("p6", "S", 2_000, "Old question");
     other_chat.conversation_id = "other".into();
     let mut read = page(1, 1, vec![newer], false);
-    read.open = Some(vec![other_chat]);
+    read.open = Some(vec![other_chat.clone()]);
     store.apply(read);
-    assert_eq!(reply_to(&store, "open:p6"), None);
+    assert_eq!(store.reply_to(Card::Open(&other_chat)), None);
     assert_eq!(reply_to(&store, "B"), Some(ReplyTo::Entry("B".into())));
     assert!(matches!(store.cards()[0], Card::Entry(_)));
 }
@@ -1350,13 +1437,10 @@ async fn r_on_a_working_card_replies_to_its_chat_or_writes_to_its_session() {
     account.queue_feed(read);
     show_feed(&mut h).await;
     tick(&mut h, Duration::from_secs(3));
-    // The waiting prompt is the session's newest card: it has the button,
-    // and the older entry no longer does.
-    assert!(screen(&mut h).contains("↩ Reply  r"));
+    // The waiting prompt is the session's newest card: it has the reply bar.
+    let rendered = screen(&mut h);
+    assert!(rendered.contains("Reply to this message… (r)") && rendered.contains("↑"));
     assert!(h.app.hits.iter().any(|(_, hit)| *hit == Hit::FeedReply));
-    h.press(KeyCode::Down).await;
-    assert!(!screen(&mut h).contains("↩ Reply"));
-    h.press(KeyCode::Up).await;
     // In the entry's chat: the reply goes to the entry.
     h.press(KeyCode::Char('r')).await;
     let AppMode::FeedReply(dialog) = &h.app.mode else {
@@ -1373,14 +1457,13 @@ async fn r_on_a_working_card_replies_to_its_chat_or_writes_to_its_session() {
     assert!(account.messages_written.lock().unwrap().is_empty());
     assert!(matches!(h.app.mode, AppMode::Normal));
 
-    // A prompt in a new chat: a session message to its session.
+    // A new prompt in a new chat replaces the old read card in Unread and sends a session message.
     let mut fresh_chat = open_turn("p3", "S", 4_000, "Start on the parser");
     fresh_chat.conversation_id = "new".into();
     let mut read = page(1, 2, Vec::new(), false);
     read.open = Some(vec![fresh_chat]);
     account.queue_feed(read);
     tick(&mut h, Duration::from_secs(6));
-    h.press(KeyCode::Home).await;
     assert_eq!(h.app.feed.selected_card().unwrap().key(), "open:p3");
     h.press(KeyCode::Char('r')).await;
     h.type_text("Only the lexer").await;
@@ -1412,81 +1495,58 @@ fn the_services_name_for_this_machine_replaces_the_hostname() {
     assert_eq!(store.machine(), "studio-6m8b");
 }
 
-/// The feed's column right of its cards, top to bottom, as drawn.
-fn scrollbar_column(h: &mut Harness) -> String {
-    feed_lines(h)
-        .iter()
-        .map(|line| {
-            let width = usize::from(h.app.left_panel_body().unwrap().width);
-            let cells: Vec<char> = line.chars().collect();
-            cells.get(width - 1).copied().unwrap_or(' ')
-        })
-        .collect()
-}
-
-/// The selected table row is highlighted across the full width with a leading
-/// accent bar (`▎`) while the Inbox has the keys; moving the selection moves
-/// the bar without shifting rows.
+/// The active Catchup card has a rounded accent border while focused and
+/// steps cleanly between cards with `←`/`→`.
 #[tokio::test]
 async fn the_selected_card_is_drawn_heavy_all_round() {
     let (mut h, account) = feed_harness(FakeAccount::with_feed(), SessionLayout::Sidebar);
     let entries = (1..=3)
-        .map(|n| entry(&format!("E{n}"), "A", 1_000 * n, Some(n as u64)))
+        .map(|n| {
+            entry(
+                &format!("E{n}"),
+                &format!("S{n}"),
+                1_000 * n,
+                Some(n as u64),
+            )
+        })
         .collect();
     account.queue_feed(page(1, 1, entries, false));
     h.app.resize(160, 48);
     show_feed(&mut h).await;
     tick(&mut h, Duration::from_millis(10));
-    let rows_of = |lines: &[String]| -> Vec<(usize, char)> {
-        lines
-            .iter()
-            .enumerate()
-            .filter_map(|(row, line)| {
-                line.contains(" │ Reply E")
-                    .then(|| (row, line.chars().next().unwrap_or(' ')))
-            })
-            .collect()
-    };
     let lines = feed_lines(&mut h);
-    let before = rows_of(&lines);
-    assert_eq!(
-        before.iter().map(|(_, c)| *c).collect::<String>(),
-        "▎  ",
+    assert!(
+        lines[0].contains("Unread 3") && lines[0].contains("1 / 3"),
         "{lines:#?}"
     );
-    let (top, _) = before[0];
-    // Highlighted with the accent bar and selection background while focused.
+    assert!(
+        lines.iter().any(|l| l.contains('╭') && l.contains('╮')),
+        "{lines:#?}"
+    );
+    assert!(lines.iter().any(|l| l.contains("Reply E3")), "{lines:#?}");
     let area = h.app.area;
     let mut terminal =
         ratatui::Terminal::new(ratatui::backend::TestBackend::new(area.width, area.height))
             .unwrap();
     terminal.draw(|f| crate::ui::draw(f, &mut h.app)).unwrap();
     let body = h.app.left_panel_body().unwrap();
-    let p = crate::theme::palette();
-    let cell = |row: usize| {
-        terminal
-            .backend()
-            .buffer()
-            .get(body.x, body.y + row as u16)
-            .clone()
-    };
-    assert_eq!(cell(top).fg, p.accent_primary);
-    assert_eq!(cell(top).bg, p.selection);
-    assert_eq!(cell(before[1].0).bg, p.background);
-    // Down: the next row gets the bar, every row stays where it was.
-    h.press(KeyCode::Down).await;
-    let after = rows_of(&feed_lines(&mut h));
-    assert_eq!(after.iter().map(|(_, c)| *c).collect::<String>(), " ▎ ");
-    assert_eq!(
-        after.iter().map(|(row, _)| *row).collect::<Vec<_>>(),
-        before.iter().map(|(row, _)| *row).collect::<Vec<_>>()
-    );
+    let border_row = lines.iter().position(|l| l.contains('╭')).unwrap();
+    let border_col = lines[border_row].chars().position(|c| c == '╭').unwrap();
+    let cell = terminal
+        .backend()
+        .buffer()
+        .get(body.x + border_col as u16, body.y + border_row as u16)
+        .clone();
+    assert_eq!(cell.fg, crate::theme::palette().accent_primary);
+    // Right arrow steps to card 2 / 3.
+    h.press(KeyCode::Right).await;
+    let next = feed_lines(&mut h);
+    assert!(next[0].contains("2 / 3"), "{next:#?}");
+    assert!(next.iter().any(|l| l.contains("Reply E2")), "{next:#?}");
 }
 
-/// The table has a scrollbar in the column right of it (`▐`) once its rows
-/// don't all fit: at the top with the first row shown, at the bottom with
-/// the last; none while they all fit. A reply read whole longer than the
-/// pane has one too.
+/// The card body has a scrollbar (`▐`) once a message overflows the card;
+/// none while it fits.
 #[tokio::test]
 async fn the_inbox_has_a_scrollbar_when_its_cards_overflow() {
     let (mut h, account) = feed_harness(FakeAccount::with_feed(), SessionLayout::Sidebar);
@@ -1494,87 +1554,30 @@ async fn the_inbox_has_a_scrollbar_when_its_cards_overflow() {
     h.app.resize(160, 24);
     show_feed(&mut h).await;
     tick(&mut h, Duration::from_millis(10));
-    let column = scrollbar_column(&mut h);
-    assert!(!column.contains('▐'), "{:#?}", feed_lines(&mut h));
-
-    let entries = (1..=40)
-        .map(|n| entry(&format!("E{n}"), "A", 1_000 * n, Some(n as u64)))
-        .collect();
-    account.queue_feed(page(2, 1, entries, false));
-    tick(&mut h, Duration::from_secs(3));
-    assert_eq!(h.app.feed.cards().len(), 40);
-    let column = scrollbar_column(&mut h);
-    let thumb: Vec<usize> = column
-        .chars()
-        .enumerate()
-        .filter_map(|(row, c)| (c == '▐').then_some(row))
-        .collect();
-    let rows = column.chars().count();
-    assert!(!thumb.is_empty(), "{:#?}", feed_lines(&mut h));
-    // Starts right under the 2-row sticky table header.
-    assert_eq!(thumb[0], 2, "{column:?}");
-    assert!(thumb.len() < rows / 2, "{column:?}");
-    // In one piece, nowhere but that column.
-    assert_eq!(
-        thumb.last().unwrap() - thumb[0] + 1,
-        thumb.len(),
-        "{column:?}"
-    );
     let lines = feed_lines(&mut h);
-    let width = usize::from(h.app.left_panel_body().unwrap().width);
-    assert!(lines
-        .iter()
-        .all(|line| !line.chars().take(width - 1).any(|c| c == '▐')));
-    // In the accent while the Inbox has the keys.
-    let area = h.app.area;
-    let mut terminal =
-        ratatui::Terminal::new(ratatui::backend::TestBackend::new(area.width, area.height))
-            .unwrap();
-    terminal.draw(|f| crate::ui::draw(f, &mut h.app)).unwrap();
-    let body = h.app.left_panel_body().unwrap();
-    let thumb_cell = terminal
-        .backend()
-        .buffer()
-        .get(body.right() - 1, body.y + 2)
-        .clone();
-    assert_eq!(thumb_cell.fg, crate::theme::palette().accent_primary);
+    assert!(!lines.iter().any(|l| l.contains('▐')), "{lines:#?}");
 
-    // Down the list it moves down; at the last row it's at the bottom.
-    for _ in 0..20 {
-        h.press(KeyCode::Down).await;
-    }
-    let middle = scrollbar_column(&mut h);
-    let at = middle.find('▐').map(|byte| middle[..byte].chars().count());
-    assert!(at.is_some_and(|at| at > 2), "{middle:?}");
-    assert!(!middle.ends_with('▐'), "{middle:?}");
-    h.press(KeyCode::End).await;
-    let end = scrollbar_column(&mut h);
-    assert!(end.ends_with('▐'), "{end:?}");
-    assert_ne!(end.chars().nth(2), Some('▐'), "{end:?}");
-
-    // A reply read whole that's longer than the pane.
     let mut long = entry("L", "A", 100_000, Some(41));
     long.text = (1..=80)
         .map(|n| format!("Line {n} of the answer."))
         .collect::<Vec<_>>()
         .join("\n\n");
-    let mut entries: Vec<FeedEntry> = vec![long];
-    entries.push(entry("E1", "A", 1_000, Some(1)));
-    account.queue_feed(page(3, 1, entries, false));
-    tick(&mut h, Duration::from_secs(30));
-    assert_eq!(h.app.feed.cards().len(), 2);
-    h.press(KeyCode::Home).await;
-    h.press(KeyCode::Enter).await;
-    assert!(h.app.feed.reading);
-    let column = scrollbar_column(&mut h);
-    assert!(column.contains('▐'), "{:#?}", feed_lines(&mut h));
-    // The heading's rows have none; the thumb starts at the body's top.
-    assert!(!column.starts_with('▐'), "{column:?}");
+    account.queue_feed(page(2, 1, vec![long], false));
+    tick(&mut h, Duration::from_secs(3));
+    let lines = feed_lines(&mut h);
+    let top_thumb = lines
+        .iter()
+        .position(|l| l.contains('▐'))
+        .unwrap_or_else(|| panic!("expected scrollbar thumb:\n{lines:#?}"));
     for _ in 0..400 {
         h.press(KeyCode::Down).await;
     }
-    let column = scrollbar_column(&mut h);
-    assert!(column.ends_with('▐'), "{column:?}");
+    let scrolled = feed_lines(&mut h);
+    let bottom_thumb = scrolled
+        .iter()
+        .rposition(|l| l.contains('▐'))
+        .unwrap_or_else(|| panic!("expected scrolled thumb:\n{scrolled:#?}"));
+    assert!(bottom_thumb > top_thumb, "{top_thumb} -> {bottom_thumb}");
 }
 
 #[test]
@@ -1645,22 +1648,9 @@ async fn cards_show_ten_lines_of_an_answer_and_expand_to_show_all_they_say() {
 
     let lines = feed_lines(&mut h);
     assert!(
-        lines[0].contains("SESSION") && lines[0].contains("MESSAGE") && lines[0].contains("TIME"),
+        lines[0].contains("Unread 2") && lines[0].contains("1 / 2"),
         "{lines:#?}"
     );
-    assert!(lines[1].contains("┼"), "{lines:#?}");
-    let top = lines
-        .iter()
-        .position(|line| line.contains("docs") && line.contains("Line 1 of the answer."))
-        .unwrap_or_else(|| panic!("{lines:#?}"));
-    // By default each item is a single compact table row; the next row sits right below it.
-    assert!(lines[top].starts_with("▎● docs"), "{lines:#?}");
-    assert!(lines[top + 1].starts_with(" ● nightly"), "{lines:#?}");
-    assert!(lines[top + 1].contains("Reply S"), "{lines:#?}");
-
-    // Space opens an inline detail drawer showing metadata and the full answer, with `▴ less`.
-    h.press(KeyCode::Char(' ')).await;
-    let lines = feed_lines(&mut h);
     assert!(
         lines
             .iter()
@@ -1670,26 +1660,36 @@ async fn cards_show_ten_lines_of_an_answer_and_expand_to_show_all_they_say() {
     assert!(
         lines
             .iter()
+            .any(|line| line.contains("Line 1 of the answer.")),
+        "{lines:#?}"
+    );
+    assert!(
+        lines
+            .iter()
             .any(|line| line.contains("Line 20 of the answer.")),
         "{lines:#?}"
     );
     assert!(
-        lines.iter().any(|line| line.contains("▴ less")),
+        lines
+            .iter()
+            .any(|line| line.contains("Keep unread") && line.contains("Read (d)")),
         "{lines:#?}"
     );
 
-    // Clicking `▴ less` collapses it back to a single table row.
-    let toggle = target(&mut h, Hit::FeedExpand(0));
-    click_at(&mut h, toggle.x + 1, toggle.y);
-    let collapsed = feed_lines(&mut h);
+    // Clicking Keep unread advances to card 2 (`nightly`), keeping card 1 unread.
+    let keep = target(&mut h, Hit::FeedKeepUnread);
+    click_at(&mut h, keep.x + 1, keep.y);
+    let second = feed_lines(&mut h);
     assert!(
-        !collapsed
-            .iter()
-            .any(|line| line.contains("Line 20 of the answer.")),
-        "{collapsed:#?}"
+        second[0].contains("Unread 2") && second[0].contains("2 / 2"),
+        "{second:#?}"
     );
     assert!(
-        collapsed[top + 1].starts_with(" ● nightly"),
-        "{collapsed:#?}"
+        second.iter().any(|line| line.contains("nightly")),
+        "{second:#?}"
+    );
+    assert!(
+        second.iter().any(|line| line.contains("Reply S")),
+        "{second:#?}"
     );
 }

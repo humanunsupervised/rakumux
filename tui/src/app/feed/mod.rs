@@ -190,6 +190,14 @@ pub enum EntryStatus {
     ReplyNotSent,
 }
 
+/// Which Catchup deck is shown: unread cards or read cards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CatchupFilter {
+    #[default]
+    Unread,
+    Read,
+}
+
 /// The feed as this window has it.
 #[derive(Debug, Clone)]
 pub struct FeedStore {
@@ -205,6 +213,10 @@ pub struct FeedStore {
     /// The service's generation and revision these entries are at.
     generation: Option<u64>,
     revision: Option<u64>,
+    /// Which Catchup deck is active (`Unread` or `Read`).
+    filter: CatchupFilter,
+    /// Catchup card keys the user has marked as read.
+    read_keys: HashSet<String>,
     /// The selected card's key ([`Card::key`]); `None` selects the newest.
     selected: Option<String>,
     /// Rows of the selected reply scrolled past.
@@ -222,8 +234,6 @@ pub struct FeedStore {
     turns: VecDeque<(String, TurnState)>,
     /// A turn is being read.
     pub(super) turn_busy: bool,
-    /// Cards shown whole in the list (Space, or their `▾ more`), by key.
-    expanded: HashSet<String>,
     /// Entries that were in the feed while it was on screen, by id.
     seen: HashSet<String>,
     /// Entries that finished before this (Unix milliseconds: when this
@@ -254,6 +264,8 @@ impl FeedStore {
             status: None,
             generation: None,
             revision: None,
+            filter: CatchupFilter::Unread,
+            read_keys: HashSet::new(),
             selected: None,
             scroll: 0,
             reading: false,
@@ -262,7 +274,6 @@ impl FeedStore {
             request_generation: 0,
             turns: VecDeque::new(),
             turn_busy: false,
-            expanded: HashSet::new(),
             seen: HashSet::new(),
             since,
             visible_limit: PAGE_SIZE,
@@ -291,28 +302,6 @@ impl FeedStore {
             .iter()
             .filter(|entry| entry.finished_at > self.since && !self.seen.contains(&entry.id))
             .count()
-    }
-
-    /// Whether `card` is shown whole in the list rather than at a card's
-    /// usual height.
-    pub fn is_expanded(&self, card: Card<'_>) -> bool {
-        self.expanded.contains(&card.key())
-    }
-
-    /// Show the card at `index` whole in the list, or back at its usual
-    /// height.
-    pub fn toggle_expanded(&mut self, index: usize) {
-        let Some(key) = self.cards().get(index).map(Card::key) else {
-            return;
-        };
-        if !self.expanded.remove(&key) {
-            // Keys of cards no longer held go once the set outgrows them.
-            if self.expanded.len() >= MAX_ENTRIES {
-                let held: HashSet<String> = self.cards().iter().map(Card::key).collect();
-                self.expanded.retain(|key| held.contains(key));
-            }
-            self.expanded.insert(key);
-        }
     }
 
     /// Entry `id`'s turn, if it was asked for.
@@ -406,10 +395,130 @@ impl FeedStore {
         cards
     }
 
-    /// The cards shown in the Inbox, newest first: the top 50 by default,
-    /// growing by 50 as the user scrolls down.
+    /// At most one Catchup card per session: the newest turn or open prompt for
+    /// each `(machine, session_id)` pair, newest first.
+    pub fn latest_cards(&self) -> Vec<Card<'_>> {
+        let mut seen_sessions: HashSet<(&str, &str)> = HashSet::new();
+        let mut latest = Vec::new();
+        for card in self.all_cards() {
+            if seen_sessions.insert((card.machine(), card.session_id())) {
+                latest.push(card);
+            }
+        }
+        latest
+    }
+
+    /// Which Catchup deck is active (`Unread` or `Read`).
+    pub fn filter(&self) -> CatchupFilter {
+        self.filter
+    }
+
+    /// Switch between `Unread` and `Read` decks, resetting selection to the first card.
+    pub fn set_filter(&mut self, filter: CatchupFilter) {
+        if self.filter != filter {
+            self.filter = filter;
+            self.selected = None;
+            self.scroll = 0;
+            self.reading = false;
+        }
+    }
+
+    /// Toggle between `Unread` and `Read`.
+    pub fn toggle_filter(&mut self) {
+        let next = match self.filter {
+            CatchupFilter::Unread => CatchupFilter::Read,
+            CatchupFilter::Read => CatchupFilter::Unread,
+        };
+        self.set_filter(next);
+    }
+
+    /// Whether `card` has been marked read.
+    pub fn is_read(&self, card: Card<'_>) -> bool {
+        self.read_keys.contains(&card.key())
+    }
+
+    /// Number of unread latest-per-session Catchup cards.
+    pub fn unread_count(&self) -> usize {
+        self.latest_cards()
+            .into_iter()
+            .filter(|card| !self.read_keys.contains(&card.key()))
+            .count()
+    }
+
+    /// Number of read latest-per-session Catchup cards.
+    pub fn read_count(&self) -> usize {
+        self.latest_cards()
+            .into_iter()
+            .filter(|card| self.read_keys.contains(&card.key()))
+            .count()
+    }
+
+    /// Total unique-session Catchup cards across Unread and Read.
+    pub fn total_latest_count(&self) -> usize {
+        self.latest_cards().len()
+    }
+
+    /// Mark `key` as read and keep selection smoothly positioned in the active deck.
+    pub fn mark_read(&mut self, key: &str) {
+        let before_index = self.selected_index();
+        self.read_keys.insert(key.to_owned());
+        self.reconcile_selection_after_move(before_index);
+    }
+
+    /// Mark `key` as unread and keep selection smoothly positioned in the active deck.
+    pub fn mark_unread(&mut self, key: &str) {
+        let before_index = self.selected_index();
+        self.read_keys.remove(key);
+        self.reconcile_selection_after_move(before_index);
+    }
+
+    /// Keep unread CTA: in `Read`, move the current card back to `Unread`; in `Unread`,
+    /// leave it unread and step to the next card if there is one.
+    pub fn keep_unread_current(&mut self) {
+        let Some(key) = self.selected_card().map(|c| c.key()) else {
+            return;
+        };
+        match self.filter {
+            CatchupFilter::Read => self.mark_unread(&key),
+            CatchupFilter::Unread => self.move_selection(1),
+        }
+    }
+
+    /// Read CTA: mark the current card read (moving it from `Unread` to `Read`).
+    pub fn mark_read_current(&mut self) {
+        let Some(key) = self.selected_card().map(|c| c.key()) else {
+            return;
+        };
+        if !self.read_keys.contains(&key) {
+            self.mark_read(&key);
+        }
+    }
+
+    fn reconcile_selection_after_move(&mut self, before_index: Option<usize>) {
+        self.scroll = 0;
+        let deck = self.cards();
+        if deck.is_empty() {
+            self.selected = None;
+            return;
+        }
+        if let Some(current) = &self.selected {
+            if deck.iter().any(|c| &c.key() == current) {
+                return;
+            }
+        }
+        let next_idx = before_index.unwrap_or(0).min(deck.len() - 1);
+        self.selected = Some(deck[next_idx].key());
+    }
+
+    /// The cards shown in the active Catchup deck (`Unread` or `Read`), deduplicated to
+    /// the latest card per session, newest first: top 50 by default, growing by 50 on page.
     pub fn cards(&self) -> Vec<Card<'_>> {
-        let mut cards = self.all_cards();
+        let want_read = self.filter == CatchupFilter::Read;
+        let mut cards: Vec<Card<'_>> = self
+            .latest_cards()
+            .into_iter()
+            .filter(|card| self.read_keys.contains(&card.key()) == want_read)
+            .collect();
         cards.truncate(self.visible_limit);
         cards
     }
@@ -423,22 +532,23 @@ impl FeedStore {
     /// of what is currently shown, and return the `before` seq to fetch from
     /// rakumux.com when nearing the end of what is cached locally.
     pub fn page_more_if_needed(&mut self) -> Option<u64> {
-        let selected = self.selected_index()?;
-        let total = self.all_cards().len();
-        let shown = total.min(self.visible_limit);
-        if selected.saturating_add(LOAD_AHEAD) < shown {
+        let selected = self.selected_index().unwrap_or(0);
+        let deck_total = self.latest_cards().len();
+        let shown = self.cards().len();
+        if shown > 0 && selected.saturating_add(LOAD_AHEAD) < shown {
             return None;
         }
-        while total > self.visible_limit
+        while deck_total > self.visible_limit
             && selected.saturating_add(LOAD_AHEAD) >= self.visible_limit
         {
             self.visible_limit = (self.visible_limit + PAGE_SIZE).min(MAX_LOADED_ENTRIES);
         }
-        if selected.saturating_add(LOAD_AHEAD) >= total
+        let shown = self.cards().len();
+        if (shown == 0 || selected.saturating_add(LOAD_AHEAD) >= shown)
             && self.has_older
             && !self.older_busy
             && !self.older_failed
-            && total < MAX_LOADED_ENTRIES
+            && self.entries.len() < MAX_LOADED_ENTRIES
         {
             return self.oldest_seq();
         }
@@ -597,7 +707,7 @@ impl FeedStore {
     /// the session's newest entry when that's in the prompt's chat, so the
     /// thread goes on, and otherwise writes to the session itself.
     pub fn reply_to(&self, card: Card<'_>) -> Option<ReplyTo> {
-        let newest = self.cards().into_iter().find(|other| {
+        let newest = self.all_cards().into_iter().find(|other| {
             other.machine() == card.machine() && other.session_id() == card.session_id()
         })?;
         if newest.key() != card.key() {

@@ -2165,6 +2165,32 @@ async fn installation_cannot_be_cancelled_or_started_twice_by_more_keys() {
 }
 
 #[tokio::test]
+async fn settings_shows_and_hides_the_feed_from_either_focus() {
+    for focus_session in [false, true] {
+        let mut h = harness(vec![view("A", "a", 20)]);
+        if focus_session {
+            h.press(KeyCode::Enter).await;
+        }
+        let run_feed = |h: &mut Harness| {
+            h.app.mode = settings_on_actions(h.app.focus == Focus::Session);
+            let AppMode::Modal { state, .. } = &mut h.app.mode else {
+                unreachable!();
+            };
+            state.select_action(KeyAction::Feed);
+        };
+        run_feed(&mut h);
+        h.press(KeyCode::Enter).await;
+        assert!(matches!(h.app.mode, AppMode::Normal));
+        assert_eq!(h.app.focus, Focus::List);
+        assert!(h.app.feed_shown());
+        assert!(h.app.feed_has_keys());
+        run_feed(&mut h);
+        h.press(KeyCode::Enter).await;
+        assert!(!h.app.drawer_open());
+    }
+}
+
+#[tokio::test]
 async fn settings_can_restart_only_the_ui_from_either_focus() {
     for focus_session in [false, true] {
         let mut h = harness(vec![view("A", "a", 20)]);

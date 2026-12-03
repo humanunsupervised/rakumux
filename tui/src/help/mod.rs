@@ -198,6 +198,8 @@ pub enum KeyAction {
     NumberedSession,
     NextSession,
     PreviousSession,
+    /// `f`: show the left column's Inbox, or go back to the sessions.
+    Feed,
     /// `→`: the list's next tab (Pinned, Status, Repos, Agent).
     NextTab,
     /// `←`: the previous tab.
@@ -282,7 +284,7 @@ pub enum KeyAction {
 
 impl KeyAction {
     /// The actions as Settings lists them, in order.
-    pub const ALL: [KeyAction; 55] = [
+    pub const ALL: [KeyAction; 56] = [
         KeyAction::RakumuxMode,
         KeyAction::BackToSession,
         KeyAction::GoIn,
@@ -291,6 +293,7 @@ impl KeyAction {
         KeyAction::SendRakumuxKey,
         KeyAction::NextSession,
         KeyAction::PreviousSession,
+        KeyAction::Feed,
         KeyAction::NextTab,
         KeyAction::PreviousTab,
         KeyAction::Top,
@@ -351,6 +354,7 @@ impl KeyAction {
             | KeyAction::SendRakumuxKey => "Modes",
             KeyAction::NextSession
             | KeyAction::PreviousSession
+            | KeyAction::Feed
             | KeyAction::NextTab
             | KeyAction::PreviousTab
             | KeyAction::Top
@@ -411,6 +415,7 @@ impl KeyAction {
             KeyAction::NumberedSession => "Go into session 1 to 9",
             KeyAction::NextSession => "Next session",
             KeyAction::PreviousSession => "Previous session",
+            KeyAction::Feed => "Catchup (show, or back to the sessions)",
             KeyAction::NextTab => "Next tab (Pinned, Status, Repos, Agent)",
             KeyAction::PreviousTab => "Previous tab",
             KeyAction::Top => "Top of the list",
@@ -489,6 +494,7 @@ impl KeyAction {
             KeyAction::NumberedSession => plain(&["1-9"]),
             KeyAction::NextSession => with_cycle(&k.cycle_next, &["↓", "j"]),
             KeyAction::PreviousSession => with_cycle(&k.cycle_previous, &["↑", "k"]),
+            KeyAction::Feed => plain(&["f"]),
             KeyAction::NextTab => plain(&["→"]),
             KeyAction::PreviousTab => plain(&["←"]),
             KeyAction::Top => plain(&["gg", "Home"]),
@@ -580,6 +586,12 @@ impl KeyAction {
                 "The tabs (Pinned, Status, Repos, Agent) are the first row; ←/→ switch them."
                     .into()
             }
+            KeyAction::Feed => "Catchup: the newest agent turn per session across your machines, \
+                 split into Unread and Read cards (Tab switches). ←/→ (or h/l) step through cards, \
+                 ↑/↓ scroll the message, u keeps unread, d (or Space) marks read, r replies inline, \
+                 Enter opens its session, and Esc (or f) returns to Workspaces. Needs your Rakumux \
+                 account (Settings → Account)."
+                .into(),
             KeyAction::NextFolder | KeyAction::PreviousFolder => {
                 "With several folders shown: the first session under the next or previous \
                  folder's header."
@@ -2350,12 +2362,13 @@ fn layouts(doc: &mut Doc, ctx: &ModalContext, k: &KeyNames) {
           Master detail layout."
     ));
 
-    doc.heading("Heartbeats");
+    doc.heading("Catchup and Heartbeats");
     doc.text(
-        "`B` shows your heartbeats in the left column's place for the sessions; \
-         its tabs at the top switch between Workspaces and Heartbeats, and `Esc` goes back to the sessions. On a \
-         narrow window or a phone it fills the screen. Tabs has no column: it takes the \
-         session's place under the tab bar.",
+        "`f` shows Catchup (one card per session, with Unread/Read decks, inline replies, and Keep \
+         unread / Read actions) and `B` your heartbeats, in the left column's place for the \
+         sessions; its tabs at the top switch between the three, and `Esc` goes back to the \
+         sessions. On a narrow window or a phone they fill the screen. Tabs has no column: they \
+         take the session's place under the tab bar.",
     );
     doc.heading("rtop");
     doc.text(format!(
@@ -4241,6 +4254,7 @@ mod tests {
             ("Rakumux mode", "C-a"),
             ("Back to the session you came from", "Esc, C-a"),
             ("Go into the selected session", "Enter, i, l"),
+            ("Catchup (show, or back to the sessions)", "f"),
             ("Next tab (Pinned, Status, Repos, Agent)", "→"),
             ("Previous tab", "←"),
             ("Last session", "Tab"),

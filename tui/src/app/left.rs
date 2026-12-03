@@ -32,7 +32,7 @@ pub enum LeftTab {
 }
 
 impl LeftTab {
-    pub const ALL: [LeftTab; 2] = [LeftTab::Sessions, LeftTab::Beats];
+    pub const ALL: [LeftTab; 3] = [LeftTab::Sessions, LeftTab::Inbox, LeftTab::Beats];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -144,11 +144,12 @@ impl App {
         self.open_workspaces();
     }
 
-    /// A click on the Workspaces tab: the sessions, and the menu of the
-    /// workspaces over the tab.
+    /// A click on the Workspaces tab: switch back to the sessions when on
+    /// another tab; when already on Workspaces, open the workspace dropdown.
     fn click_workspaces_tab(&mut self) {
+        let already_on_workspaces = self.left_tab == LeftTab::Sessions;
         self.show_left_tab(LeftTab::Sessions);
-        if self.has_workspaces() {
+        if already_on_workspaces && self.has_workspaces() {
             self.open_workspaces();
         }
     }

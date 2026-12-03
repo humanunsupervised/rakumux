@@ -1464,14 +1464,6 @@ impl App {
                     }
                     return;
                 }
-                Some(Hit::FeedEntry(index)) => {
-                    self.click_feed_entry(index);
-                    return;
-                }
-                Some(Hit::FeedExpand(index)) => {
-                    self.click_feed_expand(index);
-                    return;
-                }
                 Some(Hit::FeedReply) => {
                     self.show_left_tab(LeftTab::Inbox);
                     self.open_feed_reply();
@@ -1480,6 +1472,36 @@ impl App {
                 Some(Hit::FeedBack) => {
                     self.show_left_tab(LeftTab::Inbox);
                     self.feed.reading = false;
+                    return;
+                }
+                Some(Hit::FeedFilter(filter)) => {
+                    self.show_left_tab(LeftTab::Inbox);
+                    self.set_feed_filter(filter);
+                    return;
+                }
+                Some(Hit::FeedPrev) => {
+                    self.show_left_tab(LeftTab::Inbox);
+                    self.move_feed_selection(-1);
+                    return;
+                }
+                Some(Hit::FeedNext) => {
+                    self.show_left_tab(LeftTab::Inbox);
+                    self.move_feed_selection(1);
+                    return;
+                }
+                Some(Hit::FeedKeepUnread) => {
+                    self.show_left_tab(LeftTab::Inbox);
+                    self.keep_unread_feed_card();
+                    return;
+                }
+                Some(Hit::FeedMarkRead) => {
+                    self.show_left_tab(LeftTab::Inbox);
+                    self.mark_read_feed_card();
+                    return;
+                }
+                Some(Hit::FeedOpenSession) => {
+                    self.show_left_tab(LeftTab::Inbox);
+                    self.go_into_feed_session();
                     return;
                 }
                 Some(Hit::PanelTab(panel)) => {
@@ -1609,15 +1631,7 @@ impl App {
                     false => self.beats_move(step),
                 };
             }
-            let on_reply = match self.feed_columns() {
-                Some((_, _, reply)) => inside(Some(reply)),
-                None => self.feed.reading,
-            };
-            if on_reply {
-                self.feed.scroll_by(step * WHEEL_ROWS as isize);
-            } else {
-                self.move_feed_selection(step);
-            }
+            self.feed.scroll_by(step * WHEEL_ROWS as isize);
         } else if inside(screen.terminal) {
             self.terminal_mouse(event, screen.terminal.unwrap_or_default());
         } else if inside(screen.list) {

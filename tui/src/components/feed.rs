@@ -1,49 +1,33 @@
-//! The agent feed (`app/feed`) in the left column ([`draw_feed`]): the replies
-//! newest first, each a card a row apart (its session, then its agent,
-//! folder, repository and branch, on the left of its top border; its age and
-//! where it's up to on the right; the start of the reply inside, or all of
-//! it once expanded: Space, or the `▾ more` on its bottom border), or what
-//! the feed is waiting for (a
-//! sign-in, the switch, the first read). The reply read whole (Enter) takes
-//! the cards' place, the band over it going back; the Tabs layout's wide one shows it
-//! beside them. It's its whole turn in order once it's read (the prompt,
-//! the agent's reasoning, its tool calls with the start of their output, its
-//! text), else the reply alone, then its thread when someone wrote back
-//! (`r`): the entry that started it, each reply with where it's up to, and
-//! the entries that answer them. Text is stripped of anything a terminal
-//! would act on before it's drawn.
+//! Catchup (`app/feed`) in the left column ([`draw_feed`]): one card per
+//! session (the newest turn or open prompt), partitioned into `Unread` and
+//! `Read` decks with inline reply (`r`), `Keep unread` (`u`), and `Read` (`d`)
+//! actions, plus a horizontally and vertically centered empty state when all
+//! caught up. Text is stripped of anything a terminal would act on before it's
+//! drawn.
 
 use rakumux_sensagent::feed::{FeedEntry, FeedReply, FeedStatus, ReplyFailure, ReplyStatus};
 use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Paragraph, Wrap},
+    widgets::{Block, BorderType, Borders, Paragraph, Wrap},
     Frame,
 };
 use session_core::api::{TranscriptMessage, TranscriptPart, TranscriptRole};
 
-use super::format::{now_secs, read_period_style, relative_time, truncate};
+use super::format::{now_secs, relative_time, truncate};
 use super::markdown;
 use super::utils::get_spinner_char;
-use crate::app::feed::{agent_name, plain, Card, EntryStatus, ThreadItem, TurnState};
-use crate::app::grouping::ReadPeriod;
+use crate::app::feed::{
+    agent_name, plain, Card, CatchupFilter, EntryStatus, ThreadItem, TurnState,
+};
 use crate::app::types::AccountStatus;
 use crate::app::{App, Hit};
 use crate::layout::str_width;
 use crate::theme;
 
-/// Columns left of the content, as in the session list.
-const INDENT: usize = 3;
-/// Rows of the table's sticky column header and its bottom rule.
-const TABLE_HEADER_ROWS: u16 = 2;
-/// Rows of a time period's header over its rows.
-const PERIOD_ROWS: u16 = 1;
-/// Minimum width at which the Inbox table adds an AGENT/SOURCE column.
-const WIDE_TABLE_FROM: u16 = 76;
-/// The fewest lines of the answer an expanded row taller than the feed
-/// keeps under its prompt.
-const ANSWER_MIN_LINES: usize = 3;
+/// Maximum width of a Catchup card on wide screens (centered in the pane).
+const CARD_MAX_WIDTH: u16 = 96;
 /// A prompt bar's columns before and after its text.
 const BAR_INSET: usize = 2;
 /// Lines of a tool's output shown in a turn.
@@ -59,61 +43,58 @@ fn status(app: &App) -> FeedStatus {
     }
 }
 
-/// The feed in `area` (the left column's, under its band): the cards, or the
-/// reply read in their place; the Tabs layout's wide
-/// one, the cards with the selected reply beside them.
+/// Center `text` inside `width` columns with spaces on both sides.
+fn center_text(text: &str, width: usize) -> String {
+    let trimmed = truncate(text, width);
+    let w = str_width(&trimmed);
+    let pad = width.saturating_sub(w);
+    let left = pad / 2;
+    let right = pad - left;
+    format!("{}{trimmed}{}", " ".repeat(left), " ".repeat(right))
+}
+
+/// Draw a horizontally and vertically centered block of lines in `area`.
+fn draw_centered_message(f: &mut Frame, area: Rect, lines: Vec<Line<'static>>) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    let height = (lines.len() as u16).min(area.height);
+    let y = area.y + area.height.saturating_sub(height) / 2;
+    let rect = Rect {
+        x: area.x,
+        y,
+        width: area.width,
+        height,
+    };
+    f.render_widget(
+        Paragraph::new(lines)
+            .alignment(ratatui::layout::Alignment::Center)
+            .wrap(Wrap { trim: true }),
+        rect,
+    );
+}
+
+/// Draw Catchup in `area`: segmented `Unread` / `Read` switcher and card counter
+/// at the top, followed by either the centered empty state or the active Catchup
+/// card (header, scrollable prompt + AI response, reply bar, Keep unread & Read CTAs).
 pub fn draw_feed(f: &mut Frame, app: &App, area: Rect, hits: &mut Vec<(Rect, Hit)>) {
     if area.width == 0 || area.height == 0 {
         return;
     }
-    let focused = app.feed_has_keys();
-    if let Some((cards, line, reply)) = app.feed_columns() {
-        let p = theme::palette();
-        let lines: Vec<Line> = (0..line.height).map(|_| Line::from("│")).collect();
-        f.render_widget(
-            Paragraph::new(lines).style(Style::default().fg(p.border_dim).bg(p.background)),
-            line,
-        );
-        draw_feed_list(f, app, cards, focused, hits);
-        draw_feed_reply(f, app, reply, hits);
-    } else if app.feed.reading {
-        draw_feed_reply(f, app, area, hits);
-    } else {
-        draw_feed_list(f, app, area, focused, hits);
-    }
-}
-
-/// The feed's cards (or its state) in `area`, recording a target per card;
-/// the selected card's border is the accent's while the feed has the keys.
-fn draw_feed_list(
-    f: &mut Frame,
-    app: &App,
-    area: Rect,
-    focused: bool,
-    hits: &mut Vec<(Rect, Hit)>,
-) {
-    if area.width == 0 || area.height == 0 {
-        return;
-    }
     let p = theme::palette();
+    f.render_widget(
+        Block::default().style(Style::default().bg(p.background)),
+        area,
+    );
+    let focused = app.feed_has_keys();
     let muted = Style::default().fg(p.text_muted);
     let strong = Style::default()
-        .fg(p.text_primary)
+        .fg(p.text_bright)
         .add_modifier(Modifier::BOLD);
     let key = Style::default()
         .fg(p.accent_primary)
         .add_modifier(Modifier::BOLD);
-    // What the feed waits for, a row down, wrapped at the indent so a
-    // narrow pane keeps all of it.
-    let message = |f: &mut Frame, area: Rect, lines: Vec<Line<'static>>| {
-        let inner = Rect {
-            x: area.x + INDENT as u16,
-            y: area.y + 1,
-            width: area.width.saturating_sub(INDENT as u16 + 1),
-            height: area.height.saturating_sub(1),
-        };
-        f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), inner);
-    };
+
     let mut area = area;
     match status(app) {
         FeedStatus::SignedOut => {
@@ -124,139 +105,613 @@ fn draw_feed_list(
                     Span::styled(" Settings → Account", muted),
                 ]),
             ];
-            message(f, area, lines);
+            draw_centered_message(f, area, lines);
             return;
         }
         FeedStatus::Off => {
-            let line = Line::from(Span::styled(
-                "Catchup isn't on for your account yet.",
-                strong,
-            ));
-            message(f, area, vec![line]);
+            draw_centered_message(
+                f,
+                area,
+                vec![Line::from(Span::styled(
+                    "Catchup isn't on for your account yet.",
+                    strong,
+                ))],
+            );
             return;
         }
-        FeedStatus::Loading if app.feed.cards().is_empty() => {
-            let line = Line::from(Span::styled(
-                format!("{} Loading catchup…", get_spinner_char()),
-                muted,
-            ));
-            message(f, area, vec![line]);
+        FeedStatus::Loading if app.feed.total_latest_count() == 0 => {
+            draw_centered_message(
+                f,
+                area,
+                vec![Line::from(Span::styled(
+                    format!("{} Loading catchup…", get_spinner_char()),
+                    muted,
+                ))],
+            );
             return;
         }
         FeedStatus::Unavailable | FeedStatus::Unknown => {
-            // Kept entries stay; a quiet line says they may be old.
-            let line = Line::from(Span::styled("can't reach rakumux.com", muted));
-            message(f, area, vec![line]);
-            area.y += 2;
-            area.height = area.height.saturating_sub(2);
+            let notice = Rect { height: 1, ..area };
+            f.render_widget(
+                Paragraph::new(Line::from(Span::styled("can't reach rakumux.com", muted)))
+                    .alignment(ratatui::layout::Alignment::Center),
+                notice,
+            );
+            area.y = area.y.saturating_add(1);
+            area.height = area.height.saturating_sub(1);
+            if area.height == 0 {
+                return;
+            }
         }
         FeedStatus::Loading | FeedStatus::Ready => {}
     }
-    let cards = app.feed.cards();
-    if cards.is_empty() {
-        if status(app) == FeedStatus::Ready {
-            message(
-                f,
-                area,
-                vec![Line::from(Span::styled("No replies yet", strong))],
-            );
-        }
+
+    // Center the deck column horizontally on very wide screens.
+    let deck_w = area.width.min(CARD_MAX_WIDTH);
+    let deck_x = area.x + area.width.saturating_sub(deck_w) / 2;
+    let pad_x: u16 = if deck_w >= 24 { 2 } else { 1 };
+    let content_x = deck_x + pad_x;
+    let content_w = deck_w.saturating_sub(pad_x * 2);
+    if content_w < 8 || area.height < 3 {
         return;
     }
-    let selected = app.feed.selected_index().unwrap_or(0).min(cards.len() - 1);
-    let now = now_secs();
-    let cols = TableCols::compute(area.width);
-    let body_area = if area.height >= TABLE_HEADER_ROWS + 2 {
-        draw_table_header(
-            f,
-            cols,
-            Rect {
-                height: TABLE_HEADER_ROWS,
-                ..area
-            },
-        );
-        Rect {
-            y: area.y + TABLE_HEADER_ROWS,
-            height: area.height - TABLE_HEADER_ROWS,
-            ..area
-        }
-    } else {
-        area
+
+    let filter = app.feed.filter();
+    let unread_count = app.feed.unread_count();
+    let read_count = app.feed.read_count();
+    let cards = app.feed.cards();
+    let selected = app
+        .feed
+        .selected_index()
+        .unwrap_or(0)
+        .min(cards.len().saturating_sub(1));
+
+    // Top bar: [ Unread N ] [ Read M ] on left, < 1 / N > on right.
+    let topbar = Rect {
+        x: content_x,
+        y: area.y,
+        width: content_w,
+        height: 1,
     };
-    let period = |index: usize| ReadPeriod::of(now, card_time(cards[index], now));
-    let max = body_area.height.saturating_sub(PERIOD_ROWS).max(1);
-    let rows_of = |index: usize| table_row_height(app, cards[index], cols, max);
-    // As many rows before the selected one as fit, the first shown under
-    // its period's header.
-    let mut first = selected;
-    let mut used = PERIOD_ROWS + rows_of(selected);
-    while let Some(before) = first.checked_sub(1) {
-        let header = if period(before) == period(first) {
-            0
+    draw_catchup_topbar(
+        f,
+        topbar,
+        filter,
+        unread_count,
+        read_count,
+        selected,
+        cards.len(),
+        hits,
+    );
+
+    let gap = u16::from(area.height >= 8);
+    let body_y = area.y + 1 + gap;
+    let bottom_pad = u16::from(area.height >= 10);
+    let body_h = area.bottom().saturating_sub(body_y + bottom_pad);
+    if body_h == 0 {
+        return;
+    }
+    let card_area = Rect {
+        x: content_x,
+        y: body_y,
+        width: content_w,
+        height: body_h,
+    };
+
+    if cards.is_empty() {
+        draw_catchup_empty(
+            f,
+            card_area,
+            filter,
+            unread_count,
+            read_count,
+            app.feed.total_latest_count(),
+            hits,
+        );
+        return;
+    }
+
+    draw_catchup_card(f, app, cards[selected], card_area, focused, hits);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_catchup_topbar(
+    f: &mut Frame,
+    area: Rect,
+    filter: CatchupFilter,
+    unread_count: usize,
+    read_count: usize,
+    selected: usize,
+    deck_len: usize,
+    hits: &mut Vec<(Rect, Hit)>,
+) {
+    let p = theme::palette();
+    let active_style = Style::default()
+        .fg(p.text_bright)
+        .bg(p.selection)
+        .add_modifier(Modifier::BOLD);
+    let inactive_style = Style::default().fg(p.text_muted).bg(p.surface);
+
+    let unread_label = if unread_count > 0 {
+        format!(" Unread {unread_count} ")
+    } else {
+        " Unread ".to_owned()
+    };
+    let read_label = if read_count > 0 {
+        format!(" Read {read_count} ")
+    } else {
+        " Read ".to_owned()
+    };
+
+    let unread_w = str_width(&unread_label) as u16;
+    let read_w = str_width(&read_label) as u16;
+
+    let unread_rect = Rect {
+        x: area.x,
+        y: area.y,
+        width: unread_w.min(area.width),
+        height: 1,
+    };
+    if unread_rect.width > 0 {
+        hits.push((unread_rect, Hit::FeedFilter(CatchupFilter::Unread)));
+    }
+    let read_x = area.x.saturating_add(unread_w + 1);
+    let read_rect = Rect {
+        x: read_x,
+        y: area.y,
+        width: read_w.min(area.right().saturating_sub(read_x)),
+        height: 1,
+    };
+    if read_rect.width > 0 {
+        hits.push((read_rect, Hit::FeedFilter(CatchupFilter::Read)));
+    }
+
+    let mut spans = vec![
+        Span::styled(
+            unread_label,
+            if filter == CatchupFilter::Unread {
+                active_style
+            } else {
+                inactive_style
+            },
+        ),
+        Span::raw(" "),
+        Span::styled(
+            read_label,
+            if filter == CatchupFilter::Read {
+                active_style
+            } else {
+                inactive_style
+            },
+        ),
+    ];
+
+    let left_used = (unread_w + 1 + read_w) as usize;
+    if deck_len > 0 {
+        let counter = format!("{} / {}", selected + 1, deck_len);
+        let nav_w = if deck_len > 1 {
+            str_width(&counter) + 6 // "‹ " + counter + " ›"
         } else {
-            PERIOD_ROWS
+            str_width(&counter)
         };
-        let rows = rows_of(before) + header;
-        if used + rows > body_area.height {
-            break;
+        let room = (area.width as usize).saturating_sub(left_used);
+        if room > nav_w {
+            let pad = room - nav_w;
+            spans.push(Span::raw(" ".repeat(pad)));
+            let nav_x = area.x + (left_used + pad) as u16;
+            if deck_len > 1 {
+                let prev_style = if selected > 0 {
+                    Style::default()
+                        .fg(p.text_primary)
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(p.text_muted)
+                };
+                let next_style = if selected + 1 < deck_len {
+                    Style::default()
+                        .fg(p.text_primary)
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(p.text_muted)
+                };
+                hits.push((
+                    Rect {
+                        x: nav_x,
+                        y: area.y,
+                        width: 2,
+                        height: 1,
+                    },
+                    Hit::FeedPrev,
+                ));
+                let next_x = nav_x + (nav_w - 2) as u16;
+                hits.push((
+                    Rect {
+                        x: next_x,
+                        y: area.y,
+                        width: 2,
+                        height: 1,
+                    },
+                    Hit::FeedNext,
+                ));
+                spans.push(Span::styled("‹ ", prev_style));
+                spans.push(Span::styled(counter, Style::default().fg(p.text_muted)));
+                spans.push(Span::styled(" ›", next_style));
+            } else {
+                spans.push(Span::styled(counter, Style::default().fg(p.text_muted)));
+            }
         }
-        used += rows;
-        first = before;
     }
-    let mut y = body_area.y;
-    let mut shown = 0;
-    for (index, card) in cards.iter().enumerate().skip(first) {
-        let headed = index == first || period(index) != period(index - 1);
-        let header = if headed { PERIOD_ROWS } else { 0 };
-        let rows = rows_of(index);
-        if y + header + rows > body_area.bottom() {
-            break;
-        }
-        shown += 1;
-        if headed {
-            let count = (0..cards.len())
-                .filter(|other| period(*other) == period(index))
-                .count();
-            let line = Rect {
-                y,
-                height: PERIOD_ROWS,
-                ..body_area
-            };
-            draw_period(f, app, period(index), count, line);
-            y += PERIOD_ROWS;
-        }
-        let cell = Rect {
-            y,
-            height: rows,
-            ..body_area
-        };
-        let chosen = index == selected;
-        // The toggle's target goes first: the first target a click is in wins.
-        if let Some(toggle) = draw_table_row(f, app, *card, cols, cell, chosen, focused, now) {
-            hits.push((toggle, Hit::FeedExpand(index)));
-        }
-        hits.push((cell, Hit::FeedEntry(index)));
-        y += rows;
-    }
-    if app.feed.older_busy && first + shown >= cards.len() && y < body_area.bottom() {
-        f.render_widget(
-            Paragraph::new(Line::from(Span::styled(
-                format!(
-                    "{}{} Loading older…",
-                    " ".repeat(INDENT),
-                    get_spinner_char()
-                ),
-                muted,
-            ))),
-            Rect {
-                y,
+
+    f.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+fn draw_catchup_empty(
+    f: &mut Frame,
+    area: Rect,
+    filter: CatchupFilter,
+    unread_count: usize,
+    read_count: usize,
+    total_latest: usize,
+    hits: &mut Vec<(Rect, Hit)>,
+) {
+    let p = theme::palette();
+    let title = if total_latest == 0 {
+        "No catchup items yet."
+    } else if filter == CatchupFilter::Unread {
+        "You're all caught up."
+    } else {
+        "No read items yet."
+    };
+
+    let cta = if filter == CatchupFilter::Unread && read_count > 0 {
+        Some((format!(" View read ({read_count}) "), CatchupFilter::Read))
+    } else if filter == CatchupFilter::Read && unread_count > 0 {
+        Some((
+            format!(" Back to unread ({unread_count}) "),
+            CatchupFilter::Unread,
+        ))
+    } else {
+        None
+    };
+
+    let block_height: u16 = if cta.is_some() { 3 } else { 1 };
+    let top_y = area.y + area.height.saturating_sub(block_height) / 2;
+
+    let title_rect = Rect {
+        x: area.x,
+        y: top_y,
+        width: area.width,
+        height: 1,
+    };
+    f.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            truncate(title, area.width as usize),
+            Style::default()
+                .fg(p.text_bright)
+                .add_modifier(Modifier::BOLD),
+        )))
+        .alignment(ratatui::layout::Alignment::Center),
+        title_rect,
+    );
+
+    if let Some((label, target_filter)) = cta {
+        let btn_y = top_y + 2;
+        if btn_y < area.bottom() {
+            let btn_w = (str_width(&label) as u16).min(area.width);
+            let btn_x = area.x + area.width.saturating_sub(btn_w) / 2;
+            let btn_rect = Rect {
+                x: btn_x,
+                y: btn_y,
+                width: btn_w,
                 height: 1,
-                ..body_area
+            };
+            hits.push((btn_rect, Hit::FeedFilter(target_filter)));
+            f.render_widget(
+                Paragraph::new(Line::from(Span::styled(
+                    truncate(&label, btn_w as usize),
+                    Style::default()
+                        .fg(p.text_primary)
+                        .bg(p.surface)
+                        .add_modifier(Modifier::BOLD),
+                ))),
+                btn_rect,
+            );
+        }
+    }
+}
+
+fn status_word(status: EntryStatus) -> &'static str {
+    match status {
+        EntryStatus::Working => "working…",
+        EntryStatus::Sending => "sending…",
+        EntryStatus::Done => "done",
+        EntryStatus::ReplyWaiting => "sent",
+        EntryStatus::ReplyTypedIn => "delivered",
+        EntryStatus::Answered => "answered",
+        EntryStatus::ReplyNotSent => "reply not sent",
+    }
+}
+
+fn draw_catchup_card(
+    f: &mut Frame,
+    app: &App,
+    card: Card,
+    area: Rect,
+    focused: bool,
+    hits: &mut Vec<(Rect, Hit)>,
+) {
+    let p = theme::palette();
+    let border_color = if focused {
+        p.accent_primary
+    } else {
+        p.border_dim
+    };
+    let card_block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(border_color))
+        .style(Style::default().bg(p.background));
+    let raw_inner = card_block.inner(area);
+    f.render_widget(card_block, area);
+
+    if raw_inner.width < 4 || raw_inner.height < 4 {
+        return;
+    }
+    let inset: u16 = if raw_inner.width >= 16 { 1 } else { 0 };
+    let inner = Rect {
+        x: raw_inner.x + inset,
+        y: raw_inner.y,
+        width: raw_inner.width.saturating_sub(inset * 2),
+        height: raw_inner.height,
+    };
+    let width = inner.width as usize;
+    let now = now_secs();
+    let muted = Style::default().fg(p.text_muted);
+    let rule = Line::from(Span::styled(
+        "─".repeat(width),
+        Style::default().fg(p.border_dim),
+    ));
+
+    // --- Header (2 lines + divider) ---
+    let header_h: u16 = if inner.height >= 9 { 3 } else { 2 };
+    let header_click = Rect {
+        x: inner.x,
+        y: inner.y,
+        width: inner.width,
+        height: header_h.min(2),
+    };
+    hits.push((header_click, Hit::FeedOpenSession));
+
+    let stamp = card_stamp(card_time(card, now), now, width < 38);
+    let stamp_w = str_width(&stamp);
+    let name_room = width.saturating_sub(stamp_w + 2);
+    let name_style = Style::default()
+        .fg(p.text_bright)
+        .add_modifier(Modifier::BOLD);
+    let mut row0 = card_name(app, card, name_room, name_style);
+    let used0 = spans_width(&row0);
+    let gap0 = width.saturating_sub(used0 + stamp_w);
+    row0.push(Span::raw(" ".repeat(gap0)));
+    row0.push(Span::styled(stamp, muted));
+
+    let entry_status = match card {
+        Card::Entry(entry) => app.feed.status_of(entry),
+        Card::Open(_) => EntryStatus::Working,
+    };
+    let (mark, mark_style) = status_mark(entry_status);
+    let status_text = format!("{mark} {}", status_word(entry_status));
+    let status_w = str_width(&status_text);
+    let mut meta = card_meta(app, card);
+    if card.machine() != app.feed.machine() && !card.machine().is_empty() {
+        if !meta.is_empty() {
+            meta.push_str(" · ");
+        }
+        meta.push_str(&plain(card.machine()));
+    }
+    let meta_room = width.saturating_sub(status_w + 2);
+    let meta_shown = truncate(&meta, meta_room);
+    let gap1 = width.saturating_sub(str_width(&meta_shown) + status_w);
+    let row1 = vec![
+        Span::styled(meta_shown, muted),
+        Span::raw(" ".repeat(gap1)),
+        Span::styled(status_text, mark_style),
+    ];
+
+    let mut header_lines = vec![Line::from(row0), Line::from(row1)];
+    if header_h == 3 {
+        header_lines.push(rule.clone());
+    }
+    f.render_widget(
+        Paragraph::new(header_lines),
+        Rect {
+            height: header_h,
+            ..inner
+        },
+    );
+
+    // --- Footer (rule + reply bar + [optional spacer] + Keep unread / Read CTAs) ---
+    let footer_gap: u16 = u16::from(inner.height >= 14);
+    let footer_h: u16 = 3 + footer_gap; // rule (1) + reply (1) + gap (0|1) + ctas (1)
+    let footer_y = inner.bottom().saturating_sub(footer_h);
+    if footer_y > inner.y + header_h {
+        // Rule
+        f.render_widget(
+            Paragraph::new(rule),
+            Rect {
+                x: inner.x,
+                y: footer_y,
+                width: inner.width,
+                height: 1,
             },
         );
+
+        // Reply input bar (clickable -> Hit::FeedReply)
+        let reply_y = footer_y + 1;
+        let reply_rect = Rect {
+            x: inner.x,
+            y: reply_y,
+            width: inner.width,
+            height: 1,
+        };
+        let can_reply = app.feed.reply_to(card).is_some();
+        hits.push((reply_rect, Hit::FeedReply));
+        let send_pill = " ↑ ";
+        let send_w = str_width(send_pill);
+        let placeholder_room = width.saturating_sub(send_w);
+        let placeholder = if placeholder_room >= 28 {
+            " Reply to this message… (r)"
+        } else {
+            " Reply… (r)"
+        };
+        let shown_ph = truncate(placeholder, placeholder_room);
+        let ph_pad = placeholder_room.saturating_sub(str_width(&shown_ph));
+        let send_style = if can_reply {
+            Style::default()
+                .fg(p.background)
+                .bg(p.accent_orange)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(p.text_muted).bg(p.surface)
+        };
+        f.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::styled(
+                    format!("{shown_ph}{}", " ".repeat(ph_pad)),
+                    Style::default().fg(p.text_muted).bg(p.surface),
+                ),
+                Span::styled(send_pill, send_style),
+            ])),
+            reply_rect,
+        );
+
+        // Two CTAs underneath: bottom-left Keep unread, bottom-right Read
+        let cta_y = reply_y + 1 + footer_gap;
+        let is_read = app.feed.is_read(card);
+        let left_w = width.saturating_sub(1) / 2;
+        let right_w = width.saturating_sub(1 + left_w);
+
+        let keep_label = if left_w >= 17 {
+            "Keep unread (u)"
+        } else {
+            "Keep unread"
+        };
+        let read_label = if is_read {
+            "Read ✓"
+        } else if right_w >= 10 {
+            "Read (d)"
+        } else {
+            "Read"
+        };
+
+        let left_rect = Rect {
+            x: inner.x,
+            y: cta_y,
+            width: left_w as u16,
+            height: 1,
+        };
+        let right_rect = Rect {
+            x: inner.x + left_w as u16 + 1,
+            y: cta_y,
+            width: right_w as u16,
+            height: 1,
+        };
+        if left_rect.width > 0 {
+            hits.push((left_rect, Hit::FeedKeepUnread));
+            f.render_widget(
+                Paragraph::new(Line::from(Span::styled(
+                    center_text(keep_label, left_w),
+                    Style::default()
+                        .fg(p.text_primary)
+                        .bg(p.surface)
+                        .add_modifier(Modifier::BOLD),
+                ))),
+                left_rect,
+            );
+        }
+        if right_rect.width > 0 {
+            hits.push((right_rect, Hit::FeedMarkRead));
+            let read_style = if is_read {
+                Style::default().fg(p.text_muted).bg(p.surface)
+            } else {
+                Style::default()
+                    .fg(p.background)
+                    .bg(p.accent_orange)
+                    .add_modifier(Modifier::BOLD)
+            };
+            f.render_widget(
+                Paragraph::new(Line::from(Span::styled(
+                    center_text(read_label, right_w),
+                    read_style,
+                ))),
+                right_rect,
+            );
+        }
     }
-    // Where the rows shown sit among them all, in the column right of the table.
-    draw_scrollbar(f, body_area, first, shown.max(1), cards.len(), focused);
+
+    // --- Scrollable Card Body (PROMPT + AI response + thread) ---
+    let body_y = inner.y + header_h;
+    let body_h = footer_y.saturating_sub(body_y);
+    if body_h == 0 {
+        return;
+    }
+    let body_rect = Rect {
+        x: inner.x,
+        y: body_y,
+        width: inner.width,
+        height: body_h,
+    };
+
+    let mut body_lines: Vec<Line<'static>> = Vec::new();
+    if let Some(prompt) = card.prompt() {
+        let prompt_text = plain(&prompt.text);
+        if !prompt_text.trim().is_empty() {
+            body_lines.push(Line::from(Span::styled(
+                "PROMPT",
+                Style::default()
+                    .fg(p.text_muted)
+                    .add_modifier(Modifier::BOLD),
+            )));
+            body_lines.extend(prompt_bar(&prompt_text, width, None, false));
+            body_lines.push(Line::default());
+        }
+    }
+
+    match card {
+        Card::Open(_) => {
+            body_lines.push(working_line());
+        }
+        Card::Entry(entry) => {
+            let answer_lines = match app.feed.turn(&entry.id) {
+                Some(TurnState::Ready { messages, next }) if !messages.is_empty() => {
+                    let mut lines = turn_lines(messages, width);
+                    if next.is_some() {
+                        lines.push(Line::from(Span::styled(
+                            format!("{} more of the turn…", get_spinner_char()),
+                            muted,
+                        )));
+                    }
+                    lines
+                }
+                _ => markdown::render(&entry.text, width, Style::default().fg(p.text_primary)),
+            };
+            body_lines.extend(answer_lines);
+            body_lines.extend(thread_lines(app, entry, width));
+        }
+    }
+
+    let total = body_lines.len();
+    let room = body_h as usize;
+    let scroll = app.feed.scroll.min(total.saturating_sub(room));
+    let visible: Vec<Line<'static>> = body_lines.into_iter().skip(scroll).take(room).collect();
+    f.render_widget(Paragraph::new(visible), body_rect);
+
+    let track = Rect {
+        x: raw_inner.x,
+        y: body_y,
+        width: raw_inner.width,
+        height: body_h,
+    };
+    draw_scrollbar(f, track, scroll, room, total, focused);
 }
 
 /// The rows of a `rows`-tall track the thumb covers, `(start, end)`, when
@@ -342,287 +797,6 @@ fn card_time(card: Card, now: i64) -> i64 {
     }
 }
 
-/// A time period's header over its cards, as ready's in the session list: a
-/// bar across, its clock, name and how many it has.
-fn draw_period(f: &mut Frame, app: &App, period: ReadPeriod, count: usize, area: Rect) {
-    let p = theme::palette();
-    let mark = format!("{} ", app.icons().clock());
-    let count = count.to_string();
-    let used = INDENT + str_width(&mark) + str_width(period.label()) + str_width(&count) + 2;
-    let gap = usize::from(area.width).saturating_sub(used);
-    let line = Line::from(vec![
-        Span::raw(" ".repeat(INDENT)),
-        Span::styled(mark, read_period_style(period)),
-        Span::styled(period.label(), Style::default().fg(p.label_blue)),
-        Span::raw(" ".repeat(gap)),
-        Span::styled(count, Style::default().fg(p.text_muted)),
-    ]);
-    f.render_widget(
-        Paragraph::new(line).style(Style::default().bg(p.subgroup_bar)),
-        area,
-    );
-}
-
-/// Fixed column widths for the tabular Inbox at a given pane width.
-/// Narrow panes show 3 columns (`SESSION │ MESSAGE │ TIME`); wide panes
-/// (`>= WIDE_TABLE_FROM`) add an `AGENT` column before `TIME`.
-#[derive(Clone, Copy)]
-struct TableCols {
-    total: usize,
-    session: usize,
-    message: usize,
-    agent: usize,
-    time: usize,
-}
-
-impl TableCols {
-    /// Prefix width (`"▎● "` or `" ● "`).
-    const PREFIX: usize = 3;
-    /// Separator between cells (`" │ "`).
-    const SEP: usize = 3;
-
-    fn compute(width: u16) -> Self {
-        let total = usize::from(width);
-        let usable = total.saturating_sub(1); // leave 1 col on the right for the scrollbar
-        if width >= WIDE_TABLE_FROM {
-            let time = 12;
-            let agent = (usable * 22 / 100).clamp(16, 28);
-            let session = (usable * 22 / 100).clamp(16, 26);
-            let fixed = Self::PREFIX + session + Self::SEP + Self::SEP + agent + Self::SEP + time;
-            let message = usable.saturating_sub(fixed).max(8);
-            Self {
-                total,
-                session,
-                message,
-                agent,
-                time,
-            }
-        } else {
-            let time = if usable >= 32 { 6 } else { 5 };
-            let session = (usable * 32 / 100).clamp(9, 16);
-            let fixed = Self::PREFIX + session + Self::SEP + Self::SEP + time;
-            let message = usable.saturating_sub(fixed).max(4);
-            Self {
-                total,
-                session,
-                message,
-                agent: 0,
-                time,
-            }
-        }
-    }
-}
-
-/// Sticky table column header and bottom rule (`SESSION │ MESSAGE │ [AGENT │] TIME`).
-fn draw_table_header(f: &mut Frame, cols: TableCols, area: Rect) {
-    let p = theme::palette();
-    let bg = Style::default().bg(p.surface);
-    let label = bg.fg(p.text_muted).add_modifier(Modifier::BOLD);
-    let sep = bg.fg(p.border_dim);
-    let mut spans = vec![
-        Span::styled(" ".repeat(TableCols::PREFIX), bg),
-        Span::styled(pad_right("SESSION", cols.session), label),
-        Span::styled(" │ ", sep),
-        Span::styled(pad_right("MESSAGE", cols.message), label),
-    ];
-    if cols.agent > 0 {
-        spans.push(Span::styled(" │ ", sep));
-        spans.push(Span::styled(pad_right("AGENT", cols.agent), label));
-    }
-    spans.push(Span::styled(" │ ", sep));
-    spans.push(Span::styled(pad_left("TIME", cols.time), label));
-    let used = spans_width(&spans);
-    if cols.total > used {
-        spans.push(Span::styled(" ".repeat(cols.total - used), bg));
-    }
-    f.render_widget(
-        Paragraph::new(Line::from(spans)),
-        Rect { height: 1, ..area },
-    );
-
-    if area.height >= 2 {
-        let mut rule = String::new();
-        rule.push_str(&"─".repeat(TableCols::PREFIX + cols.session + 1));
-        rule.push('┼');
-        rule.push_str(&"─".repeat(cols.message + 2));
-        if cols.agent > 0 {
-            rule.push('┼');
-            rule.push_str(&"─".repeat(cols.agent + 2));
-        }
-        rule.push('┼');
-        let rest = cols.total.saturating_sub(str_width(&rule));
-        rule.push_str(&"─".repeat(rest));
-        f.render_widget(
-            Paragraph::new(Line::from(Span::styled(
-                rule,
-                Style::default().fg(p.border_dim),
-            ))),
-            Rect {
-                y: area.y + 1,
-                height: 1,
-                ..area
-            },
-        );
-    }
-}
-
-/// Pad `text` on the right to exact `width` display columns (truncating if wider).
-fn pad_right(text: &str, width: usize) -> String {
-    let shown = truncate(text, width);
-    let w = str_width(&shown);
-    if w >= width {
-        shown
-    } else {
-        format!("{shown}{}", " ".repeat(width - w))
-    }
-}
-
-/// Right-align `text` inside `width` display columns (truncating if wider).
-fn pad_left(text: &str, width: usize) -> String {
-    let shown = truncate(text, width);
-    let w = str_width(&shown);
-    if w >= width {
-        shown
-    } else {
-        format!("{}{shown}", " ".repeat(width - w))
-    }
-}
-
-/// Compact timestamp for the TIME cell: full stamp (`14:32 · 5m` / `Nov 22 14:32`)
-/// when wide, else compact age (`now`, `5m`, `2h`) or short date (`Nov 22`).
-fn table_stamp(at: i64, now: i64, width: usize) -> String {
-    if width >= 12 {
-        card_stamp(at, now, false)
-    } else if now.saturating_sub(at) < 24 * 3_600 {
-        relative_time(now, at)
-    } else {
-        card_stamp(at, now, true)
-    }
-}
-
-/// One-line plain preview for a table row's MESSAGE cell.
-fn row_snippet(card: Card) -> String {
-    match card {
-        Card::Entry(entry) => {
-            let p = theme::palette();
-            let lines = markdown::render(&entry.text, 240, Style::default().fg(p.text_primary));
-            let text: String = lines
-                .into_iter()
-                .map(|line| {
-                    line.spans
-                        .into_iter()
-                        .map(|s| s.content.into_owned())
-                        .collect::<String>()
-                })
-                .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
-                .filter(|line| !line.is_empty())
-                .collect::<Vec<_>>()
-                .join(" ");
-            if !text.is_empty() {
-                return text;
-            }
-            entry
-                .prompt
-                .as_ref()
-                .map(|prompt| {
-                    plain(&prompt.text)
-                        .split_whitespace()
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                })
-                .unwrap_or_default()
-        }
-        Card::Open(open) => {
-            let prompt = plain(&open.prompt.text)
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ");
-            if prompt.is_empty() {
-                "working…".into()
-            } else {
-                format!("working… {prompt}")
-            }
-        }
-    }
-}
-
-/// Expanded inline detail content beneath a table row when toggled with Space.
-struct ExpandedBody {
-    meta: Option<String>,
-    bar: Vec<Line<'static>>,
-    answer: Vec<Line<'static>>,
-}
-
-impl ExpandedBody {
-    fn rows(&self) -> u16 {
-        let meta = u16::from(self.meta.is_some());
-        // +1 for the bottom `▴ less` row.
-        meta + (self.bar.len() + self.answer.len()) as u16 + 1
-    }
-}
-
-fn expanded_body(app: &App, card: Card, cols: TableCols, chosen: bool, max: u16) -> ExpandedBody {
-    let p = theme::palette();
-    let drawer_width = cols.total.saturating_sub(5).max(8);
-    let inner_rows = usize::from(max.saturating_sub(2)); // summary row + footer row
-    let meta = if cols.agent == 0 {
-        let m = card_meta(app, card);
-        if m.is_empty() {
-            None
-        } else {
-            Some(m)
-        }
-    } else {
-        None
-    };
-    let after_meta = inner_rows.saturating_sub(usize::from(meta.is_some()));
-    let text_style = Style::default().fg(p.text_primary);
-    let bar = match card.prompt() {
-        Some(prompt) => {
-            let whole = prompt_bar(&prompt.text, drawer_width, None, chosen).len() - 2;
-            let under = match card {
-                Card::Open(_) => 1,
-                Card::Entry(_) => ANSWER_MIN_LINES,
-            };
-            let rows = after_meta
-                .saturating_sub(under + 2)
-                .max(1)
-                .min(whole.max(1));
-            if whole <= rows {
-                prompt_bar(&prompt.text, drawer_width, None, chosen)
-            } else {
-                prompt_bar(&prompt.text, drawer_width, Some(rows), chosen)
-            }
-        }
-        None => Vec::new(),
-    };
-    let room = after_meta.saturating_sub(bar.len());
-    let answer = match card {
-        Card::Entry(entry) => {
-            preview(
-                &entry.text,
-                drawer_width.saturating_sub(2).max(1),
-                room,
-                text_style,
-                true,
-            )
-            .0
-        }
-        Card::Open(_) => vec![working_line()],
-    };
-    ExpandedBody { meta, bar, answer }
-}
-
-/// Rows taken by one Inbox table entry: 1 row when collapsed, or 1 + inline
-/// detail drawer when expanded with Space (capped at `max`).
-fn table_row_height(app: &App, card: Card, cols: TableCols, max: u16) -> u16 {
-    if !app.feed.is_expanded(card) {
-        return 1;
-    }
-    let body = expanded_body(app, card, cols, false, max);
-    (1 + body.rows()).min(max).max(1)
-}
-
 /// What stands for the answer of a prompt still waiting for it.
 fn working_line() -> Line<'static> {
     let p = theme::palette();
@@ -654,200 +828,6 @@ pub(crate) fn card_stamp(at: i64, now: i64, short: bool) -> String {
         (false, true) => time.format("%b %-d").to_string(),
         (false, false) => time.format("%b %-d %H:%M").to_string(),
     }
-}
-
-/// Render one tabular Inbox row in `cell` (and its expanded inline drawer when
-/// opened via Space). Returns the clickable `▴ less` rect when expanded.
-#[allow(clippy::too_many_arguments)]
-fn draw_table_row(
-    f: &mut Frame,
-    app: &App,
-    card: Card,
-    cols: TableCols,
-    cell: Rect,
-    chosen: bool,
-    focused: bool,
-    now: i64,
-) -> Option<Rect> {
-    if cell.width < 8 || cell.height == 0 {
-        return None;
-    }
-    let p = theme::palette();
-    let row_bg = if chosen { p.selection } else { p.background };
-    let bg = Style::default().bg(row_bg);
-    let accent = Style::default()
-        .fg(if chosen && focused {
-            p.accent_primary
-        } else if chosen {
-            p.neutral_gray
-        } else {
-            p.border_dim
-        })
-        .bg(row_bg);
-    let status = match card {
-        Card::Entry(entry) => app.feed.status_of(entry),
-        Card::Open(_) => EntryStatus::Working,
-    };
-    let (mark, mark_style) = status_mark(status);
-    let name_style = Style::default()
-        .fg(if chosen {
-            p.text_bright
-        } else {
-            p.text_primary
-        })
-        .bg(row_bg)
-        .add_modifier(Modifier::BOLD);
-    let msg_style = Style::default()
-        .fg(match card {
-            Card::Open(_) => p.accent_primary,
-            Card::Entry(_) if chosen => p.text_bright,
-            Card::Entry(_) => p.text_primary,
-        })
-        .bg(row_bg);
-    let muted_style = Style::default().fg(p.text_muted).bg(row_bg);
-    let time_style = Style::default()
-        .fg(if chosen {
-            p.text_primary
-        } else {
-            p.neutral_gray
-        })
-        .bg(row_bg);
-    let sep_style = Style::default()
-        .fg(if chosen { p.border } else { p.border_dim })
-        .bg(row_bg);
-
-    let mut spans = vec![
-        Span::styled(if chosen { "▎" } else { " " }, accent),
-        Span::styled(mark, mark_style.bg(row_bg)),
-        Span::styled(" ", bg),
-    ];
-    let session_spans: Vec<Span<'static>> = card_name(app, card, cols.session, name_style)
-        .into_iter()
-        .map(|s| Span::styled(s.content, s.style.bg(row_bg)))
-        .collect();
-    let session_used = spans_width(&session_spans);
-    spans.extend(session_spans);
-    if cols.session > session_used {
-        spans.push(Span::styled(" ".repeat(cols.session - session_used), bg));
-    }
-
-    spans.push(Span::styled(" │ ", sep_style));
-    let snippet = row_snippet(card);
-    spans.push(Span::styled(pad_right(&snippet, cols.message), msg_style));
-
-    if cols.agent > 0 {
-        spans.push(Span::styled(" │ ", sep_style));
-        let meta = card_meta(app, card);
-        spans.push(Span::styled(pad_right(&meta, cols.agent), muted_style));
-    }
-
-    spans.push(Span::styled(" │ ", sep_style));
-    let stamp = table_stamp(card_time(card, now), now, cols.time);
-    spans.push(Span::styled(pad_left(&stamp, cols.time), time_style));
-
-    let total_used = spans_width(&spans);
-    if cols.total > total_used {
-        spans.push(Span::styled(" ".repeat(cols.total - total_used), bg));
-    }
-
-    f.render_widget(
-        Paragraph::new(Line::from(spans)),
-        Rect { height: 1, ..cell },
-    );
-
-    if !app.feed.is_expanded(card) || cell.height <= 1 {
-        return None;
-    }
-
-    // Inline expanded preview drawer beneath the 1-line table row.
-    let drawer = Rect {
-        y: cell.y + 1,
-        height: cell.height - 1,
-        ..cell
-    };
-    let surface = Style::default().bg(p.surface);
-    f.render_widget(Block::default().style(surface), drawer);
-    let rail_style = Style::default()
-        .fg(if chosen && focused {
-            p.accent_primary
-        } else {
-            p.border
-        })
-        .bg(p.surface);
-    let rail: Vec<Line<'static>> = (0..drawer.height)
-        .map(|_| Line::from(Span::styled("▎", rail_style)))
-        .collect();
-    f.render_widget(Paragraph::new(rail), Rect { width: 1, ..drawer });
-
-    let body = expanded_body(app, card, cols, chosen, cell.height);
-    let mut y = drawer.y;
-    let content_x = drawer.x + 2;
-    let content_w = drawer.width.saturating_sub(4);
-    let content_bottom = drawer.bottom().saturating_sub(1);
-
-    if let Some(meta) = body.meta {
-        if y < content_bottom {
-            f.render_widget(
-                Paragraph::new(Line::from(Span::styled(
-                    truncate(&meta, usize::from(content_w)),
-                    Style::default().fg(p.text_muted).bg(p.surface),
-                ))),
-                Rect {
-                    x: content_x,
-                    y,
-                    width: content_w,
-                    height: 1,
-                },
-            );
-            y += 1;
-        }
-    }
-    let bar_rows = (body.bar.len() as u16).min(content_bottom.saturating_sub(y));
-    if bar_rows > 0 {
-        f.render_widget(
-            Paragraph::new(body.bar),
-            Rect {
-                x: content_x,
-                y,
-                width: content_w,
-                height: bar_rows,
-            },
-        );
-        y += bar_rows;
-    }
-    let answer_rows = content_bottom.saturating_sub(y);
-    if answer_rows > 0 {
-        f.render_widget(
-            Paragraph::new(body.answer),
-            Rect {
-                x: content_x + 1,
-                y,
-                width: content_w.saturating_sub(2),
-                height: answer_rows,
-            },
-        );
-    }
-
-    let label = " ▴ less ";
-    let lw = str_width(label) as u16;
-    if drawer.width < lw + 4 {
-        return None;
-    }
-    let toggle = Rect {
-        x: drawer.right() - 2 - lw,
-        y: drawer.bottom() - 1,
-        width: lw,
-        height: 1,
-    };
-    let toggle_style = Style::default()
-        .fg(if chosen && focused {
-            p.accent_primary
-        } else {
-            p.text_muted
-        })
-        .bg(p.surface);
-    f.render_widget(Paragraph::new(Span::styled(label, toggle_style)), toggle);
-    Some(toggle)
 }
 
 /// A user's words on a bar across `width` columns (Tokyo Night's storm
@@ -902,46 +882,6 @@ fn prompt_bar(text: &str, width: usize, rows: Option<usize>, chosen: bool) -> Ve
     bar_lines
 }
 
-/// A reply as a card shows it, its Markdown drawn: `rows` of it, `…` when
-/// there's more (and whether there was). At a card's usual height its blank
-/// lines are left out; expanded, only those at its ends.
-fn preview(
-    text: &str,
-    width: usize,
-    rows: usize,
-    style: Style,
-    expanded: bool,
-) -> (Vec<Line<'static>>, bool) {
-    let mut lines: Vec<Line<'static>> = markdown::render(text, width, style);
-    if expanded {
-        while lines.last().is_some_and(|line| line.width() == 0) {
-            lines.pop();
-        }
-        let blank = lines.iter().take_while(|line| line.width() == 0).count();
-        lines.drain(..blank);
-    } else {
-        lines.retain(|line| line.width() > 0);
-    }
-    let more = lines.len() > rows;
-    lines.truncate(rows);
-    if more {
-        if let Some(last) = lines.last_mut() {
-            let room = width.saturating_sub(2);
-            while last.width() > room && !last.spans.is_empty() {
-                let span = last.spans.pop().unwrap_or_default();
-                let keep = room.saturating_sub(last.width());
-                if keep > 0 {
-                    last.spans
-                        .push(Span::styled(truncate(&span.content, keep), span.style));
-                    break;
-                }
-            }
-            last.spans.push(Span::styled(" …", style));
-        }
-    }
-    (lines, more)
-}
-
 /// Columns a workspace's name gets before its session's.
 const WORKSPACE_COLS: usize = 16;
 /// Columns a session's name keeps before its workspace's gives way.
@@ -987,22 +927,6 @@ fn spans_width(spans: &[Span]) -> usize {
     spans.iter().map(|span| str_width(&span.content)).sum()
 }
 
-/// A reply or prompt read whole: its [`card_name`], then `place`, in `width`
-/// columns.
-fn card_title(app: &App, card: Card, place: &str, width: usize) -> Line<'static> {
-    let p = theme::palette();
-    let name = Style::default()
-        .fg(p.text_bright)
-        .add_modifier(Modifier::BOLD);
-    let mut spans = card_name(app, card, width, name);
-    let rest = width.saturating_sub(spans_width(&spans));
-    spans.push(Span::styled(
-        truncate(&format!(" · {place}"), rest),
-        Style::default().fg(p.text_muted),
-    ));
-    Line::from(spans)
-}
-
 /// What a card names after its session: the agent, then its folder, the
 /// repository (when its session is this machine's and listed here, and not
 /// named like its folder) and the branch it worked on: `claude · web ·
@@ -1044,252 +968,6 @@ fn status_mark(status: EntryStatus) -> (String, Style) {
         EntryStatus::ReplyNotSent => ("✕".into(), p.accent_pink),
     };
     (mark, Style::default().fg(colour))
-}
-
-/// Where a reply is from: its folder, its agent, and its machine when it
-/// isn't this one.
-fn origin(app: &App, entry: &FeedEntry) -> String {
-    let mut parts: Vec<String> = Vec::new();
-    if let Some(folder) = &entry.folder {
-        parts.push(plain(folder));
-    }
-    parts.push(plain(agent_name(&entry.agent)));
-    if entry.machine != app.feed.machine() {
-        parts.push(format!("on {}", plain(&entry.machine)));
-    }
-    parts.join(" · ")
-}
-
-/// The selected reply whole in `area`: its session and where it's from,
-/// when it finished, then its text, scrolled by the feed's scroll (stopped
-/// at its end).
-fn draw_feed_reply(f: &mut Frame, app: &App, area: Rect, hits: &mut Vec<(Rect, Hit)>) {
-    let p = theme::palette();
-    f.render_widget(
-        Block::default().style(Style::default().bg(p.background)),
-        area,
-    );
-    if area.width == 0 || area.height == 0 {
-        return;
-    }
-    let muted = Style::default().fg(p.text_muted);
-    let inner = Rect {
-        x: area.x + 2,
-        width: area.width.saturating_sub(4),
-        y: area.y + 1,
-        height: area.height.saturating_sub(1),
-    };
-    let entry = match app.feed.selected_card() {
-        Some(Card::Entry(entry)) => entry,
-        Some(Card::Open(open)) => {
-            draw_open(f, app, open, inner, hits);
-            return;
-        }
-        None => return,
-    };
-    let width = inner.width as usize;
-    let age = relative_time(now_secs(), entry.finished_at / 1000);
-    let mut about = vec![if age == "now" {
-        "finished just now".to_owned()
-    } else {
-        format!("finished {age} ago")
-    }];
-    if entry.truncated {
-        about.push("cut short".into());
-    }
-    if entry.seq.is_none() {
-        about.push("sending".into());
-    }
-    let mut lines = vec![
-        card_title(app, Card::Entry(entry), &origin(app, entry), width),
-        Line::from(Span::styled(truncate(&about.join(" · "), width), muted)),
-    ];
-    let can_reply = app.feed.reply_to(Card::Entry(entry)).is_some();
-    actions(app, can_reply, inner, &mut lines, hits);
-    lines.push(Line::default());
-    let head = lines.len();
-    // The prompt (when known) and the answer, while the whole turn isn't read.
-    let reply = || {
-        let mut lines = Vec::new();
-        if let Some(prompt) = &entry.prompt {
-            lines.extend(prompt_bar(&prompt.text, width, None, false));
-            lines.push(Line::default());
-        }
-        lines.extend(markdown::render(
-            &entry.text,
-            width,
-            Style::default().fg(p.text_primary),
-        ));
-        lines
-    };
-    let body = match app.feed.turn(&entry.id) {
-        Some(TurnState::Ready { messages, next }) if !messages.is_empty() => {
-            let mut body = turn_lines(messages, width);
-            if next.is_some() {
-                body.push(Line::from(Span::styled(
-                    format!("{} more of the turn…", get_spinner_char()),
-                    muted,
-                )));
-            }
-            body
-        }
-        Some(TurnState::Loading) => {
-            let mut body = vec![
-                Line::from(Span::styled(
-                    format!("{} Loading the whole turn…", get_spinner_char()),
-                    muted,
-                )),
-                Line::default(),
-            ];
-            body.extend(reply());
-            body
-        }
-        _ => reply(),
-    };
-    let mut body = body;
-    body.extend(thread_lines(app, entry, width));
-    let room = (inner.height as usize).saturating_sub(head);
-    let scroll = app.feed.scroll.min(body.len().saturating_sub(room));
-    let total = body.len();
-    lines.extend(body.into_iter().skip(scroll).take(room));
-    f.render_widget(Paragraph::new(lines), inner);
-    draw_body_scrollbar(f, app, inner, head, (scroll, room, total));
-}
-
-/// The scrollbar of what's read whole, beside the `room` rows of its body
-/// under the `head` rows of its heading in `inner` (in the column right of
-/// it, past the margin), while not all of its `total` lines show from
-/// `scroll`.
-fn draw_body_scrollbar(
-    f: &mut Frame,
-    app: &App,
-    inner: Rect,
-    head: usize,
-    (scroll, room, total): (usize, usize, usize),
-) {
-    let Ok(head) = u16::try_from(head) else {
-        return;
-    };
-    if head >= inner.height {
-        return;
-    }
-    let track = Rect {
-        y: inner.y + head,
-        height: inner.height - head,
-        width: inner.width + 2,
-        ..inner
-    };
-    draw_scrollbar(f, track, scroll, room, total, app.feed_has_keys());
-}
-
-/// What can be done with the selected card, under its heading: `Enter` goes
-/// into its session when it runs here, and its `↩ Reply` button (`r`) when
-/// it takes a reply; both on one line when they fit (a narrow pane puts the
-/// button under).
-fn actions(
-    app: &App,
-    can_reply: bool,
-    inner: Rect,
-    lines: &mut Vec<Line<'static>>,
-    hits: &mut Vec<(Rect, Hit)>,
-) {
-    let p = theme::palette();
-    let muted = Style::default().fg(p.text_muted);
-    let key = Style::default()
-        .fg(p.accent_primary)
-        .add_modifier(Modifier::BOLD);
-    let width = inner.width as usize;
-    let mut action = if app.feed_session().is_some() {
-        vec![
-            Span::styled("Enter", key),
-            Span::styled(" goes into its session", muted),
-        ]
-    } else {
-        Vec::new()
-    };
-    if can_reply {
-        // A button for a click or a tap, `r` from the keyboard.
-        let button = " ↩ Reply  r ";
-        let before: usize = action.iter().map(|span| str_width(&span.content)).sum();
-        let mut x = before + 3;
-        if action.is_empty() {
-            x = 0;
-        } else if x + str_width(button) <= width {
-            action.push(Span::styled(" · ", muted));
-        } else {
-            lines.push(Line::from(std::mem::take(&mut action)));
-            x = 0;
-        }
-        let at = inner.x.saturating_add(x as u16);
-        let rect = Rect {
-            x: at,
-            y: inner.y + lines.len() as u16,
-            width: (str_width(button) as u16).min(inner.right().saturating_sub(at)),
-            height: 1,
-        };
-        if rect.width > 0 && rect.y < inner.bottom() {
-            hits.push((rect, Hit::FeedReply));
-        }
-        action.push(Span::styled(
-            button,
-            Style::default()
-                .fg(p.background)
-                .bg(p.accent_primary)
-                .add_modifier(Modifier::BOLD),
-        ));
-    }
-    if !action.is_empty() {
-        lines.push(Line::from(action));
-    }
-}
-
-/// A prompt still waiting for its answer, read whole: its session and
-/// where it's from, when it was sent, then (scrolled under that heading, as
-/// a reply is) the prompt and that the answer comes here.
-fn draw_open(
-    f: &mut Frame,
-    app: &App,
-    open: &rakumux_sensagent::feed::OpenTurn,
-    inner: Rect,
-    hits: &mut Vec<(Rect, Hit)>,
-) {
-    let p = theme::palette();
-    let muted = Style::default().fg(p.text_muted);
-    let width = inner.width as usize;
-    let mut place = vec![plain(agent_name(&open.agent))];
-    if let Some(where_) = open.branch.as_ref().or(open.folder.as_ref()) {
-        place.push(plain(where_));
-    }
-    if open.machine != app.feed.machine() {
-        place.push(format!("on {}", plain(&open.machine)));
-    }
-    let sent = match open.prompt.at {
-        Some(at) => match relative_time(now_secs(), at / 1000).as_str() {
-            "now" => "asked just now".to_owned(),
-            age => format!("asked {age} ago"),
-        },
-        None => "asked".to_owned(),
-    };
-    let mut lines = vec![
-        card_title(app, Card::Open(open), &place.join(" · "), width),
-        Line::from(Span::styled(
-            truncate(&format!("{sent} · working"), width),
-            muted,
-        )),
-    ];
-    let can_reply = app.feed.reply_to(Card::Open(open)).is_some();
-    actions(app, can_reply, inner, &mut lines, hits);
-    lines.push(Line::default());
-    let head = lines.len();
-    let mut body = prompt_bar(&open.prompt.text, width, None, false);
-    body.push(Line::default());
-    body.push(working_line());
-    let room = (inner.height as usize).saturating_sub(head);
-    let scroll = app.feed.scroll.min(body.len().saturating_sub(room));
-    let total = body.len();
-    lines.extend(body.into_iter().skip(scroll).take(room));
-    f.render_widget(Paragraph::new(lines), inner);
-    draw_body_scrollbar(f, app, inner, head, (scroll, room, total));
 }
 
 /// The rows of a reply written back shown in a thread.

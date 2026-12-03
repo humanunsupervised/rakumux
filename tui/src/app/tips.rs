@@ -64,6 +64,7 @@ const fn tip(keys: &'static str, text: &'static str, source: Source) -> Entry {
 /// Every tip, in the order the days go through them.
 const TIPS: &[Entry] = &[
     tip("T", "terminal panel", Source::Key(KeyAction::TerminalPanel)),
+    tip("f", "every agent's replies", Source::Key(KeyAction::Feed)),
     tip("t", "rtop: what sessions use", Source::Key(KeyAction::Rtop)),
     Entry {
         keys: Keys::RakumuxKey,

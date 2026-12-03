@@ -18,7 +18,7 @@ use rakumux_sensagent::feed::{FeedOlder, FeedPage, FeedTurn};
 use ratatui::layout::Rect;
 use session_core::ids::SessionId;
 
-use super::Card;
+use super::{Card, CatchupFilter};
 use crate::app::drawer::Panel;
 use crate::app::left::LeftTab;
 use crate::app::runtime::AppEvent;
@@ -31,8 +31,6 @@ const FEED_EVERY: Duration = Duration::from_secs(2);
 /// How often otherwise, while the account's feed is on: to count
 /// what's new.
 pub(in crate::app) const FEED_HIDDEN_EVERY: Duration = Duration::from_secs(10);
-/// Rows per tabular inbox entry when collapsed, for paging through the table.
-const CARD_ROWS: isize = 1;
 
 impl App {
     /// The feed has Rakumux mode's keys.
@@ -56,10 +54,9 @@ impl App {
         layout::feed_tab_columns(layout::left_panel_body(panel, true))
     }
 
-    /// The selected reply is on screen whole: read in the cards' place, or
-    /// beside them.
+    /// The selected reply is on screen whole: Catchup shows the active card directly.
     pub fn feed_reply_shown(&self) -> bool {
-        self.feed_shown() && (self.feed.reading || self.feed_columns().is_some())
+        self.feed_shown() && self.feed.selected_card().is_some()
     }
 
     /// `f`, the footer's Inbox button or Settings: the left column's Inbox
@@ -286,66 +283,80 @@ impl App {
         }
     }
 
-    /// Rakumux mode keys while the feed has them; `false` leaves the key to
-    /// the list's handler (`f` among them). Keys that act on the list's
-    /// selected session do nothing here. A reply read in the cards' place
-    /// scrolls with ↑/↓ as the cards move with them.
+    /// Switch Catchup between `Unread` and `Read` decks.
+    pub fn set_feed_filter(&mut self, filter: CatchupFilter) {
+        self.feed.set_filter(filter);
+        self.maybe_load_older_feed();
+        self.follow_turn();
+    }
+
+    /// Toggle Catchup between `Unread` and `Read` decks.
+    pub fn toggle_feed_filter(&mut self) {
+        self.feed.toggle_filter();
+        self.maybe_load_older_feed();
+        self.follow_turn();
+    }
+
+    /// Keep unread CTA: in `Unread`, advance to next card keeping this one unread;
+    /// in `Read`, move the card back to `Unread`.
+    pub fn keep_unread_feed_card(&mut self) {
+        self.feed.keep_unread_current();
+        self.maybe_load_older_feed();
+        self.follow_turn();
+    }
+
+    /// Read CTA: mark the current Catchup card as read.
+    pub fn mark_read_feed_card(&mut self) {
+        self.feed.mark_read_current();
+        self.maybe_load_older_feed();
+        self.follow_turn();
+    }
+
+    /// Rakumux mode keys while Catchup has them; `false` leaves the key to
+    /// the list's handler (`f` among them).
+    /// - `←`/`→` or `h`/`l`: previous / next card in the deck
+    /// - `↑`/`↓` or `j`/`k`: scroll inside the active card
+    /// - `Tab`: switch between `Unread` and `Read`
+    /// - `u`: Keep unread (advance, or move back to Unread from Read)
+    /// - `d` / `Space`: Mark as Read
+    /// - `r`: Reply to this card
+    /// - `Enter`: Open this card's session
+    /// - `Esc`: Back to Workspaces
     pub fn feed_key(&mut self, key: KeyEvent) -> bool {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let page = self.feed_page_rows();
-        let reading = self.feed.reading && self.feed_columns().is_none();
         match key.code {
-            KeyCode::Char('d') if ctrl => self.feed_page(page / 2),
-            KeyCode::Char('u') if ctrl => self.feed_page(-(page / 2)),
+            KeyCode::Char('d') if ctrl => self.feed.scroll_by(page / 2),
+            KeyCode::Char('u') if ctrl => self.feed.scroll_by(-(page / 2)),
             KeyCode::Char('e') if ctrl => self.feed.scroll_by(1),
             KeyCode::Char('y') if ctrl => self.feed.scroll_by(-1),
-            KeyCode::PageDown => self.feed_page(page),
-            KeyCode::PageUp => self.feed_page(-page),
+            KeyCode::PageDown => self.feed.scroll_by(page),
+            KeyCode::PageUp => self.feed.scroll_by(-page),
             _ if ctrl => return false,
-            KeyCode::Up | KeyCode::Char('k') if reading => self.feed.scroll_by(-1),
-            KeyCode::Down | KeyCode::Char('j') if reading => self.feed.scroll_by(1),
-            KeyCode::Up | KeyCode::Char('k') => self.move_feed_selection(-1),
-            KeyCode::Down | KeyCode::Char('j') => self.move_feed_selection(1),
+            KeyCode::Left | KeyCode::Char('h') => self.move_feed_selection(-1),
+            KeyCode::Right | KeyCode::Char('l') => self.move_feed_selection(1),
+            KeyCode::Up | KeyCode::Char('k') => self.feed.scroll_by(-1),
+            KeyCode::Down | KeyCode::Char('j') => self.feed.scroll_by(1),
             KeyCode::Home => self.feed_to_top(),
-            KeyCode::End | KeyCode::Char('G') if !reading => {
-                self.move_feed_selection(isize::MAX / 2)
-            }
-            KeyCode::End | KeyCode::Char('G') => {}
+            KeyCode::End | KeyCode::Char('G') => self.move_feed_selection(isize::MAX / 2),
             KeyCode::Char('g') => self.pending_key = Some('g'),
-            KeyCode::Enter | KeyCode::Char('i' | 'l') => self.open_feed_entry(),
+            KeyCode::Tab => self.toggle_feed_filter(),
+            KeyCode::Char('u') => self.keep_unread_feed_card(),
+            KeyCode::Char('d') | KeyCode::Char(' ') => self.mark_read_feed_card(),
+            KeyCode::Enter | KeyCode::Char('i') => self.go_into_feed_session(),
             KeyCode::Char('r') => self.open_feed_reply(),
-            KeyCode::Char(' ') if !reading => self.toggle_feed_expand(),
             KeyCode::Esc => self.feed_back(),
-            // Its cards have no sides to go to.
-            KeyCode::Left | KeyCode::Right | KeyCode::Char('h') => {}
             KeyCode::Char(
-                'p' | 's' | 'J' | 'K' | 'd' | 'x' | 'z' | 'c' | '/' | '{' | '}' | 'e' | 'E' | 'W'
-                | 'y',
+                'p' | 's' | 'J' | 'K' | 'x' | 'z' | 'c' | '/' | '{' | '}' | 'e' | 'E' | 'W' | 'y',
             ) => {}
             _ => return false,
         }
         true
     }
 
-    /// Ctrl-d/Ctrl-u, PgUp/PgDn: scroll the reply on screen `rows`, else
-    /// move through the cards about as far.
-    fn feed_page(&mut self, rows: isize) {
-        if self.feed_reply_shown() {
-            self.feed.scroll_by(rows);
-        } else {
-            let cards = rows / CARD_ROWS;
-            self.move_feed_selection(if cards == 0 { rows.signum() } else { cards });
-        }
-    }
-
-    /// `gg` and Home while the feed has the keys: the newest card, or the
-    /// top of the reply read in its place.
+    /// `gg` and Home while Catchup has the keys: scroll to the top of the card.
     pub fn feed_to_top(&mut self) {
-        if self.feed.reading && self.feed_columns().is_none() {
-            self.feed.scroll = 0;
-        } else {
-            self.move_feed_selection(isize::MIN / 2);
-        }
+        self.feed.scroll = 0;
     }
 
     /// Select the card `delta` along (the newest first).
@@ -358,51 +369,9 @@ impl App {
         self.follow_turn();
     }
 
-    /// A click on the card at `index`: the feed gets the keys and the card
-    /// is selected; a second click (a tap on a phone) opens it as Enter
-    /// does.
-    pub fn click_feed_entry(&mut self, index: usize) {
-        let again = self.feed_has_keys() && self.feed.selected_index() == Some(index);
-        self.show_left_tab(LeftTab::Inbox);
-        self.feed.select(index);
-        self.maybe_load_older_feed();
-        if again || self.phone() {
-            self.open_feed_entry();
-        }
-        self.follow_turn();
-    }
-
-    /// Space: the selected card whole in the list, or back at its usual
-    /// height.
-    pub fn toggle_feed_expand(&mut self) {
-        if let Some(index) = self.feed.selected_index() {
-            self.feed.toggle_expanded(index);
-        }
-    }
-
-    /// A click on a card's `▾ more` (`▴ less`): the feed gets the keys, the
-    /// card is selected and shown whole (or back at its usual height).
-    pub fn click_feed_expand(&mut self, index: usize) {
-        self.show_left_tab(LeftTab::Inbox);
-        self.feed.select(index);
-        self.feed.toggle_expanded(index);
-        self.follow_turn();
-    }
-
-    /// Enter: the selected card's reply whole in the cards' place; from
-    /// there (or beside the cards), into its session.
-    pub fn open_feed_entry(&mut self) {
-        if self.feed_reply_shown() {
-            self.go_into_feed_session();
-        } else if self.feed.selected_card().is_some() {
-            self.feed.reading = true;
-            self.follow_turn();
-        }
-    }
-
     /// Into the selected entry's session when it runs here (the list gets
     /// the keys back); otherwise say where it's from.
-    fn go_into_feed_session(&mut self) {
+    pub fn go_into_feed_session(&mut self) {
         let Some((session, machine)) = self.feed.selected_card().map(|card| {
             (
                 SessionId::from_string(card.session_id().to_owned()),
