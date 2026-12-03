@@ -88,16 +88,16 @@ new-session flow, and code boundaries.
   rows (`PickerRow::Suggestion`): `↑`/`↓` choose, Tab or `→` completes, Enter adds, a click
   completes.
 - `grouping.rs`: the list tabs, pure derivations over `SessionView` (no drawing). `Grouping`
-  (Pinned, Status, Repos, Agent: `ALL` is the top row's order; `Folder`, the folders' grouping,
+  (Pinned, Status, Workspaces, Agent: `ALL` is the top row's order; `Folder`, the folders' grouping,
   is no tab, only the session tab bar's order; `step` for ←/→, no wrap; the
   default, where every start opens, is Status), `AppKey::of` (agent kind, else a
   non-shell foreground program while live, else a non-shell `launch.argv[0]`, else `shell`;
-  lowercase; dead sessions keep their agent), `RepoKey::of` (the git context's `repo`, from
-  `origin`, else the folder's name: worktrees and branches under their repository), `StatusGroup::of` (like the
+  lowercase; dead sessions keep their agent), `WorkspaceKey` (the session's workspace name,
+  or `No workspace` when unassigned, sorted alphabetically with `No workspace` last), `StatusGroup::of` (like the
   status marks, `components::format::status_glyph`: waiting for you, unread (a `done` turn not yet looked at),
   working, waiting for response by activity phase, running, exited, dead, unknown, done (`idle`);
   display order = enum order; `saved_name` keeps the old `status:done`/`status:idle` keys), `Section`
-  (an app or a status) and `sort_sections` (agents first, then programs, then `shell`, by name).
+  (an app, a status, or a workspace) and `sort_sections` (agents first, then programs, then `shell`, by name).
   `is_shell` is the one shell list (`format.rs` uses it too).
 - `feed/`: Catchup (`FeedStore`: state only, entries newest first by `finished_at`,
   capped at 500, deduplicated to the latest card per `(machine, session_id)` in `latest_cards()`,

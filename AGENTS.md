@@ -2048,15 +2048,11 @@ as controller, `Fit` as observer). The daemon ignores an observer's `Fit` only w
 typed in the last 5 s (`CONTROLLER_TYPING`), so whoever is typing keeps their size. Nobody fits
 back by itself, so two windows never resize a session back and forth.
 
-The list (`app/session_list.rs`) holds every folder's sessions. Under the Repos tab
-(`Grouping::Repo`) each repository shown has a section bar (its name, live/total; selectable), a
-lone one too: the repository a session works in now (`grouping::RepoKey`: its git context's
-`repo`, the `origin` remote's name, else the main checkout's folder name; outside any
-repository, its folder's name), so a session in a worktree or on a branch of a repository is
-under the repository itself, whatever its folder is called. It follows the agent's working
-directory, so a session moves between sections as its agent changes repository. The launch
-folder's repository comes first, then the others by name (ignoring case). The Repos tab's filter
-is the folder filter (the Folders modal): only the chosen folders' sessions. The list never
+The list (`app/session_list.rs`) holds every folder's sessions. Under the Workspaces tab
+(`Grouping::Workspace`) each workspace shown has a section bar (its name in its workspace color,
+live/total; selectable), with unassigned sessions under `No workspace` last (`grouping::WorkspaceKey`:
+sorted alphabetically ignoring case). The Workspaces tab's filter is the section picker modal: only
+the chosen workspaces' sessions (while `P` still opens the folder filter modal). The list never
 reorders by itself: activity doesn't move a session or a group. Sessions follow the order the
 user set, and sessions without a place go last, oldest first, so a new session appears just
 above "+ New session". **Section bars** (`components/session_list.rs::section_header_line`): a
