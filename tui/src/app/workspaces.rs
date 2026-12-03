@@ -729,10 +729,10 @@ mod tests {
         use crate::app::left::LeftTab;
         let mut h = with_workspaces(None);
         assert_eq!(shown(&h), ["A", "B", "C"]);
-        // No row of buttons: the tab names it, after a chevron.
+        // No row of buttons: the tab names it, after a chevron, at the top of the column.
         let rows = column(&mut h, 160);
         assert!(
-            rows[37].starts_with("▴ All workspaces   ≡ Inbox   ♥  Heartbeats"),
+            rows[1].starts_with("▾ All workspaces   ≡ Inbox   ♥  Heartbeats"),
             "{rows:#?}"
         );
         assert!(!rows.join("\n").contains("Launch"), "{rows:#?}");
@@ -741,7 +741,7 @@ mod tests {
         // Inbox shows the sessions and the menu.
         let rows = column(&mut h, 240);
         assert!(
-            rows[37].starts_with("▴ All workspaces (w)   ≡ Inbox (f)   ♥  Heartbeats (B)"),
+            rows[1].starts_with("▾ All workspaces (w)   ≡ Inbox (f)   ♥  Heartbeats (B)"),
             "{rows:#?}"
         );
         h.press(KeyCode::Char('f')).await;
@@ -750,15 +750,16 @@ mod tests {
         assert_eq!(h.app.left_tab(), LeftTab::Sessions);
         assert!(matches!(h.app.mode, AppMode::Workspaces(_)));
         h.press(KeyCode::Esc).await;
-        // A click on it: the menu, over it, a row each, the one shown ticked.
+        // A click on it: the menu, right under it, a row each, the one shown ticked.
         let tab = Hit::LeftTab(LeftTab::Sessions);
         click(&mut h, tab);
         let rows = column(&mut h, 160);
-        assert!(rows[37].starts_with("▾ All workspaces"), "{rows:#?}");
-        let menu: Vec<String> = rows[29..36]
+        assert!(rows[1].starts_with("▴ All workspaces"), "{rows:#?}");
+        let menu: Vec<String> = rows[3..10]
             .iter()
             .map(|row| {
-                let row = row.trim_matches(['│', ' ', '▎']);
+                let inside = row.split('│').nth(1).unwrap_or(row);
+                let row = inside.trim_matches([' ', '▎']);
                 row.split_whitespace().collect::<Vec<_>>().join(" ")
             })
             .collect();
@@ -773,14 +774,14 @@ mod tests {
             ],
             "{rows:#?}"
         );
-        assert!(menu[6].starts_with('└'), "just over the tabs: {rows:#?}");
+        assert!(menu[6].starts_with('└'), "right under the tabs: {rows:#?}");
         // A click on an item switches, closes the menu and names the tab.
         click(&mut h, Hit::WorkspaceRow(1));
         assert!(matches!(h.app.mode, AppMode::Normal));
         assert_eq!(shown(&h), ["A"]);
         assert_eq!(saved(&h).as_deref(), Some("W1"));
         let rows = column(&mut h, 160);
-        assert!(rows[37].starts_with("▴ Launch"), "{rows:#?}");
+        assert!(rows[1].starts_with("▾ Launch"), "{rows:#?}");
         // By keys too, from where it is.
         click(&mut h, tab);
         assert_eq!(picker(&h).cursor, 1);
@@ -789,10 +790,7 @@ mod tests {
         assert_eq!(shown(&h), ["B", "C"]);
         assert_eq!(saved(&h).as_deref(), Some("unassigned"));
         let rows = column(&mut h, 160);
-        assert!(
-            rows[37].starts_with("▴ No workspace   ≡ Inbox"),
-            "{rows:#?}"
-        );
+        assert!(rows[1].starts_with("▾ No workspace   ≡ Inbox"), "{rows:#?}");
         // A click on the tab while it's open, or anywhere off it, closes it.
         let area = h.app.hits.iter().find(|(_, hit)| *hit == tab).unwrap().0;
         for _ in 0..2 {
@@ -823,12 +821,12 @@ mod tests {
         h.press(KeyCode::Enter).await;
         assert_eq!(shown(&h), ["A", "B", "C"]);
         assert_eq!(saved(&h), None);
-        // On a phone, over its tab too.
+        // On a phone, right under its tab too.
         draw(&mut h, 40, 20);
         click(&mut h, tab);
         let phone = draw(&mut h, 40, 20);
         assert!(
-            phone.contains("✓ All") && phone.contains("▾ All"),
+            phone.contains("✓ All") && phone.contains("▴ All"),
             "{phone}"
         );
     }
@@ -1030,7 +1028,7 @@ mod tests {
         assert!(picker(&h).naming.is_none(), "the modal stays open, renamed");
         assert_eq!(h.app.workspace_name(), "Ship");
         h.press(KeyCode::Esc).await;
-        assert!(column(&mut h, 160).join("\n").contains("▴ Ship "));
+        assert!(column(&mut h, 160).join("\n").contains("▾ Ship "));
         // Esc while renaming leaves the name as it was.
         h.press(KeyCode::Char('w')).await;
         h.press(KeyCode::Char('e')).await;

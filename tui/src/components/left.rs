@@ -1,9 +1,10 @@
-//! The left column (`app/left.rs`): what its tab shows (the sessions, or the
-//! Inbox or Heartbeats under a band naming it, `≡ Inbox`, as the drawer's
-//! `▥ rtop`, with `‹` before it while one thing is read whole), and its tabs fixed at the bottom, `▴ Launch   ≡ Inbox
-//! ●2   ♥ Heartbeats`: a band, the active one bold with a line over it, in the
-//! accent while the column has the keys; beside the session, `«` at its right
-//! hides the column. A rail is what's left of it then.
+//! The left column (`app/left.rs`): its tabs fixed at the top as its header,
+//! `▾ Launch   ≡ Inbox ●2   ♥ Heartbeats`: a band, the active one bold and
+//! underlined, in the accent while the column has the keys (with `‹` on Inbox
+//! or Heartbeats while one thing is read whole, a click going back); beside
+//! the session, `«` at its right hides the column. Below the header sits what
+//! the active tab shows (the sessions, the Inbox or Heartbeats). A rail is
+//! what's left of it when hidden.
 
 use ratatui::{
     layout::Rect,
@@ -13,16 +14,14 @@ use ratatui::{
     Frame,
 };
 
-use super::drawer::draw_panel_band;
 use super::feed::draw_feed;
 use super::footer::feed_count;
 use super::heartbeats::draw_beats;
-use super::session_list::{draw_session_list, folder_item_height};
-use crate::app::drawer::Panel;
+use super::session_list::draw_session_list;
 use crate::app::left::LeftTab;
 use crate::app::types::{AppMode, Focus};
 use crate::app::{App, Hit};
-use crate::layout::{left_split, panel_split, str_width, truncate};
+use crate::layout::{left_panel_body, left_split, str_width, truncate};
 use crate::printable::printable;
 use crate::theme;
 
@@ -35,6 +34,7 @@ const HIDE_COLS: u16 = 3;
 /// `Screen::panel`).
 pub fn draw_left(f: &mut Frame, app: &App, area: Rect, hits: &mut Vec<(Rect, Hit)>) {
     let (body, tabs) = left_split(area);
+    draw_left_tabs(f, app, tabs, hits);
     match app.left_tab() {
         LeftTab::Sessions => draw_session_list(f, app, body, hits),
         LeftTab::Inbox | LeftTab::Beats => {
@@ -43,23 +43,7 @@ pub fn draw_left(f: &mut Frame, app: &App, area: Rect, hits: &mut Vec<(Rect, Hit
                 Block::default().style(Style::default().fg(p.text_primary).bg(p.panel)),
                 body,
             );
-            let (panel, focused, back) = match app.left_tab() {
-                LeftTab::Beats => (
-                    Panel::Beats,
-                    app.beats_has_keys(),
-                    app.beats.read().is_some().then_some(Hit::BeatBack),
-                ),
-                _ => (
-                    Panel::Feed,
-                    app.feed_has_keys(),
-                    (app.feed.reading && app.feed_columns().is_none()).then_some(Hit::FeedBack),
-                ),
-            };
-            let (band, rest) = panel_split(body, panel == Panel::Feed);
-            draw_panel_band(f, app, panel, focused, back.is_some(), band);
-            if let Some(hit) = back {
-                hits.push((band, hit));
-            }
+            let rest = left_panel_body(area, app.left_tab() == LeftTab::Inbox);
             match app.left_tab() {
                 LeftTab::Beats => draw_beats(f, app, rest, hits),
                 _ => draw_feed(f, app, rest, hits),
@@ -67,7 +51,6 @@ pub fn draw_left(f: &mut Frame, app: &App, area: Rect, hits: &mut Vec<(Rect, Hit
             hits.push((body, Hit::LeftPane));
         }
     }
-    draw_left_tabs(f, app, tabs, hits);
 }
 
 /// The text row of the tabs in `area`.
@@ -84,14 +67,16 @@ const NAME_COLS: usize = 16;
 /// The fewest it's cut to.
 const NAME_MIN: usize = 6;
 
-/// One tab as it's drawn: its mark (when there's room), name, count and the
-/// key that shows it (when there's room).
+/// One tab as it's drawn: its mark (when there's room), name, count, the
+/// key that shows it (when there's room), and whether a click goes back from
+/// an item read whole.
 struct Tab {
     tab: LeftTab,
     icon: Option<&'static str>,
     name: String,
     count: Option<String>,
     key: Option<&'static str>,
+    back: Option<Hit>,
 }
 
 impl Tab {
@@ -99,7 +84,7 @@ impl Tab {
     /// which many fonts draw wider than its column.
     fn icon_gap(&self) -> usize {
         match self.icon {
-            Some(icon) if self.tab == LeftTab::Beats && str_width(icon) == 1 => 2,
+            Some(icon) if self.tab == LeftTab::Beats && icon != "‹" && str_width(icon) == 1 => 2,
             _ => 1,
         }
     }
@@ -124,9 +109,12 @@ fn fit(app: &App, room: usize) -> (Vec<Tab>, usize, usize) {
         .then(|| app.list.workspace_view().clone());
     let chevron = match (&shown, &app.mode) {
         (None, _) => None,
-        (Some(_), AppMode::Workspaces(_)) => Some("▾"),
-        (Some(_), _) => Some("▴"),
+        (Some(_), AppMode::Workspaces(_)) => Some("▴"),
+        (Some(_), _) => Some("▾"),
     };
+    let feed_back =
+        app.left_tab() == LeftTab::Inbox && app.feed.reading && app.feed_columns().is_none();
+    let beat_back = app.left_tab() == LeftTab::Beats && app.beats.read().is_some();
     let tabs = |cols: usize, icons: bool, counts: bool, keys: bool| -> Vec<Tab> {
         LeftTab::ALL
             .into_iter()
@@ -141,20 +129,31 @@ fn fit(app: &App, room: usize) -> (Vec<Tab>, usize, usize) {
                     },
                     count: None,
                     key: keys.then(|| tab.key()),
+                    back: None,
                 },
                 LeftTab::Inbox => Tab {
                     tab,
-                    icon: icons.then(|| app.icons().feed()),
+                    icon: if feed_back {
+                        Some("‹")
+                    } else {
+                        icons.then(|| app.icons().feed())
+                    },
                     name: tab.label().to_string(),
                     count: count.clone().filter(|_| counts),
                     key: keys.then(|| tab.key()),
+                    back: feed_back.then_some(Hit::FeedBack),
                 },
                 LeftTab::Beats => Tab {
                     tab,
-                    icon: icons.then(|| app.icons().beats()),
+                    icon: if beat_back {
+                        Some("‹")
+                    } else {
+                        icons.then(|| app.icons().beats())
+                    },
                     name: tab.label().to_string(),
                     count: None,
                     key: keys.then(|| tab.key()),
+                    back: beat_back.then_some(Hit::BeatBack),
                 },
             })
             .collect()
@@ -220,10 +219,14 @@ fn draw_left_tabs(f: &mut Frame, app: &App, area: Rect, hits: &mut Vec<(Rect, Hi
             } else {
                 p.neutral_gray
             };
-            (
-                Style::default().fg(mark),
-                Style::default().fg(name).add_modifier(Modifier::BOLD),
-            )
+            let icon = if tab.back.is_some() {
+                Style::default()
+                    .fg(p.accent_primary)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(mark)
+            };
+            (icon, Style::default().fg(name).add_modifier(Modifier::BOLD))
         } else {
             let quiet = Style::default().fg(p.text_muted);
             (quiet, quiet)
@@ -255,22 +258,27 @@ fn draw_left_tabs(f: &mut Frame, app: &App, area: Rect, hits: &mut Vec<(Rect, Hi
             .intersection(area)
         };
         if active && area.height >= 3 {
-            let line = Rect { height: 1, ..area };
-            let over = at(x, width, line);
+            let line = Rect {
+                y: area.bottom() - 1,
+                height: 1,
+                ..area
+            };
+            let under = at(x, width, line);
             f.render_widget(
                 Paragraph::new(Span::styled(
-                    "▔".repeat(usize::from(over.width)),
+                    "▁".repeat(usize::from(under.width)),
                     Style::default().fg(mark),
                 )),
-                over,
+                under,
             );
         }
         // The columns either side count too: a tap needn't be exact.
         let before = x.min(gap / 2);
-        hits.push((
-            at(x - before, before + width + gap - gap / 2, area),
-            Hit::LeftTab(tab.tab),
-        ));
+        let target = at(x - before, before + width + gap - gap / 2, area);
+        if let Some(back) = &tab.back {
+            hits.push((target, back.clone()));
+        }
+        hits.push((target, Hit::LeftTab(tab.tab)));
         x += width;
     }
     f.render_widget(
@@ -292,8 +300,8 @@ fn draw_left_tabs(f: &mut Frame, app: &App, area: Rect, hits: &mut Vec<(Rect, Hi
 }
 
 /// What's left of a hidden column (Master detail): a column of its pane (the
-/// band at its top, the tabs' with `»` where `«` was), then the divider's
-/// line. A click anywhere on it shows the column.
+/// tabs' band at its top with `»` where `«` was), then the divider's line. A
+/// click anywhere on it shows the column.
 pub fn draw_rail(f: &mut Frame, area: Rect, hits: &mut Vec<(Rect, Hit)>) {
     let p = theme::palette();
     if area.width == 0 || area.height == 0 {
@@ -302,19 +310,9 @@ pub fn draw_rail(f: &mut Frame, area: Rect, hits: &mut Vec<(Rect, Hit)>) {
     let pane = Rect { width: 1, ..area };
     f.render_widget(Block::default().style(Style::default().bg(p.panel)), pane);
     let (_, tabs) = left_split(pane);
-    let band = Rect {
-        height: folder_item_height(area.height),
-        ..pane
-    };
-    for band in [band, tabs] {
-        f.render_widget(Block::default().style(Style::default().bg(p.surface)), band);
-    }
+    f.render_widget(Block::default().style(Style::default().bg(p.surface)), tabs);
     let mark = match tabs.height {
-        0 => Rect {
-            y: area.bottom() - 1,
-            height: 1,
-            ..pane
-        },
+        0 => Rect { height: 1, ..pane },
         _ => text_row(tabs),
     };
     f.render_widget(

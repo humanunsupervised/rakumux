@@ -531,7 +531,11 @@ struct Delivery {
     target: Target,
     /// Its text as typed, letters and digits only ([`squash`]).
     sent: String,
-    /// When it was handed to the daemon.
+    /// Its first visible line, letters and digits only ([`first_line_squashed`]):
+    /// used when a short first line followed by more lines (or file paths) is
+    /// typed after a draft on the same line.
+    first_line: String,
+    /// When it was handed to the daemon (updated to when the daemon accepted it).
     since: Duration,
     /// The daemon typed it in.
     typed: bool,
@@ -656,7 +660,8 @@ impl Delivery {
             return None;
         }
         let head: String = self.sent.chars().take(PROMPT_HEAD).collect();
-        Some(self.sent.starts_with(&line) || line.contains(&head))
+        let ends_with_first = !self.first_line.is_empty() && line.ends_with(&self.first_line);
+        Some(self.sent.starts_with(&line) || line.contains(&head) || ends_with_first)
     }
 
     /// Taken: whether its agent waits again (or its session ended), its turn
@@ -680,6 +685,14 @@ fn squash(text: &str) -> String {
         .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_lowercase)
         .collect()
+}
+
+/// The first line of `text` that holds a letter or digit, squashed ([`squash`]).
+fn first_line_squashed(text: &str) -> String {
+    text.lines()
+        .find(|line| line.chars().any(char::is_alphanumeric))
+        .map(squash)
+        .unwrap_or_default()
 }
 
 /// A reply's text as typed in: with files, a blank line, then each file's
@@ -1203,6 +1216,7 @@ impl ReplySync {
                     reply: id.clone(),
                     target,
                     sent: squash(&text),
+                    first_line: first_line_squashed(&text),
                     since: now,
                     typed: false,
                     turn,
@@ -1374,6 +1388,7 @@ impl ReplySync {
                 reply: id,
                 target: reply.target.clone(),
                 sent: squash(&reply.text),
+                first_line: first_line_squashed(&reply.text),
                 since: now,
                 typed: true,
                 turn: (into.turn, into.conversation),
@@ -1572,6 +1587,9 @@ impl ReplySync {
                     return;
                 };
                 delivery.typed = true;
+                // Count `TAKE_WITHIN` from when the daemon actually took the
+                // submit, not from when it was queued behind other worker jobs.
+                delivery.since = now;
                 let untaken = delivery.mid_turn;
                 // A reply is answered in its chat; a session message in the
                 // chat the session shows now, or any when it doesn't say.

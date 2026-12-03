@@ -304,44 +304,43 @@ fn footer(text: &str) -> &str {
 fn the_left_columns_tabs_switch_and_help_is_searched_in_the_real_tui() {
     let world = World::new();
     let screen = start_tui(&world);
-    // A start shows the sessions, over the column's tabs.
+    // A start shows the sessions, under the column's top header tabs.
     screen.shows("+ New session");
-    let shown = screen.shows("▴ All workspaces   ≡ Inbox   ♥  Heartbeats");
+    let shown = screen.shows("▾ All workspaces   ≡ Inbox   ♥  Heartbeats");
     assert!(shown.contains("◔ Status"), "{shown}");
     // f: the Inbox in their place; Esc: the sessions.
     screen.send("f", &[]);
     let inbox = screen.shows("Sign in to see your inbox");
     assert!(!inbox.contains("◔ Status"), "{inbox}");
-    // Under a band naming it, its name underlined.
+    // Under the top header tabs, with Inbox underlined.
     let band: Vec<&str> = inbox.lines().take(3).collect();
-    assert!(band[1].starts_with("   ≡ Inbox "), "{inbox}");
-    assert!(band[2].starts_with("   ▁▁▁▁▁▁▁ "), "{inbox}");
+    assert!(
+        band[1].contains("▾ All workspaces   ≡ Inbox   ♥  Heartbeats"),
+        "{inbox}"
+    );
+    assert!(band[2].contains("▁▁▁▁▁▁▁"), "{inbox}");
     screen.keys(&["esc"]);
     screen.until("the sessions", |text| {
         text.contains("◔ Status") && !text.contains("Sign in to see")
     });
-    // A click on a tab at the bottom shows it (SGR mouse: press, release;
+    // A click on a tab at the top shows it (SGR mouse: press, release;
     // columns from 1).
     let tabs = shown
         .lines()
         .find(|line| line.contains("♥  Heartbeats"))
         .unwrap();
     let heartbeats = tabs[..tabs.find("♥  Heartbeats").unwrap()].chars().count() as u16;
-    screen.click(heartbeats + 3, 46);
+    screen.click(heartbeats + 3, 2);
     let beats = screen.shows("+ New heartbeat");
     assert!(
-        beats
-            .lines()
-            .nth(1)
-            .unwrap()
-            .starts_with("   ♥  Heartbeats "),
+        beats.lines().nth(1).unwrap().contains("♥  Heartbeats"),
         "{beats}"
     );
-    // The Workspaces tab's shows the sessions and the menu over it; Esc
+    // The Workspaces tab's shows the sessions and the menu under it; Esc
     // closes the menu.
-    screen.click(5, 46);
+    screen.click(5, 2);
     let menu = screen.shows("+ Add new workspace");
-    assert!(menu.contains("▾ All workspaces"), "{menu}");
+    assert!(menu.contains("▴ All workspaces"), "{menu}");
     assert!(
         menu.contains("✓ All workspaces") && menu.contains("No workspace"),
         "{menu}"
@@ -358,22 +357,22 @@ fn the_left_columns_tabs_switch_and_help_is_searched_in_the_real_tui() {
         !text.contains("+ Add new workspace")
     });
     // A click on an item shows that workspace's, and the tab names it.
-    screen.click(5, 46);
+    screen.click(5, 2);
     let menu = screen.shows("No workspace");
     let row = menu
         .lines()
         .position(|line| line.contains("No workspace"))
         .unwrap();
     screen.click(8, row as u16 + 1);
-    screen.shows("▴ No workspace   ≡ Inbox   ♥  Heartbeats");
+    screen.shows("▾ No workspace   ≡ Inbox   ♥  Heartbeats");
     // The middle of the footer names it too, and no mode.
     screen.until("the footer's workspace", |text| {
         footer(text).contains(" No workspace ") && !footer(text).contains("MODE")
     });
-    screen.click(5, 46);
+    screen.click(5, 2);
     screen.shows("✓ No workspace");
     screen.keys(&["up", "enter"]);
-    screen.shows("▴ All workspaces");
+    screen.shows("▾ All workspaces");
     // rtop is the drawer's, on the right, beside it.
     screen.send("t", &[]);
     let both = screen.shows("▥ rtop");
@@ -420,7 +419,7 @@ fn a_heartbeat_is_made_edited_and_deleted_in_the_real_tui() {
     // Heartbeats, empty: the row that makes one, and its form.
     screen.shows("+ New session");
     // The Workspaces tab names the one shown.
-    screen.shows("▴ All workspaces   ≡ Inbox   ♥  Heartbeats");
+    screen.shows("▾ All workspaces   ≡ Inbox   ♥  Heartbeats");
     screen.send("B", &[]);
     screen.shows("+ New heartbeat");
     screen.keys(&["enter"]);
@@ -645,13 +644,9 @@ fn a_heartbeats_runs_are_listed_and_watched_in_the_real_tui() {
     // Its run, and the run's output beside it as it comes.
     let shown = screen.shows("#1 running");
     assert!(shown.contains("runs"), "{shown}");
-    // Read whole, its band has `‹` to go back.
+    // Read whole, its tab has `‹` to go back.
     assert!(
-        shown
-            .lines()
-            .nth(1)
-            .unwrap()
-            .starts_with("   ‹ ♥  Heartbeats "),
+        shown.lines().nth(1).unwrap().contains("‹ Heartbeats"),
         "{shown}"
     );
     screen.shows("tick one");
@@ -669,14 +664,15 @@ fn a_heartbeats_runs_are_listed_and_watched_in_the_real_tui() {
     assert!(deleted.contains("tick two"), "{deleted}");
     let table = world.ok("inner", &["heartbeat", "runs", "ticker"]);
     assert!(table.contains("deleted (rakumux restore)"), "{table}");
-    // A click on the band goes back to the list.
-    screen.click(5, 2);
+    // A click on the `‹ Heartbeats` tab goes back to the list.
+    let header = deleted.lines().nth(1).unwrap();
+    let back = header[..header.find("‹ Heartbeats").unwrap()]
+        .chars()
+        .count() as u16;
+    screen.click(back + 3, 2);
     let list = screen.shows("+ New heartbeat");
     assert!(
-        list.lines()
-            .nth(1)
-            .unwrap()
-            .starts_with("   ♥  Heartbeats "),
+        list.lines().nth(1).unwrap().contains("♥  Heartbeats"),
         "{list}"
     );
 }

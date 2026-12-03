@@ -31,7 +31,7 @@ const POPOVER_MIN: u16 = 30;
 /// Widest the popover gets.
 const POPOVER_MAX: u16 = 44;
 
-/// Where the popover opens: just over the left column's tabs, when the
+/// Where the popover opens: right under the left column's top tabs, when the
 /// column is on screen and the menu switches workspaces; `rows` of it, `names`
 /// columns its widest row.
 fn popover(app: &App, picker: &WorkspacePicker, rows: usize, names: usize) -> Option<(Rect, u16)> {
@@ -56,7 +56,7 @@ fn popover(app: &App, picker: &WorkspacePicker, rows: usize, names: usize) -> Op
     Some((
         Rect {
             x: pane.x + 1,
-            y: tabs.y - height,
+            y: tabs.bottom(),
             width,
             height,
         },

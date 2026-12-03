@@ -834,11 +834,11 @@ mod tests {
         let screen = render(&mut h.app, 160, 48);
         let rows: Vec<&str> = screen.lines().collect();
         let list = h.app.screen().list.unwrap();
-        // At the right of the column's tabs, at its bottom.
+        // At the right of the column's top header tabs.
         assert!(
-            list_column(&screen, list.width.into())[45].ends_with(" «"),
+            list_column(&screen, list.width.into())[1].ends_with(" «"),
             "{:?}",
-            rows[45]
+            rows[1]
         );
         let button = h
             .app
@@ -846,7 +846,7 @@ mod tests {
             .iter()
             .find(|(_, hit)| *hit == Hit::HideList)
             .map(|(area, _)| *area);
-        assert_eq!(button, Some(Rect::new(list.width - 3, 44, 3, 3)));
+        assert_eq!(button, Some(Rect::new(list.width - 3, 0, 3, 3)));
         let beside = h.app.screen().terminal.unwrap();
 
         tap(&mut h, Hit::HideList);
@@ -856,7 +856,7 @@ mod tests {
         assert!(!screen.contains("◔ Status"), "{screen}");
         // A column of the list pane with `»` where the button was, the
         // divider's line, then the session from the third column.
-        assert!(rows[45].starts_with("»│"), "{:?}", rows[45]);
+        assert!(rows[1].starts_with("»│"), "{:?}", rows[1]);
         assert!(
             rows[0].starts_with(" │hello from the fake"),
             "{:?}",
@@ -892,10 +892,7 @@ mod tests {
         let session = h.app.screen().terminal.unwrap();
         tap(&mut h, Hit::HideList);
         let screen = render(&mut h.app, 160, 48);
-        assert!(
-            screen.lines().nth(45).unwrap().starts_with("»│"),
-            "{screen}"
-        );
+        assert!(screen.lines().nth(1).unwrap().starts_with("»│"), "{screen}");
         // The session takes the list's columns; the drawer keeps its own.
         let hidden = h.app.screen();
         let feed = hidden.feed.unwrap();
@@ -1258,7 +1255,7 @@ mod tests {
         let wide = render(&mut h.app, 160, 80);
         let list = list_column(&wide, width);
         assert!(
-            list[1].starts_with("   ★ Pinned    ◔ Status    ▤ Repos    ◇ Agent ▾"),
+            list[4].starts_with("   ★ Pinned    ◔ Status    ▤ Repos    ◇ Agent ▾"),
             "{wide}"
         );
         let at = |list: &[String], needle: &str| {
@@ -1295,7 +1292,7 @@ mod tests {
         h.app.show_tab(Grouping::Status);
         let wide = render(&mut h.app, 160, 80);
         let list = list_column(&wide, width);
-        assert!(list[1].starts_with("   ★ Pinned    ◔ Status ▾"), "{wide}");
+        assert!(list[4].starts_with("   ★ Pinned    ◔ Status ▾"), "{wide}");
         let bar = |list: &[String], name: &str| {
             list.iter()
                 .position(|l| l.trim_end().ends_with(['▾', '▸']) && l.contains(name))
@@ -1341,20 +1338,26 @@ mod tests {
                     usize::from(crate::layout::sidebar_width(width))
                 };
                 let list = list_column(&screen, list_width);
+                let body = crate::layout::left_split(h.app.left_pane().unwrap()).0;
+                let tabs_row = usize::from(body.y + 1);
                 // Every tab, the active one with its label, and its ▾ where
                 // the list has room: four names and their arrows' room take
                 // 45 columns.
                 for mark in ["★ Pinned", "▤ Repos", "◇ Agent", "◔ Status"] {
-                    assert!(list[1].contains(mark), "{width}x{height}: {screen}");
+                    assert!(list[tabs_row].contains(mark), "{width}x{height}: {screen}");
                 }
                 let active = format!("{} ▾", h.app.tab_label(grouping));
                 let arrow = list_width >= 45;
                 assert_eq!(
-                    list[1].contains(&active),
+                    list[tabs_row].contains(&active),
                     arrow,
                     "{width}x{height}: {screen}"
                 );
-                assert_eq!(list[1].contains('▾'), arrow, "{width}x{height}: {screen}");
+                assert_eq!(
+                    list[tabs_row].contains('▾'),
+                    arrow,
+                    "{width}x{height}: {screen}"
+                );
                 // Sub-group bars end in their count: nothing is cut off.
                 let subgroup_bar = |line: &&String| {
                     let words: String = line.chars().skip(4).collect();
@@ -1383,7 +1386,7 @@ mod tests {
         );
         h.app.list.filter.set("front");
         let screen = render(&mut h.app, 40, 30);
-        let tabs = screen.lines().nth(1).unwrap();
+        let tabs = screen.lines().nth(4).unwrap();
         assert!(
             tabs.starts_with("   ★ ◔ waiting for respo… ▾ ▤ ◇"),
             "{tabs:?}"
@@ -1407,18 +1410,18 @@ mod tests {
             h.app.show_tab(grouping);
             let screen = render(&mut h.app, 160, 48);
             assert_eq!(h.app.screen().list.map(|list| list.width), Some(28));
-            assert_eq!(list_column(&screen, 28)[1], row, "{grouping:?}: {screen}");
+            assert_eq!(list_column(&screen, 28)[4], row, "{grouping:?}: {screen}");
         }
         // The active one is still underlined.
         h.app.show_tab(Grouping::Repo);
         let screen = render(&mut h.app, 160, 48);
-        let under = list_column(&screen, 28)[2].clone();
+        let under = list_column(&screen, 28)[5].clone();
         assert_eq!(under, format!("   {}{}", " ".repeat(6), "▁".repeat(9)));
         // A list of 45 columns has every name and the arrow.
         h.app.settings.sessions.sidebar_width = Some(45);
         h.app.show_tab(Grouping::Repo);
         let screen = render(&mut h.app, 160, 48);
-        let tabs = list_column(&screen, 45)[1].clone();
+        let tabs = list_column(&screen, 45)[4].clone();
         for name in ["★ Pinned", "◔ Status", "▤ Repos ▾", "◇ Agent"] {
             assert!(tabs.contains(name), "{screen}");
         }
@@ -1433,7 +1436,7 @@ mod tests {
         h.press(KeyCode::Enter).await;
         let wide = render(&mut h.app, 160, 48);
         let lines: Vec<&str> = wide.lines().collect();
-        assert!(lines[1].contains("◇ Agent ▴"), "{wide}");
+        assert!(lines[4].contains("◇ Agent ▴"), "{wide}");
         assert!(wide.contains("┌ Agents ─"), "{wide}");
         assert!(wide.contains("❯ Filter agents"), "{wide}");
         let row = |name: &str| {
@@ -1548,9 +1551,9 @@ mod tests {
                 usize::from(crate::layout::sidebar_width(width))
             };
             let list = list_column(&screen, list_width);
-            assert!(list[1].contains("★ Pinned"), "{width}: {screen}");
-            let at = |name: &str| list[1].find(name).unwrap_or(usize::MAX);
-            assert!(at("★") < at("◔"), "{width}: {:?}", list[1]);
+            assert!(list[4].contains("★ Pinned"), "{width}: {screen}");
+            let at = |name: &str| list[4].find(name).unwrap_or(usize::MAX);
+            assert!(at("★") < at("◔"), "{width}: {:?}", list[4]);
             // The two, under their statuses; nothing else.
             for name in [" dev-server ", " docs "] {
                 assert!(list.iter().any(|l| l.contains(name)), "{width}: {screen}");
@@ -1595,7 +1598,7 @@ mod tests {
                 let screen = render(&mut h.app, width, 30);
                 let row: String = screen
                     .lines()
-                    .nth(1)
+                    .nth(4)
                     .unwrap()
                     .chars()
                     .take(usize::from(list_width))
@@ -1678,20 +1681,20 @@ mod tests {
         let mut h = harness_with_folders(sessions, &known(), SessionLayout::Sidebar);
         let wide = render(&mut h.app, 160, 48);
         let list = list_column(&wide, crate::layout::sidebar_width(160).into());
-        // The tabs: a padded band above the sessions, the active tab
+        // The grouping tabs: a padded band under the top header, the active tab
         // underlined on its last row.
-        assert!(list[0].is_empty(), "{wide}");
+        assert!(list[3].is_empty(), "{wide}");
         // `★ Pinned` and `◔ Status`, each with its arrow's room and two
         // columns.
         let under = format!("   {}{}", " ".repeat(24), "▁".repeat(9));
-        assert_eq!(list[2], under, "{wide}");
+        assert_eq!(list[5], under, "{wide}");
         // The Pinned and Status tabs, then a folder icon and Repos, with
         // ▾: it opens the Folders modal. Then the Agent tab.
         assert!(
-            list[1].starts_with("   ★ Pinned    ◔ Status    ▤ Repos ▾"),
+            list[4].starts_with("   ★ Pinned    ◔ Status    ▤ Repos ▾"),
             "{wide}"
         );
-        assert!(list[1].ends_with("▤ Repos ▾  ◇ Agent"), "{wide}");
+        assert!(list[4].ends_with("▤ Repos ▾  ◇ Agent"), "{wide}");
         // A pinned session in its place among its status's, its gold pin
         // in the gutter; under its name its repositories, then its app.
         let docs = list.iter().position(|l| l.contains("docs")).unwrap();
@@ -1766,7 +1769,7 @@ mod tests {
             let mut h = harness_with_folders(three_folders(), &known(), layout);
             let first_lines = |h: &mut Harness| {
                 let screen = render(&mut h.app, 160, 48);
-                screen.lines().take(2).collect::<Vec<_>>().join("\n")
+                screen.lines().take(5).collect::<Vec<_>>().join("\n")
             };
             assert!(first_lines(&mut h).contains("▤ Repos"), "{layout:?}");
             // One folder: its name.
@@ -1846,7 +1849,7 @@ mod tests {
         let wide = render(&mut h.app, 160, 48);
         let list = list_column(&wide, crate::layout::sidebar_width(160).into());
         assert!(
-            list[1].starts_with("   ★ Pinned    ◔ Status    ▤ Repos ▾"),
+            list[4].starts_with("   ★ Pinned    ◔ Status    ▤ Repos ▾"),
             "{wide}"
         );
         let at = |needle: &str| {
@@ -1927,10 +1930,10 @@ mod tests {
         let wide = render(&mut h.app, 160, 48);
         let lines: Vec<&str> = wide.lines().collect();
         assert!(
-            lines[1].starts_with("   ★ Pinned    ◔ Status    ▤ Repos"),
+            lines[4].starts_with("   ★ Pinned    ◔ Status    ▤ Repos"),
             "{wide}"
         );
-        assert!(lines[1].contains("▴"), "{wide}");
+        assert!(lines[4].contains("▴"), "{wide}");
         assert!(wide.contains("┌ Folders ─"), "{wide}");
         assert!(
             wide.contains("❯ Filter, or type a folder path to add"),
@@ -2642,27 +2645,24 @@ mod tests {
         assert!(wide.contains("hello from the fake"), "{wide}");
         assert_eq!(screen.detail.unwrap().right(), 160);
         // The column's tabs at its bottom, the Inbox's in the accent.
+        // The header tabs at the top of the left column: the active tab bold
+        // and underlined in the accent while it has the keys, on the surface's
+        // colour.
+        assert_eq!(pane[0], "", "{wide}");
         assert_eq!(
-            pane[45], "   ❯ Workspaces   ≡ Inbox   ♥  Heartbeats     «",
+            pane[1], "   ❯ Workspaces   ≡ Inbox   ♥  Heartbeats     «",
             "{wide}"
         );
-        assert_eq!(pane[44], "                  ▔▔▔▔▔▔▔", "{wide}");
+        assert_eq!(pane[2], "                  ▁▁▁▁▁▁▁", "{wide}");
         let mut terminal = Terminal::new(TestBackend::new(160, 48)).unwrap();
         terminal.draw(|f| draw(f, &mut h.app)).unwrap();
         let p = crate::theme::palette();
-        let mark = terminal.backend().buffer().get(18, 45).fg;
-        assert_eq!(mark, p.accent_primary);
-        // A band over it names it, as rtop's: its mark and name, underlined,
-        // in the accent while it has the keys, on the surface's colour.
-        assert_eq!(pane[0], "", "{wide}");
-        assert_eq!(pane[1], "   ≡ Inbox", "{wide}");
-        assert_eq!(pane[2], "   ▁▁▁▁▁▁▁", "{wide}");
         let band = terminal.backend().buffer();
-        assert_eq!(band.get(3, 1).fg, p.accent_primary, "{wide}");
-        assert_eq!(band.get(5, 1).fg, p.text_bright, "{wide}");
+        assert_eq!(band.get(18, 1).fg, p.accent_primary, "{wide}");
+        assert_eq!(band.get(20, 1).fg, p.text_bright, "{wide}");
         assert_eq!(band.get(40, 0).bg, p.surface, "{wide}");
-        assert_eq!(band.get(3, 2).fg, p.accent_primary, "{wide}");
-        // A blank row under the band.
+        assert_eq!(band.get(18, 2).fg, p.accent_primary, "{wide}");
+        // A blank row under the header.
         assert_eq!(pane[3], "", "{wide}");
         let pane = &pane[4..];
         // Under its time period, the newest first, each a card: when, its
@@ -2717,8 +2717,11 @@ mod tests {
         h.press(KeyCode::Enter).await;
         let wide = render(&mut h.app, 160, 48);
         let pane = list_column(&wide, 48);
-        assert_eq!(pane[1], "   ‹ ≡ Inbox", "{wide}");
-        assert_eq!(pane[2], "     ▁▁▁▁▁▁▁", "{wide}");
+        assert_eq!(
+            pane[1], "   ❯ Workspaces   ‹ Inbox   ♥  Heartbeats     «",
+            "{wide}"
+        );
+        assert_eq!(pane[2], "                  ▁▁▁▁▁▁▁", "{wide}");
         assert!(
             h.app
                 .hits
@@ -3185,15 +3188,10 @@ mod tests {
         );
         h.app.resize(45, 40);
         let phone = render(&mut h.app, 45, 40);
-        assert_eq!(
-            phone.lines().nth(37).unwrap().trim_end(),
-            "   ❯ Workspaces   ≡ Inbox   ♥  Heartbeats",
-            "{phone}"
-        );
-        // Its band over the cards, on a phone too.
+        // The header tabs sit at the top on a phone too.
         assert_eq!(
             phone.lines().nth(1).unwrap().trim_end(),
-            "   ≡ Inbox",
+            "   ❯ Workspaces   ≡ Inbox   ♥  Heartbeats",
             "{phone}"
         );
         assert!(phone.contains("nightly-build"), "{phone}");
@@ -3202,7 +3200,7 @@ mod tests {
         let reading = render(&mut h.app, 45, 40);
         assert_eq!(
             reading.lines().nth(1).unwrap().trim_end(),
-            "   ‹ ≡ Inbox",
+            "   ❯ Workspaces   ‹ Inbox   ♥  Heartbeats",
             "{reading}"
         );
         assert!(reading.contains("finished 5m ago"), "{reading}");
@@ -3240,18 +3238,16 @@ mod tests {
             rows[0]
         );
         // Selected: the cards on the left, the selected reply beside them,
-        // over the left column's tabs.
+        // under the left column's top header tabs.
         let width = usize::from(crate::layout::sidebar_width(160));
         let cards = list_column(&screen, width);
         assert_eq!(
-            cards[45], "   ❯ Workspaces (w)   ≡ Inbox (f)   ♥  Heartbeat",
+            cards[2], "   ❯ Workspaces (w)   ≡ Inbox (f)   ♥  Heartbeat",
             "{screen}"
         );
-        // Under the band, which spans both.
-        assert_eq!(cards[2], "   ≡ Inbox", "{screen}");
         assert!(cards[5].starts_with("   ◷ last hour"), "{screen}");
         assert!(cards[6].contains(" · 2m  api  claude · repo ━"), "{screen}");
-        assert!(rows[2].chars().nth(width) == Some(' '), "{screen}");
+        assert!(rows[2].chars().nth(width) == Some('s'), "{screen}");
         assert!(rows[5].chars().nth(width) == Some('│'), "{screen}");
         assert!(screen.contains("finished 2m ago"), "{screen}");
         assert!(!screen.contains("hello from the fake"), "{screen}");
@@ -3469,7 +3465,7 @@ mod tests {
     }
 
     #[test]
-    fn the_left_columns_tabs_stay_at_its_bottom_at_every_size() {
+    fn the_left_columns_tabs_stay_at_its_top_at_every_size() {
         use crate::app::left::LeftTab;
         for (width, height) in [(160, 48), (100, 30), (90, 40), (45, 40), (40, 20)] {
             let mut h = harness(vec![view("A", "fix-login", 20)]);
@@ -3479,14 +3475,14 @@ mod tests {
                 let screen = render(&mut h.app, width, height);
                 let pane = h.app.left_pane().unwrap();
                 let (body, tabs) = crate::layout::left_split(pane);
-                assert_eq!(tabs.bottom(), pane.bottom());
+                assert_eq!(tabs.y, pane.y);
                 let row = list_column(&screen, pane.width.into())
                     [usize::from(tabs.y + tabs.height / 2)]
                 .clone();
                 for label in ["Workspaces", "Inbox", "Heartbeats"] {
                     assert!(row.contains(label), "{width}x{height}: {row:?}");
                 }
-                // Only the sessions have their own tabs over them.
+                // Only the sessions have their own tabs under the header.
                 assert_eq!(
                     screen.contains("◔ Status"),
                     tab == LeftTab::Sessions,
@@ -3502,28 +3498,28 @@ mod tests {
                     .collect();
                 assert_eq!(targets.len(), 3);
                 for (i, area) in targets.iter().enumerate() {
-                    assert!(area.right() <= pane.right() && area.y >= body.bottom());
+                    assert!(area.right() <= pane.right() && area.bottom() <= body.y);
                     for other in &targets[i + 1..] {
                         assert!(area.intersection(*other).is_empty());
                     }
                 }
             }
         }
-        // The active one's line and name are the accent's while it has the
+        // The active one's underline and name are the accent's while it has the
         // keys, quiet in session mode.
         let mut h = harness(vec![view("A", "fix-login", 20)]);
         let mark = |h: &mut Harness| {
             let mut terminal = Terminal::new(TestBackend::new(160, 48)).unwrap();
             terminal.draw(|f| draw(f, &mut h.app)).unwrap();
-            let cell = terminal.backend().buffer().get(3, 44).clone();
+            let cell = terminal.backend().buffer().get(3, 2).clone();
             (cell.symbol().to_string(), cell.fg)
         };
         let p = crate::theme::palette();
-        assert_eq!(mark(&mut h), ("▔".to_string(), p.accent_primary));
+        assert_eq!(mark(&mut h), ("▁".to_string(), p.accent_primary));
         h.app.activate_selected();
         h.app.process_pending();
         assert_eq!(h.app.focus, Focus::Session);
-        assert_eq!(mark(&mut h), ("▔".to_string(), p.neutral_gray));
+        assert_eq!(mark(&mut h), ("▁".to_string(), p.neutral_gray));
     }
 
     #[tokio::test]

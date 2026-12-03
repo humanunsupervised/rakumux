@@ -4,7 +4,7 @@
 
 use super::actor::ActorMsg;
 use crate::host::EnterCheck;
-use crate::log_debug;
+use crate::{log_debug, log_info};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::unix::io::{AsRawFd, FromRawFd, OwnedFd, RawFd};
@@ -129,7 +129,7 @@ fn write_inputs(mut pty: impl Write, rx: Receiver<PtyInput>, foreground: impl Fn
         if let Some((pause, bytes)) = input.then {
             std::thread::sleep(pause);
             if guarded && foreground() != before {
-                log_debug!("the foreground changed after a submit's text; its Enter is dropped");
+                log_info!("the foreground changed after a submit's text; its Enter is dropped");
                 continue;
             }
             if input.then_if.is_some_and(|check| !check()) {

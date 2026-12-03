@@ -947,14 +947,14 @@ fn lay_out_tabs(tabs: &[(Grouping, &str, String)], active: Grouping, room: usize
     }
 }
 
-/// The tabs on a raised band: Pinned, Status, Repos, Agent. The active one
-/// is bold, names its filter (`▤ web  ⎇ main`, `◇ claude`), ends in `▾` (it
-/// opens its modal) and is underlined; the text filter shows at the right end
-/// while there is one. White and blue when selected, muted otherwise.
+/// The grouping tabs under the left column's header: Pinned, Status, Repos,
+/// Agent. The active one is bold, names its filter (`▤ web  ⎇ main`, `◇ claude`),
+/// ends in `▾` (it opens its modal) and is underlined; the text filter shows at
+/// the right end while there is one. White and blue when selected, muted otherwise.
 /// Records a click target per tab.
 fn draw_tabs(f: &mut Frame, app: &App, area: Rect, selected: bool, hits: &mut Vec<(Rect, Hit)>) {
     let p = theme::palette();
-    f.render_widget(Block::default().style(Style::default().bg(p.surface)), area);
+    f.render_widget(Block::default().style(Style::default().bg(p.panel)), area);
     let line = Rect {
         y: area.y + area.height / 2,
         height: 1,

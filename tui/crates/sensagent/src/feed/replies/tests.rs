@@ -1216,6 +1216,12 @@ fn a_new_prompt_is_the_replys_only_when_it_begins_it_or_holds_its_start() {
         (long.as_str(), &long[..240], true),
         // Typed after a draft on the same line: it went in.
         ("Run the tests", "also check theRun the tests", true),
+        // Multi-line reply with a short first line typed after a draft on the same line.
+        (
+            "Yes\n\nPlease check the rest of the repository and update the docs.",
+            "draft Yes",
+            true,
+        ),
         // Another prompt: someone else's, or a draft on a line of its own.
         ("Run the tests", "Fix the docs", false),
         ("Run the tests", "also check the", false),
@@ -1313,6 +1319,31 @@ fn a_session_message_to_an_agent_just_started_is_delivered_only_once_its_chat_sh
     started.agent = chatless(Some("claude"), Lifecycle::Idle).agent;
     replies.observe(&started);
     assert_eq!(report_of(replies.next_work(NOW))["status"], "delivered");
+}
+
+#[test]
+fn take_within_starts_when_the_daemon_accepts_the_submit_not_when_queued() {
+    let mut replies = on(&[view("S", Lifecycle::Idle, Some(CHAT))]);
+    assert_eq!(
+        submitted_reply(after_reading(&mut replies, vec![reply("01K8A1", 1, None)])).as_deref(),
+        Some("01K8A1")
+    );
+    // Worker was busy for 35 s before `session_submit` ran and returned Ok.
+    let typed_at = NOW + TAKE_WITHIN + Duration::from_secs(5);
+    replies.submitted("01K8A1".into(), Ok(()), typed_at, 37_000);
+    // Still gets the full `TAKE_WITHIN` window from `typed_at`.
+    assert_eq!(
+        next_at(
+            &mut replies,
+            typed_at + TAKE_WITHIN - Duration::from_secs(1)
+        ),
+        None
+    );
+    let body = report_of(next_at(&mut replies, typed_at + TAKE_WITHIN));
+    assert_eq!(
+        (&body["status"], &body["failure"]),
+        (&"failed".into(), &"not_taken".into())
+    );
 }
 
 #[test]

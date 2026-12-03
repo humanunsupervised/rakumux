@@ -74,16 +74,11 @@ impl App {
         screen.list.or(screen.panel)
     }
 
-    /// The left column without its tabs.
-    pub fn left_body(&self) -> Option<Rect> {
-        self.left_pane().map(|pane| layout::left_split(pane).0)
-    }
-
-    /// What the Inbox or Heartbeats draw in: the left column without its
-    /// tabs and the band over them.
+    /// What the Inbox or Heartbeats draw in: the left column under its top
+    /// tabs (a blank row below a full-height tab bar for the Inbox).
     pub fn left_panel_body(&self) -> Option<Rect> {
-        self.left_body()
-            .map(|body| layout::panel_split(body, self.left_tab == LeftTab::Inbox).1)
+        self.left_pane()
+            .map(|pane| layout::left_panel_body(pane, self.left_tab == LeftTab::Inbox))
     }
 
     /// The left column shows `tab`, on screen.

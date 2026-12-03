@@ -1723,8 +1723,8 @@ and offers a restart: in place when the daemon has `daemon.restart` (sessions ke
   bar on a background of its own; a click or tap on it, or Space on it, collapses its sessions
   under it and opens them again.
 - **Left column** (`app/left.rs`, `LeftTab`): Master detail's column, with three tabs fixed at its
-  bottom, a level above the list tabs: **Workspaces** (`LeftTab::Sessions`: the list with its own
-  tabs; it names the workspace shown and opens the menu of them), **Inbox** and **Heartbeats**, which go across workspaces. What its
+  top as its header, a level above the list tabs: **Workspaces** (`LeftTab::Sessions`: the list with its own
+  sub-tabs beneath; it names the workspace shown and opens the menu of them), **Inbox** and **Heartbeats**, which go across workspaces. What its
   tab shows has Rakumux mode's keys. Every start shows Workspaces.
 - **Drawer** (`app/drawer.rs`): rtop, beside the sessions: a pane on the right in Master detail, a
   tab in Tabs, the screen on a phone. It takes Rakumux mode's keys from the left column while
@@ -1876,21 +1876,18 @@ session works or is read; stepping
 Tabs that don't fit scroll to keep the selected one in view, holding still while it moves among
 those shown (`layout::render_tabs_from`, `App::tab_first`), and the ends say how many are hidden
 (`‹3`, `5›`; a click goes to the nearest one).
-**The left column** (`app/left.rs`, `components/left.rs`) has three tabs fixed at its bottom, a level
-above the list tabs (`layout::left_split`: a band of `left_tabs_rows`, 3 rows or 1 on short
-columns): `▴ Launch (w)   ≡ Inbox ●N (f)   ♥  Heartbeats (B)` (the first is the workspace shown; each
+**The left column** (`app/left.rs`, `components/left.rs`) has three tabs fixed at its top as its
+header, a level above the list tabs (`layout::left_split`: a band of `left_tabs_rows`, 3 rows or 1 on short
+columns, on `Palette::surface`): `▾ Launch (w)   ≡ Inbox ●N (f)   ♥  Heartbeats (B)` (the first is the workspace shown; each
 says the key that shows it, `w` showing the sessions and the menu of workspaces; `♥` has two
-columns after it, as many fonts draw it wider; the active one bold with a line over it, in the accent
+columns after it, as many fonts draw it wider; the active one bold and underlined, in the accent
 while the column has the keys; short rows narrow the gaps, then drop the keys, then the marks, then the count),
 each a click target (`Hit::LeftTab`; on the active one, what's read whole goes back to its list)
 and, beside the session, `«` at their right, which hides the column. Workspaces is the
-sessions of the workspace shown, the list with its own tabs over it, and its tab names that
+sessions of the workspace shown, with its grouping sub-tabs on `Palette::panel` directly beneath the header, and its tab names that
 workspace and opens the menu of them (below); the Inbox (`f`, or Settings; `app/feed/pane.rs`) and Heartbeats (`B`, or Settings;
-below) show in its place under a band naming them as the drawer's does (`≡ Inbox`, `♥  Heartbeats`:
-the mark and name, bold and underlined, in the accent while they have the keys, on
-`Palette::surface`; as tall as the list's tabs, 3 rows or 1, `layout::panel_split`; the Inbox's
-cards a blank row under its full band), and `‹`
-before the name while one thing is read whole, the band then going back (`Hit::FeedBack`,
+below) show directly below the top tab bar (`layout::left_panel_body`; the Inbox's cards a blank row under its full header), with `‹`
+on the active Inbox or Heartbeats tab while one thing is read whole, clicking it going back (`Hit::FeedBack`,
 `Hit::BeatBack`). What the tab shows has Rakumux mode's keys
 (`App::keys_panel`, `drawer::Panel`; `App::panel_key`) unless the drawer has them; `f` (`B`) again,
 or `Esc` (after a pending key and from a reply or heartbeat read whole), goes back to the sessions
@@ -1898,10 +1895,10 @@ or `Esc` (after a pending key and from a reply or heartbeat read whole), goes ba
 the tab as it is: going into a session from the Inbox, the Inbox is there when Rakumux mode comes
 back. With the column hidden `f` and `B` show it, and the keys move the sessions otherwise. The tab
 is this window's, never saved: every start shows Workspaces. Only what's on screen works: the feed
-and the heartbeats are read every 2 s while theirs shows. On a phone each fills the screen over the
+and the heartbeats are read every 2 s while theirs shows. On a phone each fills the screen under the
 tabs, and on a stacked window the Inbox and Heartbeats do (`PaneSizes::left_panel`). Tabs has no column:
 the Inbox or Heartbeats takes the session's place under the tab bar in Rakumux mode (`Screen::panel`),
-over the same three tabs, with a tab of its own in the bar (` ≡ Inbox ●N `, `Hit::PanelTab`); the
+under the same three header tabs, with a tab of its own in the bar (` ≡ Inbox ●N `, `Hit::PanelTab`); the
 Inbox has the selected reply beside its cards there from 100 columns (`layout::feed_tab_columns`).
 **The drawer** (`app/drawer.rs`, `components/drawer.rs`) is rtop (`t`, or Settings; below), under a
 band naming it (`▥ rtop`, in the accent while it has the keys). It is hidden at every start and
@@ -2003,7 +2000,7 @@ list, and the line left of the drawer to resize it.
 Beside the session (Master detail, 100 columns or more) the left column's tabs end with `«`
 (`Hit::HideList`): it, `b` or Settings hides the column (`App::toggle_list`, `PaneSizes::list_hidden`)
 and the session takes its columns, leaving a `layout::RAIL_COLS` (2) wide rail at the left edge, a
-sliver of the column with `»` at its bottom and the divider's line (`Hit::ShowList`: a click
+sliver of the column with `»` at its top and the divider's line (`Hit::ShowList`: a click
 shows the list again, as `b` does). Keys still move through the sessions while it's hidden. The session on screen takes the new pane size at once (`sync_terminal_size`, as a dragged
 divider does). Stacked and phone screens and Tabs show no button and ignore it (`b` says so);
 the state is this window's, never saved, and comes back when the window widens again.
@@ -2179,9 +2176,9 @@ hides adds that folder to the filter. Other folders, commands and startup comman
 Tabs.
 
 **Workspaces.** With a daemon that has `workspaces`, the left column's Workspaces tab names the one
-shown after a chevron, and nothing else (`▴ Launch`, `▾` while its menu is open; cut short of room; `All` for All workspaces): All workspaces (every session), a workspace, or No workspace (the sessions in
+shown after a chevron, and nothing else (`▾ Launch`, `▴` while its menu is open; cut short of room; `All` for All workspaces): All workspaces (every session), a workspace, or No workspace (the sessions in
 none). A click on it (`App::click_left_tab`; from the Inbox, Heartbeats or a session it shows the sessions
-too) opens the workspaces menu as a popover just over it (`components/workspaces.rs`, `popover`): a
+too) opens the workspaces menu as a popover right under it (`components/workspaces.rs`, `popover`): a
 row each with its sessions' count, the one shown ticked; Enter or a click switches the sessions
 listed, a click off it or Esc closes it. The Inbox and Heartbeats go across workspaces. The Tabs layout
 has no column: there `⊞` (the menu, as a modal) and a button per view (`Hit::WorkspaceTab`) are in

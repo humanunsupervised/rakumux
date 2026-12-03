@@ -574,8 +574,8 @@ fn split_sessions(
     }
 }
 
-/// Rows of the tabs at the bottom of a left column `height` rows tall: their
-/// line, with a row above (the active one's mark) and below where there's
+/// Rows of the tabs at the top of a left column `height` rows tall: their
+/// line, with a row above and below (the active one's underline) where there's
 /// room.
 pub const fn left_tabs_rows(height: u16) -> u16 {
     if height >= 18 {
@@ -587,51 +587,32 @@ pub const fn left_tabs_rows(height: u16) -> u16 {
     }
 }
 
-/// The left column in `area`: what its tab shows, and its tabs at the
-/// bottom.
+/// The left column in `area`: what its tab shows below its tabs at the top.
+/// Returns `(body, tabs)`.
 pub fn left_split(area: Rect) -> (Rect, Rect) {
     let rows = left_tabs_rows(area.height);
-    let body = Rect {
-        height: area.height - rows,
+    let tabs = Rect {
+        height: rows,
         ..area
     };
-    let tabs = Rect {
-        y: body.bottom(),
-        height: rows,
+    let body = Rect {
+        y: tabs.bottom(),
+        height: area.height - rows,
         ..area
     };
     (body, tabs)
 }
 
-/// Rows of the band over the Inbox and Heartbeats in a body `height` tall:
-/// as tall as the list's tabs (3, or 1 on short columns), so what's under it
-/// starts where the sessions do; none in a body too short for it.
-pub const fn panel_band_rows(height: u16) -> u16 {
-    if height >= 8 {
-        3
-    } else if height >= 2 {
-        1
-    } else {
-        0
-    }
-}
-
-/// The left column's body while it shows the Inbox or Heartbeats: their
-/// band, then what's under it, a blank row apart when `gap` (the Inbox's)
-/// and the band is full height.
-pub fn panel_split(body: Rect, gap: bool) -> (Rect, Rect) {
-    let rows = panel_band_rows(body.height);
-    let band = Rect {
-        height: rows,
-        ..body
-    };
-    let skip = rows + u16::from(gap && rows == 3);
-    let rest = Rect {
+/// What the Inbox or Heartbeats draw in: the left column's body under its top
+/// tabs, a blank row below a full-height tab bar when `gap` (the Inbox's).
+pub fn left_panel_body(area: Rect, gap: bool) -> Rect {
+    let (body, tabs) = left_split(area);
+    let skip = u16::from(gap && tabs.height == 3 && body.height > 1);
+    Rect {
         y: body.y + skip,
         height: body.height - skip,
         ..body
-    };
-    (band, rest)
+    }
 }
 
 /// The Tabs layout's Inbox, when `area` is wide enough for both

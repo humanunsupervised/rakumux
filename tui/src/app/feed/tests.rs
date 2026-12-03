@@ -362,9 +362,9 @@ async fn the_left_columns_tabs_switch_what_it_shows() {
     here_and_elsewhere(&account);
     for tab in [LeftTab::Beats, LeftTab::Inbox, LeftTab::Sessions] {
         let area = target(&mut h, Hit::LeftTab(tab));
-        // At the bottom of the column.
+        // At the top of the column.
         let list = h.app.screen().list.unwrap();
-        assert_eq!(area.bottom(), list.bottom());
+        assert_eq!(area.y, list.y);
         click_at(&mut h, area.x + 2, area.y + 1);
         assert_eq!(h.app.left_tab(), tab);
         assert_eq!(h.app.keys_panel(), tab.panel());
