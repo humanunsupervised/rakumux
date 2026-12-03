@@ -32,7 +32,7 @@ pub enum LeftTab {
 }
 
 impl LeftTab {
-    pub const ALL: [LeftTab; 3] = [LeftTab::Sessions, LeftTab::Inbox, LeftTab::Beats];
+    pub const ALL: [LeftTab; 2] = [LeftTab::Sessions, LeftTab::Beats];
 
     pub fn label(self) -> &'static str {
         match self {

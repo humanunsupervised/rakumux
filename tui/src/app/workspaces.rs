@@ -732,20 +732,22 @@ mod tests {
         // No row of buttons: the tab names it, after a chevron, at the top of the column.
         let rows = column(&mut h, 160);
         assert!(
-            rows[1].starts_with("▾ All workspaces  ≡ Catchup  ♥  Heartbeats"),
+            rows[1].starts_with("▾ All workspaces")
+                && rows[1].contains("♥  Heartbeats")
+                && !rows[1].contains("Catchup"),
             "{rows:#?}"
         );
         assert!(!rows.join("\n").contains("Launch"), "{rows:#?}");
         assert!(footer(&mut h, 160).starts_with(" session: ●"));
-        // Wide enough, each tab says the key that shows it; w from the
-        // Inbox shows the sessions and the menu.
+        // Wide enough, each tab says the key that shows it; w from
+        // Heartbeats shows the sessions and the menu.
         let rows = column(&mut h, 240);
         assert!(
-            rows[1].starts_with("▾ All workspaces (w)   ≡ Catchup (f)   ♥  Heartbeats (B)"),
+            rows[1].starts_with("▾ All workspaces (w)   ♥  Heartbeats (B)"),
             "{rows:#?}"
         );
-        h.press(KeyCode::Char('f')).await;
-        assert_eq!(h.app.left_tab(), LeftTab::Inbox);
+        h.press(KeyCode::Char('B')).await;
+        assert_eq!(h.app.left_tab(), LeftTab::Beats);
         h.press(KeyCode::Char('w')).await;
         assert_eq!(h.app.left_tab(), LeftTab::Sessions);
         assert!(matches!(h.app.mode, AppMode::Workspaces(_)));
@@ -791,7 +793,7 @@ mod tests {
         assert_eq!(saved(&h).as_deref(), Some("unassigned"));
         let rows = column(&mut h, 160);
         assert!(
-            rows[1].starts_with("▾ No workspace   ≡ Catchup"),
+            rows[1].starts_with("▾ No workspace") && rows[1].contains("♥  Heartbeats"),
             "{rows:#?}"
         );
         // A click on the tab while it's open, or anywhere off it, closes it.
@@ -807,8 +809,8 @@ mod tests {
         }
         assert!(matches!(h.app.mode, AppMode::Normal));
         assert_eq!(shown(&h), ["B", "C"]);
-        // From the Inbox, and from a session, it shows the sessions with it.
-        h.press(KeyCode::Char('f')).await;
+        // From Heartbeats, and from a session, it shows the sessions with it.
+        h.press(KeyCode::Char('B')).await;
         draw(&mut h, 160, 40);
         click(&mut h, tab);
         assert_eq!(h.app.left_tab(), LeftTab::Sessions);
@@ -857,7 +859,7 @@ mod tests {
             line.contains("Infrastructure 0   No workspace 2"),
             "{line:?}"
         );
-        let narrow = footer(&mut h, 110);
+        let narrow = footer(&mut h, 96);
         assert!(
             narrow.contains("No workspace 2"),
             "the one shown stays: {narrow:?}"
@@ -870,7 +872,7 @@ mod tests {
         assert_eq!(shown(&h), ["A", "B", "C"]);
         // Every session's is All workspaces, and All where that wouldn't fit.
         assert!(footer(&mut h, 200).contains(" All workspaces 3 "));
-        let narrow = footer(&mut h, 110);
+        let narrow = footer(&mut h, 96);
         assert!(narrow.contains(" ⊞   All 3 "), "{narrow:?}");
         draw(&mut h, 110, 40);
         click(&mut h, Hit::FooterKey(FooterKey::Workspace));

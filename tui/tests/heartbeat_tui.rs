@@ -308,27 +308,10 @@ fn the_left_columns_tabs_switch_and_help_is_searched_in_the_real_tui() {
     screen.shows("+ New session");
     let shown = screen.shows("▾ All workspaces");
     assert!(
-        shown.contains("≡ Catchup") && shown.contains("♥  Heartbeats"),
+        shown.contains("♥  Heartbeats") && !shown.contains("Catchup") && !shown.contains("Inbox"),
         "{shown}"
     );
     assert!(shown.contains("◔ Status"), "{shown}");
-    // f: Catchup in their place; Esc: the sessions.
-    screen.send("f", &[]);
-    let inbox = screen.shows("Sign in to see your catchup");
-    assert!(!inbox.contains("◔ Status"), "{inbox}");
-    // Under the top header tabs, with Catchup underlined.
-    let band: Vec<&str> = inbox.lines().take(3).collect();
-    assert!(
-        band[1].contains("▾ All workspaces")
-            && band[1].contains("≡ Catchup")
-            && band[1].contains("♥  Heartbeats"),
-        "{inbox}"
-    );
-    assert!(band[2].contains("▁▁▁▁▁▁▁▁▁"), "{inbox}");
-    screen.keys(&["esc"]);
-    screen.until("the sessions", |text| {
-        text.contains("◔ Status") && !text.contains("Sign in to see")
-    });
     // A click on a tab at the top shows it (SGR mouse: press, release;
     // columns from 1).
     let tabs = shown
@@ -370,7 +353,7 @@ fn the_left_columns_tabs_switch_and_help_is_searched_in_the_real_tui() {
         .position(|line| line.contains("No workspace"))
         .unwrap();
     screen.click(8, row as u16 + 1);
-    screen.shows("▾ No workspace   ≡ Catchup   ♥  Heartbeats");
+    screen.shows("▾ No workspace (w)   ♥  Heartbeats (B)");
     // The middle of the footer names it too, and no mode.
     screen.until("the footer's workspace", |text| {
         footer(text).contains(" No workspace ") && !footer(text).contains("MODE")
@@ -383,7 +366,7 @@ fn the_left_columns_tabs_switch_and_help_is_searched_in_the_real_tui() {
     screen.send("t", &[]);
     let both = screen.shows("▥ rtop");
     assert!(
-        both.contains("≡ Catchup") && both.contains("♥  Heartbeats"),
+        both.contains("♥  Heartbeats") && !both.contains("Catchup"),
         "{both}"
     );
     screen.send("t", &[]);
@@ -430,7 +413,7 @@ fn a_heartbeat_is_made_edited_and_deleted_in_the_real_tui() {
     // The Workspaces tab names the one shown.
     let shown = screen.shows("▾ All workspaces");
     assert!(
-        shown.contains("≡ Catchup") && shown.contains("♥  Heartbeats"),
+        shown.contains("♥  Heartbeats") && !shown.contains("Catchup") && !shown.contains("Inbox"),
         "{shown}"
     );
     screen.send("B", &[]);

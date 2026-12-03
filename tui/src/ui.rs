@@ -2651,18 +2651,15 @@ mod tests {
         // colour.
         assert_eq!(pane[0], "", "{wide}");
         assert_eq!(
-            pane[1], "   ❯ Workspaces   ≡ Catchup   ♥  Heartbeats   «",
+            pane[1], "   ❯ Workspaces (w)   ♥  Heartbeats (B)       «",
             "{wide}"
         );
-        assert_eq!(pane[2], "                  ▁▁▁▁▁▁▁▁▁", "{wide}");
+        assert_eq!(pane[2], "", "{wide}");
         let mut terminal = Terminal::new(TestBackend::new(160, 48)).unwrap();
         terminal.draw(|f| draw(f, &mut h.app)).unwrap();
         let p = crate::theme::palette();
         let band = terminal.backend().buffer();
-        assert_eq!(band.get(18, 1).fg, p.accent_primary, "{wide}");
-        assert_eq!(band.get(20, 1).fg, p.text_bright, "{wide}");
         assert_eq!(band.get(40, 0).bg, p.surface, "{wide}");
-        assert_eq!(band.get(18, 2).fg, p.accent_primary, "{wide}");
         // A blank row under the header.
         assert_eq!(pane[3], "", "{wide}");
         let pane = &pane[4..];
@@ -2704,17 +2701,10 @@ mod tests {
         let wide = render(&mut h.app, 160, 48);
         let pane = list_column(&wide, 48);
         assert_eq!(
-            pane[1], "   ❯ Workspaces   ‹ Catchup   ♥  Heartbeats   «",
+            pane[1], "   ❯ Workspaces (w)   ♥  Heartbeats (B)       «",
             "{wide}"
         );
-        assert_eq!(pane[2], "                  ▁▁▁▁▁▁▁▁▁", "{wide}");
-        assert!(
-            h.app
-                .hits
-                .iter()
-                .any(|(area, hit)| *hit == Hit::FeedBack && area.y == 0 && area.height == 3),
-            "{wide}"
-        );
+        assert_eq!(pane[2], "", "{wide}");
         assert!(wide.contains("Enter goes into its session"), "{wide}");
         assert!(wide.contains("Run cargo test to check."), "{wide}");
         assert!(wide.contains("hello from the fake"), "{wide}");
@@ -2727,7 +2717,7 @@ mod tests {
             "{narrow}"
         );
         assert!(
-            narrow.contains("❯ Workspaces (w)   ≡ Catchup (f)   ♥  Heartbeats (B)"),
+            narrow.contains("❯ Workspaces (w)   ♥  Heartbeats (B)"),
             "{narrow}"
         );
         assert!(!narrow.contains("«"), "{narrow}");
@@ -3080,192 +3070,26 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn f_shows_the_inbox_in_the_sessions_place_and_again_brings_them_back() {
+    async fn the_tui_has_no_inbox_or_catchup_tab_button_or_shortcut() {
         let mut h = feed_harness(crate::app::testing::FakeAccount::with_feed(), None);
-        let screen = render(&mut h.app, 160, 48);
-        assert!(screen.contains("No replies yet"), "{screen}");
-        assert!(!screen.contains("◔ Status"), "{screen}");
-        assert!(!screen.contains("+ New session"), "{screen}");
+        h.app.show_sessions_tab();
+        let wide = render(&mut h.app, 160, 48);
+        assert!(
+            wide.contains("Workspaces") && wide.contains("Heartbeats"),
+            "{wide}"
+        );
+        assert!(
+            !wide.contains("Catchup") && !wide.contains("Inbox"),
+            "{wide}"
+        );
         h.press(KeyCode::Char('f')).await;
-        let screen = render(&mut h.app, 160, 48);
-        assert!(screen.contains("◔ Status ▾"), "{screen}");
-        assert!(screen.contains("+ New session"), "{screen}");
-        assert!(!screen.contains("No replies yet"), "{screen}");
-    }
-
-    #[tokio::test]
-    async fn the_footers_feed_button_toggles_the_feed_and_counts_what_came_meanwhile() {
-        use crate::app::FooterKey;
-        use rakumux_sensagent::feed::FeedStatus;
-        let fake = FakeApi::new(vec![view("A", "api", 20), view("B", "docs", 10)]);
-        let dir = tempfile::tempdir().unwrap();
-        let account = std::sync::Arc::new(crate::app::testing::FakeAccount::with_feed());
-        let mut options = options(&fake, scope(), &dir);
-        options.account = account.clone();
-        let mut h = start(options, fake, dir);
-        // The column hidden: the footer has the button.
-        h.press(KeyCode::Char('b')).await;
-        // Two replies finish while it's hidden; and one from before this
-        // window started, which isn't new.
-        let new = |id: &str| {
-            let mut entry = reply(id, "A", "api", "lab-box", 0, "Done.");
-            entry.finished_at += 1_000;
-            entry
-        };
-        let (first, second) = (new("R1"), new("R2"));
-        let old = reply("R0", "A", "api", "lab-box", 60, "Old.");
-        account.queue_feed(feed_page(FeedStatus::Ready, vec![first, second, old]));
-        h.app
-            .on_tick(std::time::Instant::now() + std::time::Duration::from_secs(1));
-        h.app.process_pending();
-        let footer = |h: &mut Harness| {
-            render(&mut h.app, 160, 48)
-                .lines()
-                .last()
-                .unwrap()
-                .to_string()
-        };
-        let shown = footer(&mut h);
-        assert!(shown.contains(" f ≡ Catchup ●2   ? Help "), "{shown:?}");
-        // A tap: the column, on the Inbox, with the keys; nothing is new any
-        // more, and its tab takes the button's place.
-        tap(&mut h, Hit::FooterKey(FooterKey::Feed));
-        assert!(h.app.feed_shown());
-        assert!(h.app.feed_has_keys());
-        let shown = footer(&mut h);
+        assert!(!h.app.feed_shown());
+        h.app.set_layout(SessionLayout::Tabs);
+        let tabs = render(&mut h.app, 160, 48);
         assert!(
-            shown.contains(" All ") && !shown.contains("Ctrl-\\"),
-            "{shown:?}"
+            !tabs.contains("Catchup") && !tabs.contains("Inbox"),
+            "{tabs}"
         );
-        assert!(!shown.contains("≡ Catchup"), "{shown:?}");
-        // The label does what Esc does: back to the sessions.
-        tap(&mut h, Hit::ModeBadge);
-        assert!(!h.app.feed_has_keys() && !h.app.feed_shown());
-        assert_eq!(h.app.focus, Focus::List);
-        // What comes while the sessions show is counted on its tab.
-        account.queue_feed(rakumux_sensagent::feed::FeedPage {
-            revision: 2,
-            ..feed_page(FeedStatus::Ready, vec![new("R3")])
-        });
-        h.app
-            .on_tick(std::time::Instant::now() + std::time::Duration::from_secs(30));
-        h.app.process_pending();
-        let screen = render(&mut h.app, 160, 48);
-        assert!(
-            screen.contains("❯ Workspaces  ≡ Catchup ●1  ♥  Heartbeats"),
-            "{screen}"
-        );
-        let phone = render(&mut h.app, 40, 20);
-        assert!(phone.contains("≡ Catchup ●1"), "{phone}");
-    }
-
-    #[tokio::test]
-    async fn on_a_phone_the_feed_fills_the_screen_and_a_reply_is_read_there() {
-        use rakumux_sensagent::feed::FeedStatus;
-        let elsewhere = reply(
-            "R1",
-            "Z",
-            "nightly-build",
-            "lab-box",
-            5,
-            "The build is green again after the cache fix.",
-        );
-        let mut h = feed_harness(
-            crate::app::testing::FakeAccount::with_feed(),
-            Some(feed_page(FeedStatus::Ready, vec![elsewhere])),
-        );
-        h.app.resize(45, 40);
-        let phone = render(&mut h.app, 45, 40);
-        // The header tabs sit at the top on a phone too.
-        assert_eq!(
-            phone.lines().nth(1).unwrap().trim_end(),
-            "   ❯ Workspaces   ≡ Catchup   ♥  Heartbeats",
-            "{phone}"
-        );
-        assert!(phone.contains("nightly-build"), "{phone}");
-        assert!(!phone.contains("◔ Status"), "{phone}");
-        h.press(KeyCode::Enter).await;
-        let reading = render(&mut h.app, 45, 40);
-        assert_eq!(
-            reading.lines().nth(1).unwrap().trim_end(),
-            "   ❯ Workspaces   ‹ Catchup   ♥  Heartbeats",
-            "{reading}"
-        );
-        assert!(reading.contains("finished 5m ago"), "{reading}");
-        assert!(
-            reading.contains("The build is green again after the"),
-            "{reading}"
-        );
-        h.press(KeyCode::Esc).await;
-        assert!(!render(&mut h.app, 45, 40).contains("‹"));
-        h.press(KeyCode::Esc).await;
-        let list = render(&mut h.app, 45, 40);
-        assert!(list.contains("◔ Status"), "{list}");
-        assert!(!list.contains("nightly-build"), "{list}");
-    }
-
-    #[tokio::test]
-    async fn the_feed_tab_leads_the_tab_bar_and_fills_the_body_when_selected() {
-        use rakumux_sensagent::feed::FeedStatus;
-        let fake = FakeApi::new(vec![view("A", "api", 20), view("B", "docs", 10)]);
-        let dir = tempfile::tempdir().unwrap();
-        let account = std::sync::Arc::new(crate::app::testing::FakeAccount::with_feed());
-        let mut options = options(&fake, scope(), &dir);
-        options.account = account.clone();
-        options.settings.sessions.layout = SessionLayout::Tabs;
-        let mut h = start(options, fake, dir);
-        let done = reply("R1", "A", "api", "lab-box", 2, "All tests pass.");
-        account.queue_feed(feed_page(FeedStatus::Ready, vec![done]));
-        h.press(KeyCode::Char('f')).await;
-        let screen = render(&mut h.app, 160, 48);
-        let rows: Vec<&str> = screen.lines().collect();
-        // Before the sessions' tabs and a line, unnumbered.
-        assert!(
-            rows[0].starts_with(" ◔ Status ▾   ≡ Catchup  │  1 ● docs "),
-            "{:?}",
-            rows[0]
-        );
-        // Selected: the cards on the left, the selected reply beside them,
-        // under the left column's top header tabs.
-        let width = usize::from(crate::layout::sidebar_width(160));
-        let cards = list_column(&screen, width);
-        assert_eq!(
-            cards[2], "   ❯ Workspaces (w)   ≡ Catchup (f)   ♥  Heartbe",
-            "{screen}"
-        );
-        assert!(
-            cards[5].contains("SESSION")
-                && cards[5].contains("MESSAGE")
-                && cards[5].contains("TIME"),
-            "{screen}"
-        );
-        assert!(cards[6].contains("┼"), "{screen}");
-        assert!(cards[7].starts_with("   ◷ last hour"), "{screen}");
-        assert!(
-            cards[8].contains("▎● api")
-                && cards[8].contains("All tests pass.")
-                && cards[8].ends_with("2m"),
-            "{screen}"
-        );
-        assert!(rows[2].chars().nth(width) == Some('a'), "{screen}");
-        assert!(rows[5].chars().nth(width) == Some('│'), "{screen}");
-        assert!(screen.contains("finished 2m ago"), "{screen}");
-        assert!(!screen.contains("hello from the fake"), "{screen}");
-        // The selected tab is highlighted, no session's is.
-        let mut terminal = Terminal::new(TestBackend::new(160, 48)).unwrap();
-        terminal.draw(|f| draw(f, &mut h.app)).unwrap();
-        let p = crate::theme::palette();
-        let buffer = terminal.backend().buffer();
-        assert_eq!(buffer.get(15, 0).bg, p.surface);
-        assert_ne!(buffer.get(28, 0).bg, p.surface);
-        // Esc: the session's tab, the Inbox's gone.
-        h.press(KeyCode::Esc).await;
-        let screen = render(&mut h.app, 160, 48);
-        assert!(
-            !screen.lines().next().unwrap().contains("≡ Catchup"),
-            "{screen}"
-        );
-        assert!(screen.contains("hello from the fake"), "{screen}");
     }
 
     /// What the daemon would say: this window, an API, and session A
@@ -3436,7 +3260,7 @@ mod tests {
     async fn rtop_is_beside_the_session_whatever_the_left_column_shows() {
         let mut h = harness(vec![view("A", "fix-login", 20)]);
         h.fake.state.lock().unwrap().resources = vec![resource_sample(1_000, 1)];
-        h.press(KeyCode::Char('f')).await;
+        h.app.toggle_feed();
         assert!(h.app.feed_has_keys());
         render(&mut h.app, 160, 48);
         h.app.process_pending();
@@ -3452,16 +3276,12 @@ mod tests {
         h.app.process_pending();
         assert!(calls(&h) >= 1);
 
-        // Esc gives the Inbox the keys back; rtop stays beside the session.
+        // Esc gives the panel the keys back; rtop stays beside the session.
         h.press(KeyCode::Esc).await;
         assert!(h.app.feed_has_keys());
         assert!(h.app.rtop_shown());
-        // f, from there, goes back to the sessions; from rtop, to the Inbox.
-        h.press(KeyCode::Char('f')).await;
+        h.press(KeyCode::Esc).await;
         assert!(!h.app.panel_has_keys() && h.app.rtop_shown());
-        h.press(KeyCode::Char('t')).await;
-        h.press(KeyCode::Char('f')).await;
-        assert!(h.app.feed_has_keys());
     }
 
     #[test]
@@ -3479,9 +3299,13 @@ mod tests {
                 let row = list_column(&screen, pane.width.into())
                     [usize::from(tabs.y + tabs.height / 2)]
                 .clone();
-                for label in ["Workspaces", "Catchup", "Heartbeats"] {
+                for label in ["Workspaces", "Heartbeats"] {
                     assert!(row.contains(label), "{width}x{height}: {row:?}");
                 }
+                assert!(
+                    !row.contains("Catchup") && !row.contains("Inbox"),
+                    "{width}x{height}: {row:?}"
+                );
                 // Only the sessions have their own tabs under the header.
                 assert_eq!(
                     screen.contains("◔ Status"),
@@ -3496,7 +3320,7 @@ mod tests {
                     .filter(|(_, hit)| matches!(hit, Hit::LeftTab(_)))
                     .map(|(area, _)| *area)
                     .collect();
-                assert_eq!(targets.len(), 3);
+                assert_eq!(targets.len(), 2);
                 for (i, area) in targets.iter().enumerate() {
                     assert!(area.right() <= pane.right() && area.bottom() <= body.y);
                     for other in &targets[i + 1..] {
@@ -3535,13 +3359,16 @@ mod tests {
         let screen = render(&mut h.app, 160, 48);
         // Full width: every column, the processes' arguments too.
         assert!(screen.contains("↓ NET"), "{screen}");
-        h.press(KeyCode::Char('f')).await;
+        h.press(KeyCode::Char('B')).await;
         let bar = render(&mut h.app, 160, 48)
             .lines()
             .next()
             .unwrap()
             .to_string();
-        assert!(bar.contains(" ≡ Catchup   ▥ rtop  │ "), "{bar}");
+        assert!(
+            bar.contains("♥ Heartbeats") && bar.contains("▥ rtop"),
+            "{bar}"
+        );
 
         // A phone: the drawer fills the screen while it has the keys; Esc
         // hides it.

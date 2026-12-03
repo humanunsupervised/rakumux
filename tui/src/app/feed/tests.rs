@@ -203,9 +203,10 @@ async fn a_release_rakumux_com_announces_is_offered_at_once() {
     }
 }
 
-/// The feed shown with `f`, with the keys.
+/// Show the feed pane directly for internal feed store/rendering tests.
 async fn show_feed(h: &mut Harness) {
-    h.press(KeyCode::Char('f')).await;
+    h.app.toggle_feed();
+    h.app.process_pending();
     assert!(h.app.feed_has_keys(), "the inbox has the keys");
     assert!(h.app.feed_shown(), "the inbox shows");
 }
@@ -306,55 +307,14 @@ async fn nothing_shows_a_hidden_feed_by_itself() {
 }
 
 #[tokio::test]
-async fn f_shows_the_inbox_in_the_left_column_and_esc_and_f_go_back_to_the_sessions() {
+async fn f_does_not_open_inbox_in_the_tui() {
     let (mut h, _) = feed_harness(FakeAccount::with_feed(), SessionLayout::Sidebar);
     let before = h.app.screen();
-    show_feed(&mut h).await;
-    // In the list's place: nothing moves, the session keeps its columns.
+    h.press(KeyCode::Char('f')).await;
     assert_eq!(h.app.screen(), before);
-    assert_eq!(h.app.left_tab(), LeftTab::Inbox);
-    assert_eq!(h.app.left_pane(), before.list);
-    // ←/→ and `h` do nothing while the Inbox has the keys.
-    for code in [KeyCode::Left, KeyCode::Right, KeyCode::Char('h')] {
-        h.press(code).await;
-        assert!(h.app.feed_has_keys(), "{code:?}");
-    }
-    assert_eq!(h.app.list.grouping(), Grouping::Status);
-    // Esc cancels a pending key first, then goes back to the sessions.
-    h.press(KeyCode::Char('g')).await;
-    h.press(KeyCode::Esc).await;
-    assert!(h.app.feed_has_keys());
-    h.press(KeyCode::Esc).await;
-    assert!(!h.app.feed_has_keys() && !h.app.feed_shown());
     assert_eq!(h.app.left_tab(), LeftTab::Sessions);
-    assert_eq!(h.app.focus, Focus::List);
-    h.press(KeyCode::Right).await;
-    assert_eq!(h.app.list.grouping(), Grouping::Repo);
-    // `f` shows it, `f` again goes back.
-    h.press(KeyCode::Char('f')).await;
-    assert!(h.app.feed_has_keys());
-    h.press(KeyCode::Char('f')).await;
-    assert_eq!(h.app.left_tab(), LeftTab::Sessions);
-    // From Heartbeats it goes to the Inbox, and B back to Heartbeats.
-    h.press(KeyCode::Char('B')).await;
-    assert!(h.app.beats_has_keys());
-    h.press(KeyCode::Char('f')).await;
-    assert!(h.app.feed_has_keys());
-    h.press(KeyCode::Char('B')).await;
-    assert!(h.app.beats_has_keys() && !h.app.feed_shown());
-    // Picking a grouping (P, a tab's modal) shows the sessions.
-    show_feed(&mut h).await;
-    h.app.show_tab(Grouping::App);
-    assert_eq!(h.app.left_tab(), LeftTab::Sessions);
-    // With the column hidden, f shows it again, on the Inbox.
-    h.press(KeyCode::Char('b')).await;
-    assert!(h.app.screen().rail.is_some());
-    h.press(KeyCode::Char('f')).await;
-    assert!(h.app.feed_has_keys() && h.app.feed_shown());
-    assert!(h.app.screen().rail.is_none());
-    // Hidden while it shows the Inbox, the keys move the sessions.
-    h.press(KeyCode::Char('b')).await;
-    assert!(!h.app.feed_has_keys() && !h.app.feed_shown());
+    assert!(!h.app.feed_shown());
+    assert!(!h.app.feed_has_keys());
 }
 
 #[tokio::test]
@@ -408,7 +368,7 @@ async fn the_inbox_shows_top_50_by_default_and_pages_older_entries_on_scroll() {
 async fn the_left_columns_tabs_switch_what_it_shows() {
     let (mut h, account) = feed_harness(FakeAccount::with_feed(), SessionLayout::Sidebar);
     here_and_elsewhere(&account);
-    for tab in [LeftTab::Beats, LeftTab::Inbox, LeftTab::Sessions] {
+    for tab in [LeftTab::Beats, LeftTab::Sessions] {
         let area = target(&mut h, Hit::LeftTab(tab));
         // At the top of the column.
         let list = h.app.screen().list.unwrap();
@@ -417,17 +377,8 @@ async fn the_left_columns_tabs_switch_what_it_shows() {
         assert_eq!(h.app.left_tab(), tab);
         assert_eq!(h.app.keys_panel(), tab.panel());
     }
-    // On the tab shown, a click goes back from a reply read whole.
-    show_feed(&mut h).await;
-    tick(&mut h, Duration::from_secs(3));
-    h.press(KeyCode::Enter).await;
-    assert!(h.app.feed.reading);
-    let inbox = target(&mut h, Hit::LeftTab(LeftTab::Inbox));
-    click_at(&mut h, inbox.x + 2, inbox.y + 1);
-    assert!(!h.app.feed.reading && h.app.feed_has_keys());
     // Session mode leaves the tab; a click on one gives Rakumux mode the
     // keys there.
-    h.press(KeyCode::Esc).await;
     h.press(KeyCode::Enter).await;
     assert_eq!(h.app.focus, Focus::Session);
     let beats = target(&mut h, Hit::LeftTab(LeftTab::Beats));
@@ -568,9 +519,8 @@ async fn a_click_gives_the_keys_to_the_side_it_lands_on_and_a_second_opens_a_car
     assert!(!h.app.feed.reading);
     click_card(&mut h, 1);
     assert!(h.app.feed.reading);
-    // The ‹ over it goes back to the cards.
-    let back = target(&mut h, Hit::FeedBack);
-    click_at(&mut h, back.x + 3, back.y);
+    // Esc goes back to the cards.
+    h.press(KeyCode::Esc).await;
     assert!(!h.app.feed.reading);
     // From a session a click on a card gives Rakumux mode the feed's keys,
     // and selects it.
@@ -653,16 +603,12 @@ async fn in_tabs_the_inbox_takes_the_sessions_place_with_a_tab_of_its_own() {
     assert!(screen.detail.is_none() && screen.terminal.is_none());
     assert!(h.app.feed_columns().is_some());
     assert!(h.app.feed_reply_shown());
-    // Esc, or f: the session you were on.
-    h.press(KeyCode::Char('f')).await;
-    for code in [KeyCode::Esc, KeyCode::Char('f')] {
-        show_feed(&mut h).await;
-        h.press(code).await;
-        assert!(!h.app.feed_has_keys());
-        assert!(h.app.bar_panels().is_empty());
-        assert_eq!(h.app.screen(), before);
-        assert_eq!(h.selected(), selected);
-    }
+    // Esc goes back to the session you were on.
+    h.press(KeyCode::Esc).await;
+    assert!(!h.app.feed_has_keys());
+    assert!(h.app.bar_panels().is_empty());
+    assert_eq!(h.app.screen(), before);
+    assert_eq!(h.selected(), selected);
     // A click on a session's tab goes back to the sessions.
     show_feed(&mut h).await;
     draw(&mut h);
@@ -671,7 +617,7 @@ async fn in_tabs_the_inbox_takes_the_sessions_place_with_a_tab_of_its_own() {
     assert!(!h.app.feed_has_keys());
     assert!(h.app.screen().detail.is_some());
     // Enter on a reply made here: into its session, under its tab.
-    h.press(KeyCode::Char('f')).await;
+    show_feed(&mut h).await;
     h.press(KeyCode::Enter).await;
     assert_eq!(h.app.focus, Focus::Session);
     assert_eq!(h.selected().as_deref(), Some("B"));
@@ -701,43 +647,17 @@ async fn in_tabs_the_inbox_takes_the_sessions_place_with_a_tab_of_its_own() {
 }
 
 #[tokio::test]
-async fn on_a_phone_the_inbox_is_a_tap_on_its_tab_away() {
-    let (mut h, account) = feed_harness(FakeAccount::with_feed(), SessionLayout::Sidebar);
+async fn on_a_phone_the_inbox_is_not_a_left_tab() {
+    let (mut h, _account) = feed_harness(FakeAccount::with_feed(), SessionLayout::Sidebar);
     h.app.resize(45, 40);
-    here_and_elsewhere(&account);
-    let list = h.app.screen().list;
-    let tab = target(&mut h, Hit::LeftTab(LeftTab::Inbox));
-    click_at(&mut h, tab.x + 1, tab.y + 1);
-    assert!(h.app.feed_has_keys());
-    tick(&mut h, Duration::from_secs(3));
-    let screen = h.app.screen();
-    assert_eq!(screen.list, list, "the whole screen, as the sessions");
-    assert!(screen.tabs.is_none() && screen.detail.is_none());
-    // Enter reads a reply; Esc goes back to the cards, then the sessions.
-    h.press(KeyCode::Down).await;
-    h.press(KeyCode::Enter).await;
-    assert!(h.app.feed.reading);
-    h.press(KeyCode::Esc).await;
-    assert!(!h.app.feed.reading);
-    assert!(h.app.feed_has_keys());
-    h.press(KeyCode::Esc).await;
-    assert_eq!(h.app.left_tab(), LeftTab::Sessions);
-    // A tap on a card reads it at once; Enter goes into its session, full
-    // screen.
-    show_feed(&mut h).await;
-    click_card(&mut h, 0);
-    assert!(h.app.feed.reading);
-    h.press(KeyCode::Enter).await;
-    assert_eq!(h.app.focus, Focus::Session);
-    assert_eq!(h.selected().as_deref(), Some("B"));
-    assert!(h.app.left_pane().is_none());
-    // The Tabs layout: under its bar.
-    let (mut h, _) = feed_harness(FakeAccount::with_feed(), SessionLayout::Tabs);
-    h.app.resize(45, 40);
-    show_feed(&mut h).await;
-    let screen = h.app.screen();
-    assert!(screen.tabs.is_some() && screen.detail.is_none());
-    assert_eq!(screen.panel.map(|panel| panel.height), Some(38));
+    draw(&mut h);
+    assert!(
+        h.app
+            .hits
+            .iter()
+            .all(|(_, hit)| *hit != Hit::LeftTab(LeftTab::Inbox)),
+        "no Catchup/Inbox tab in TUI"
+    );
 }
 
 #[tokio::test]
@@ -804,7 +724,8 @@ async fn the_feed_is_asked_every_two_seconds_while_shown_and_every_ten_while_kep
     tick(&mut h, Duration::from_secs(3));
     assert_eq!(account.feed_asks().last(), Some(&(Some(2), Some(7))));
     // Hidden with the switch off: no more questions.
-    h.press(KeyCode::Char('f')).await;
+    h.app.toggle_feed();
+    h.app.process_pending();
     let asked = account.feed_asks().len();
     tick(&mut h, Duration::from_secs(30));
     assert_eq!(account.feed_asks().len(), asked);
@@ -841,7 +762,7 @@ async fn replies_that_came_while_the_feed_was_hidden_are_counted_until_it_shows(
     // Shown: none is new, and they stay seen once it's hidden again.
     show_feed(&mut h).await;
     assert_eq!(h.app.feed_unseen(), 0);
-    h.press(KeyCode::Char('f')).await;
+    h.app.toggle_feed();
     assert_eq!(h.app.feed_unseen(), 0);
     // One more, then the account signs out and in: what was seen stays seen.
     account.queue_feed(page(1, 4, vec![fresh("N3", "S", 4)], false));

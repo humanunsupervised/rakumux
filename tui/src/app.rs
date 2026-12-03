@@ -285,6 +285,7 @@ pub enum FooterKey {
     Account,
     /// `f ≡ Feed` (Rakumux mode): shows and focuses the feed, focuses it,
     /// or hides it while it's focused, as `f` does.
+    #[allow(dead_code)]
     Feed,
     /// The footer's `⊞` (and `+N` for tabs that don't fit): the workspaces
     /// modal, as `m` does.

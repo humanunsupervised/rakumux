@@ -112,7 +112,6 @@ pub fn handle_list_key(app: &mut App, key: KeyEvent) -> AppResult {
         KeyCode::Char('D') => app.pair_device(),
         KeyCode::Char('B') => app.toggle_beats(),
         KeyCode::Char('b') => app.toggle_list(),
-        KeyCode::Char('f') => app.toggle_feed(),
         KeyCode::Char('*') => app.show_pinned(),
         KeyCode::Char('v') => app.set_layout(app.next_layout()),
         KeyCode::Char('p') => app.toggle_pin(),

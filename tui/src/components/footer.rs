@@ -131,6 +131,7 @@ const MAX_COUNT: usize = 99;
 
 /// The feed's button: `≡ Feed`, `≡ Feed ●3` with entries that arrived
 /// since it was last on screen.
+#[cfg(test)]
 fn feed_button(app: &App) -> Button {
     Button::new(FEED_KEY, feed_label(app), FooterKey::Feed)
 }
@@ -288,6 +289,7 @@ fn tab_styles(focus: Focus) -> (Style, Style, Style) {
 
 /// `≡ Feed`, with `●N` for the entries that arrived since the feed was last
 /// on screen.
+#[cfg(test)]
 fn feed_label(app: &App) -> String {
     let icon = app.icons().feed();
     match feed_count(app) {
@@ -308,6 +310,7 @@ pub fn feed_count(app: &App) -> Option<String> {
 }
 
 /// The key that shows, focuses and hides the feed in Rakumux mode.
+#[cfg(test)]
 pub const FEED_KEY: &str = "f";
 
 /// A tap target in the footer: `width` columns from column `x` of the row.
@@ -362,10 +365,6 @@ pub fn buttons(app: &App) -> Vec<Button> {
                     FooterKey::Settings,
                 ),
             ];
-            // The left column's own tab shows it, and the count, on screen.
-            if app.left_pane().is_none() {
-                buttons.insert(0, feed_button(app));
-            }
             match app.account {
                 AccountStatus::SignedOut => {
                     buttons.push(Button::new("a", "Sign in", FooterKey::SignIn))
@@ -919,19 +918,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_inboxs_button_shows_only_without_the_left_columns_tabs() {
+    async fn the_footer_never_shows_an_inbox_or_catchup_button() {
         let mut h = crate::app::testing::harness(vec![view("A", "api", 20)]);
         let has = |h: &Harness| buttons(&h.app).iter().any(|b| b.target == FooterKey::Feed);
-        assert!(!has(&h), "its tab is on screen");
-        h.press(KeyCode::Char('f')).await;
         assert!(!has(&h));
-        h.press(KeyCode::Char('f')).await;
-        // The column hidden, or the Tabs layout, which has none.
         h.press(KeyCode::Char('b')).await;
-        assert!(has(&h));
+        assert!(!has(&h));
         h.press(KeyCode::Char('b')).await;
         h.app.set_layout(crate::layout::SessionLayout::Tabs);
-        assert!(has(&h));
+        assert!(!has(&h));
     }
 
     fn text(line: &Line) -> String {
@@ -990,10 +985,9 @@ mod tests {
         row
     }
 
-    /// Rakumux mode's buttons, signed in, and the links: 74 columns with
+    /// Rakumux mode's buttons, signed in, and the links: 62 columns with
     /// the space after.
-    const ALL_BUTTONS: &str =
-        " f ≡ Catchup   ? Help   , Settings   a ✓ Signed in   Upgrade plan   GitHub  ";
+    const ALL_BUTTONS: &str = " ? Help   , Settings   a ✓ Signed in   Upgrade plan   GitHub  ";
 
     /// The links after the buttons, with the space after.
     const LINKS: &str = " Upgrade plan   GitHub  ";
@@ -1025,23 +1019,23 @@ mod tests {
             row(&[
                 (0, session),
                 (88, label),
-                (107, ALL_BUTTONS),
+                (121, ALL_BUTTONS),
                 (183, VERSION)
             ])
         );
         // The version takes the label off centre…
         assert_eq!(
             line(&h, 125),
-            row(&[(0, session), (27, label), (42, ALL_BUTTONS), (118, VERSION)])
+            row(&[(0, session), (41, label), (56, ALL_BUTTONS), (118, VERSION)])
         );
         // …and goes when it doesn't fit beside everything else whole.
         assert_eq!(
-            line(&h, 113),
+            line(&h, 99),
             row(&[(0, session), (22, label), (37, ALL_BUTTONS)])
         );
-        let phone = " f ≡ Catchup   ? Help  ";
-        assert_eq!(line(&h, 47), row(&[(0, " ● api"), (9, label), (24, phone)]));
-        assert_eq!(line(&h, 40), row(&[(2, label), (17, phone)]));
+        let phone = " ? Help   , Settings  ";
+        assert_eq!(line(&h, 46), row(&[(0, " ● api"), (9, label), (24, phone)]));
+        assert_eq!(line(&h, 38), row(&[(1, label), (16, phone)]));
         // Session mode: the label in the centre, the Rakumux key alone on
         // the right.
         h.press(KeyCode::Enter).await;
@@ -1234,7 +1228,7 @@ mod tests {
         );
         // Short of room the links go before the session or the message
         // is cut…
-        let line = text(&footer_line(&h.app, 100));
+        let line = text(&footer_line(&h.app, 88));
         assert!(
             line.starts_with(" session: ● api  Layout: Tabs "),
             "{line:?}"
@@ -1243,26 +1237,27 @@ mod tests {
             without_version(&line).ends_with(" ? Help   , Settings  "),
             "{line:?}"
         );
-        // …the label leaves the centre, just before the buttons…
-        let line = text(&footer_line(&h.app, 82));
+        // …the label leaves the centre, beside the message and buttons…
+        let line = text(&footer_line(&h.app, 68));
         assert!(
-            line.starts_with(" session: ● api  Layout: Tabs   Launch plans   f ≡ Catchup "),
+            line.starts_with(" session: ● api  Layout: Tabs  Launch plans "),
             "{line:?}"
         );
+        assert!(line.ends_with(" ? Help   , Settings  "), "{line:?}");
         // …then the session gives way: its name alone, then nothing.
-        let line = text(&footer_line(&h.app, 74));
+        let line = text(&footer_line(&h.app, 60));
         assert!(line.starts_with(" ● api  Layout: Tabs "), "{line:?}");
         assert!(line.ends_with(" ? Help   , Settings  "), "{line:?}");
-        let line = text(&footer_line(&h.app, 66));
+        let line = text(&footer_line(&h.app, 52));
         assert!(
             line.starts_with(" Layout: Tabs   Launch plans "),
             "{line:?}"
         );
         assert!(line.ends_with(" ? Help   , Settings  "), "{line:?}");
         // Then the buttons go from the right: Settings, then Help.
-        let line = text(&footer_line(&h.app, 52));
+        let line = text(&footer_line(&h.app, 38));
         assert!(line.starts_with(" Layout: Tabs "), "{line:?}");
-        assert!(line.ends_with(" f ≡ Catchup   ? Help  "), "{line:?}");
+        assert!(line.ends_with(" ? Help  "), "{line:?}");
         // A long message is cut to keep the buttons while it keeps 30
         // columns (the session has given way already)…
         let long = "A status message long enough to need the whole line here, and then some";
@@ -1273,11 +1268,8 @@ mod tests {
         assert!(line.ends_with(" ? Help   , Settings  "), "{line:?}");
         assert_eq!(str_width(&line), 100, "{line:?}");
         // …then the buttons go…
-        let line = text(&footer_line(&h.app, 70));
-        assert!(
-            line.ends_with(" Launch plans   f ≡ Catchup   ? Help  "),
-            "{line:?}"
-        );
+        let line = text(&footer_line(&h.app, 56));
+        assert!(line.ends_with(" Launch plans   ? Help  "), "{line:?}");
         // …and the message takes the row up to the label.
         let line = text(&footer_line(&h.app, 50));
         assert!(line.starts_with(" A status message"), "{line:?}");
@@ -1391,18 +1383,16 @@ mod tests {
         let mut h = harness(vec![view("A", "api", 10)]);
         // Rakumux mode: the Feed, Help and Settings fit 60 columns (the
         // account goes first)…
-        let line = text(&footer_line(&h.app, 60));
+        let line = text(&footer_line(&h.app, 50));
         assert!(
-            line.ends_with(" Launch plans   f ≡ Catchup   ? Help   , Settings  "),
+            line.ends_with(" Launch plans   ? Help   , Settings  "),
             "{line:?}"
         );
-        // …then Settings, then Help: the Feed's button stays longest…
-        for width in [45, 40] {
+        // …then Settings, then Help stays longest…
+        for width in [30, 26] {
             let line = text(&footer_line(&h.app, width));
-            assert!(line.ends_with(" f ≡ Catchup   ? Help  "), "{line:?}");
+            assert!(line.ends_with(" ? Help  "), "{line:?}");
         }
-        let line = text(&footer_line(&h.app, 29));
-        assert_eq!(line, " Launch plans   f ≡ Catchup  ");
         // …and the label longer still, cut when even it doesn't fit.
         assert_eq!(text(&footer_line(&h.app, 20)), "    Launch plans ");
         assert_eq!(text(&footer_line(&h.app, 12)), " Launch pl… ");
@@ -1427,7 +1417,7 @@ mod tests {
     }
 
     #[test]
-    fn the_feed_button_counts_new_replies_up_to_ninety_nine() {
+    fn the_feed_count_counts_new_replies_up_to_ninety_nine() {
         use rakumux_sensagent::feed::{FeedEntry, FeedPage, FeedStatus};
         let mut h = harness(vec![view("A", "api", 10)]);
         h.app.account = AccountStatus::Unknown;
@@ -1466,16 +1456,14 @@ mod tests {
             has_older: false,
         };
         h.app.feed.apply(page((0..3).map(entry).collect()));
-        // Counted only while the account keeps the feed (signed in, on).
-        assert_eq!(buttons(&h.app)[0].label, "≡ Catchup");
+        assert_eq!(feed_button(&h.app).label, "≡ Catchup");
         h.app.account = AccountStatus::SignedIn(crate::account::Account {
             feed: Some(true),
             ..crate::app::testing::FakeAccount::person()
         });
-        assert_eq!(buttons(&h.app)[0].label, "≡ Catchup ●3");
+        assert_eq!(feed_button(&h.app).label, "≡ Catchup ●3");
         h.app.feed.apply(page((0..120).map(entry).collect()));
-        assert_eq!(buttons(&h.app)[0].label, "≡ Catchup ●99+");
-        assert_eq!(buttons(&h.app)[0].target, FooterKey::Feed);
+        assert_eq!(feed_button(&h.app).label, "≡ Catchup ●99+");
     }
 
     #[tokio::test]
@@ -1503,7 +1491,7 @@ mod tests {
             "{line:?}"
         );
         // Short of room the session goes first.
-        let line = text(&footer_line(&h.app, 100));
+        let line = text(&footer_line(&h.app, 88));
         assert!(line.starts_with(error), "{line:?}");
         // A status message takes the error's place; the state stays.
         h.app.set_status("Reconnecting…");
