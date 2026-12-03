@@ -33,8 +33,8 @@ use session_core::model::{ScopeRoot, SessionStatus, SessionView};
 use super::folder_picker::{count_label, folder_branch, tab_icon, tab_picker_open};
 use super::format::{
     activity_badge_at, branch_label, facts_line, last_activity, place_label, read_period_style,
-    relative_time, repo_label, session_repos, status_glyph, status_group_glyph, truncate,
-    truncate_start, PIN_MARK,
+    relative_time, repo_label, status_glyph, status_group_glyph, truncate, truncate_start,
+    PIN_MARK,
 };
 use super::section_picker::{section_count, sessions_label};
 use super::utils::get_spinner_char;
@@ -141,9 +141,6 @@ fn nesting(rows: &[ListRow]) -> Vec<usize> {
 /// mark, which the lines under its name stay clear of, with a few columns'
 /// gap so a long line doesn't run up against them.
 const RIGHT_COLUMN: usize = 10;
-
-/// Blank columns between two repositories' names on a session's row.
-const REPO_NAME_GAP: usize = 2;
 
 /// Shown left of a session while it's dragged.
 const DRAG_MARK: &str = "▎";
@@ -629,42 +626,30 @@ fn git_spans(repo: String, branch: String, style: Style) -> Vec<Span<'static>> {
     spans
 }
 
-/// `repos` in at most `room` columns: each name in its repository's colour,
-/// [`REPO_NAME_GAP`] apart. Short of room the last one that fits is cut at
-/// its end and `…` stands for any after it.
-fn repo_labels(app: &App, repos: &[String], room: usize) -> Vec<Span<'static>> {
+/// The session's workspace name in its assigned colour (or `No workspace` in
+/// `muted` when unassigned), truncated to `room` columns.
+fn workspace_label(app: &App, session: &SessionView, room: usize, muted: Style) -> Span<'static> {
     let p = theme::palette();
-    let colors = p.repo_labels();
-    let mut spans = Vec::new();
-    let mut left = room;
-    for repo in repos {
-        let gap = if spans.is_empty() { 0 } else { REPO_NAME_GAP };
-        let name_room = left.saturating_sub(gap);
-        // Not even a letter and its `…`.
-        if name_room < str_width(repo).min(2) {
-            if gap > 0 && left > gap {
-                spans.push(Span::raw(" ".repeat(gap)));
-                spans.push(Span::styled("…", Style::default().fg(p.text_muted)));
-            }
-            break;
+    let workspace = session
+        .workspace
+        .as_ref()
+        .and_then(|id| app.workspaces.iter().find(|w| w.id == *id))
+        .map(|w| w.name.as_str());
+    match workspace {
+        Some(name) => {
+            let colors = p.repo_labels();
+            let color = colors[app.workspace_colors.of(name, colors.len())];
+            Span::styled(truncate(name, room), Style::default().fg(color))
         }
-        if gap > 0 {
-            spans.push(Span::raw(" ".repeat(gap)));
-        }
-        let name = truncate(repo, name_room);
-        left = left.saturating_sub(gap + str_width(&name));
-        let color = colors[app.repo_colors.of(repo, colors.len())];
-        spans.push(Span::styled(name, Style::default().fg(color)));
+        None => Span::styled(truncate(crate::app::workspaces::NO_WORKSPACE, room), muted),
     }
-    spans
 }
 
 /// A session's place lines, under its name, after the gutter. First the
-/// repositories it works in, as coloured names ([`repo_labels`],
-/// [`session_repos`]; outside any, the folder it works in now), with `▸` in
-/// the gutter. While they're open (`▾`), its places, each a pair of lines
-/// [`PLACE_INDENT`] further in with a rule above: where it works now first
-/// (its working tree, else its directory), then where else it changed
+/// workspace it belongs to (in its workspace colour, else `No workspace`),
+/// with `▸` in the gutter. While places are open (`▾`), its places, each a
+/// pair of lines [`PLACE_INDENT`] further in with a rule above: where it works
+/// now first (its working tree, else its directory), then where else it changed
 /// files, most recent first; its path, then its repository's name, branch
 /// and when. The place the list keys are on (in the `selected` session) and
 /// the `hovered` one show the copy mark in their gutter and their path
@@ -712,30 +697,20 @@ fn place_content(
         .unwrap_or_default()
     };
 
-    // The repositories, with the toggle.
+    // The workspace, with the toggle.
     let open = app.places_open(&session.id);
     let mark = if open { PLACES_OPEN } else { PLACES_CLOSED };
     let toggle = Span::styled(
         format!("{mark:<GUTTER$}"),
         Style::default().fg(p.accent_primary),
     );
-    let folder_git = app
-        .folders
-        .get(&session.scope)
-        .and_then(|folder| folder.git.as_ref());
-    let repos = session_repos(session, folder_git);
     let current = crate::app::places::current_place(session);
     // Ending where the right column starts, as the app line under it does.
     let summary_room = width.saturating_sub(GUTTER + RIGHT_COLUMN);
-    let mut summary = vec![toggle];
-    if repos.is_empty() {
-        summary.push(Span::styled(
-            truncate_start(&place_label(&session.scope, current), summary_room),
-            label_style,
-        ));
-    } else {
-        summary.extend(repo_labels(app, &repos, summary_room));
-    }
+    let summary = vec![
+        toggle,
+        workspace_label(app, session, summary_room, label_style),
+    ];
     let mut lines = vec![summary];
     let mut places = Vec::new();
     if !open {
@@ -1492,70 +1467,65 @@ mod tests {
     }
 
     #[test]
-    fn closed_places_are_the_repositories_alone_as_labels() {
+    fn closed_places_show_the_workspace_name_as_a_label() {
         use crate::app::testing::harness;
+        use session_core::{ids::WorkspaceId, workspace::Workspace};
         let p = theme::palette();
         let mut h = harness(vec![]);
-        h.app.repo_colors = crate::components::format::RepoColors::assign(
-            ["focal-md".to_string(), "other".to_string()],
+        let launch = Workspace {
+            id: WorkspaceId::from_string("W1"),
+            name: "Launch plans".into(),
+            created_at: 0,
+        };
+        let infra = Workspace {
+            id: WorkspaceId::from_string("W2"),
+            name: "Infra".into(),
+            created_at: 0,
+        };
+        h.app.workspaces = vec![launch.clone(), infra.clone()];
+        h.app.workspace_colors = crate::components::format::RepoColors::assign(
+            ["Launch plans".to_string(), "Infra".to_string()],
             p.repo_labels().len(),
         );
-        // Working in `focal-md`, having changed files in `other` too.
+        // Working in repositories, assigned to `Launch plans`.
         let mut session =
             with_places(&[("/repo", "main", 5, true), ("/srv/other", "dev", 300, true)]);
-        let named = |git: &mut Option<session_core::model::GitInfo>, repo: &str| {
-            if let Some(git) = git.as_mut() {
-                git.repo = Some(repo.into());
-            }
-        };
-        named(&mut session.git, "focal-md");
-        named(&mut session.places[0].git, "focal-md");
-        named(&mut session.places[1].git, "other");
+        session.workspace = Some(launch.id.clone());
         for selected in [false, true] {
             let PlaceLines { lines, places, .. } =
                 place_content(&h.app, &session, 40, selected, None, 1000);
-            // No folder or worktree, no branch: the toggle and the names.
-            assert_eq!(text(&lines), ["▸ focal-md  other"]);
+            // The toggle and the workspace name, not the repository name.
+            assert_eq!(text(&lines), ["▸ Launch plans"]);
             assert!(places.is_empty());
             assert_eq!(lines[0][0].style.fg, Some(p.accent_primary));
-            // Each in a text colour of its own, on no background.
-            let (first, gap, second) = (&lines[0][1], &lines[0][2], &lines[0][3]);
-            assert_eq!(gap.style, Style::default());
-            for label in [first, second] {
-                assert_eq!(label.style.bg, None);
-                assert!(!label.style.add_modifier.contains(Modifier::BOLD));
-                assert!(p.repo_labels().contains(&label.style.fg.unwrap()));
-            }
-            assert_ne!(first.style.fg, second.style.fg);
+            let label = &lines[0][1];
+            assert_eq!(label.style.bg, None);
+            assert!(!label.style.add_modifier.contains(Modifier::BOLD));
+            assert!(p.repo_labels().contains(&label.style.fg.unwrap()));
         }
-        // The same repository is the same colour in any session.
-        let mut alone = with_places(&[]);
-        named(&mut alone.git, "other");
-        let lines_alone = place_content(&h.app, &alone, 40, false, None, 1000).lines;
+        // Different workspaces get different colours.
+        let mut other = with_places(&[]);
+        other.workspace = Some(infra.id.clone());
+        let lines_other = place_content(&h.app, &other, 40, false, None, 1000).lines;
         let lines = place_content(&h.app, &session, 40, false, None, 1000).lines;
-        assert_eq!(lines_alone[0][1].style.fg, lines[0][3].style.fg);
-        // Cut at their end, never wrapped, where the right column (the age
-        // and mark above) starts: the last that fits, then `…` for the rest.
-        let lines = place_content(&h.app, &session, 26, false, None, 1000).lines;
-        assert_eq!(text(&lines), ["▸ focal-md  oth…"]);
-        let lines = place_content(&h.app, &session, 23, false, None, 1000).lines;
-        assert_eq!(text(&lines), ["▸ focal-md  …"]);
+        assert_eq!(text(&lines_other), ["▸ Infra"]);
+        assert_ne!(lines_other[0][1].style.fg, lines[0][1].style.fg);
+        // Cut at its end where the right column starts.
         let lines = place_content(&h.app, &session, 18, false, None, 1000).lines;
-        assert_eq!(text(&lines), ["▸ focal…"]);
+        assert_eq!(text(&lines), ["▸ Launc…"]);
         for width in 0..50 {
             let lines = place_content(&h.app, &session, width, false, None, 1000).lines;
             let room = width.saturating_sub(GUTTER + RIGHT_COLUMN);
             let labels: usize = lines[0][1..].iter().map(|span| span.width()).sum();
             assert!(labels <= room, "{width}: {:?}", text(&lines));
         }
-        // Outside any repository: the folder it works in, not bold.
-        let mut plain = crate::app::testing::view("B", "b", 0);
-        plain.cwd = "/repo/notes".into();
+        // Unassigned: `No workspace`, not bold.
+        let plain = crate::app::testing::view("B", "b", 0);
         let lines = place_content(&h.app, &plain, 40, false, None, 1000).lines;
-        assert_eq!(text(&lines), ["▸ notes"]);
+        assert_eq!(text(&lines), ["▸ No workspace"]);
         assert!(!lines[0][1].style.add_modifier.contains(Modifier::BOLD));
         assert_eq!(lines[0][1].style.bg, None);
-        // A session row is its name, its repositories and its app.
+        // A session row is its name, its workspace and its app.
         assert_eq!(
             row_height_in(&h.app, &ListRow::Session(&session), 40, 1000),
             4
@@ -1617,7 +1587,7 @@ mod tests {
         assert_eq!(
             text(&lines),
             [
-                "▾ repo".to_string(),
+                "▾ No workspace".to_string(),
                 rule(36),
                 "    repo".into(),
                 branch("⎇ main", 28, "5m"),
@@ -1672,7 +1642,7 @@ mod tests {
         assert_eq!(
             text(&lines),
             [
-                "▾ repo".to_string(),
+                "▾ No …".to_string(),
                 rule(12),
                 "    repo".into(),
                 branch("⎇ main", 4, "5m"),

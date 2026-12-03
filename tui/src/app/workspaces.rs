@@ -734,10 +734,12 @@ mod tests {
         assert!(
             rows[1].starts_with("▾ All workspaces")
                 && rows[1].contains("♥  Heartbeats")
-                && !rows[1].contains("Catchup"),
+                && !rows[1].contains("Catchup")
+                && !rows[1].contains("Launch"),
             "{rows:#?}"
         );
-        assert!(!rows.join("\n").contains("Launch"), "{rows:#?}");
+        // Each session row shows its workspace name under its title.
+        assert!(rows.join("\n").contains("▸ Launch"), "{rows:#?}");
         assert!(footer(&mut h, 160).starts_with(" session: ●"));
         // Wide enough, each tab says the key that shows it; w from
         // Heartbeats shows the sessions and the menu.
