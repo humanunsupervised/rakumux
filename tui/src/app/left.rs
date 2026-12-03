@@ -37,7 +37,7 @@ impl LeftTab {
     pub fn label(self) -> &'static str {
         match self {
             LeftTab::Sessions => "Workspaces",
-            LeftTab::Inbox => "Inbox",
+            LeftTab::Inbox => "Catchup",
             LeftTab::Beats => "Heartbeats",
         }
     }

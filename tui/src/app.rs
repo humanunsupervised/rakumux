@@ -1130,7 +1130,7 @@ impl App {
                 (
                     "Account",
                     value,
-                    "Sign in to your Rakumux account for AI session titles, the inbox and rtop on rakumux.com, and to reply to your agents and start sessions here from rakumux.com. Your agents' chats and this machine's session list go to rakumux.com, keys and tokens masked, private sessions never. Same as `rakumux account login`.",
+                    "Sign in to your Rakumux account for AI session titles, Catchup and rtop on rakumux.com, and to reply to your agents and start sessions here from rakumux.com. Your agents' chats and this machine's session list go to rakumux.com, keys and tokens masked, private sessions never. Same as `rakumux account login`.",
                 )
             }
             SettingsItem::Workspace => {
@@ -1837,10 +1837,10 @@ const DAEMON_FEATURES: [(&str, &str); 14] = [
         session_core::api::CAPABILITY_TURN,
         "AI titles from agents' chats",
     ),
-    (session_core::api::CAPABILITY_REPLIES, "the inbox"),
+    (session_core::api::CAPABILITY_REPLIES, "Catchup"),
     (
         session_core::api::CAPABILITY_TRANSCRIPT,
-        "whole chats in the inbox",
+        "whole chats in Catchup",
     ),
     (
         session_core::api::CAPABILITY_PLACES,

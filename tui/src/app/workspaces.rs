@@ -732,7 +732,7 @@ mod tests {
         // No row of buttons: the tab names it, after a chevron, at the top of the column.
         let rows = column(&mut h, 160);
         assert!(
-            rows[1].starts_with("▾ All workspaces   ≡ Inbox   ♥  Heartbeats"),
+            rows[1].starts_with("▾ All workspaces  ≡ Catchup  ♥  Heartbeats"),
             "{rows:#?}"
         );
         assert!(!rows.join("\n").contains("Launch"), "{rows:#?}");
@@ -741,7 +741,7 @@ mod tests {
         // Inbox shows the sessions and the menu.
         let rows = column(&mut h, 240);
         assert!(
-            rows[1].starts_with("▾ All workspaces (w)   ≡ Inbox (f)   ♥  Heartbeats (B)"),
+            rows[1].starts_with("▾ All workspaces (w)   ≡ Catchup (f)   ♥  Heartbeats (B)"),
             "{rows:#?}"
         );
         h.press(KeyCode::Char('f')).await;
@@ -790,7 +790,10 @@ mod tests {
         assert_eq!(shown(&h), ["B", "C"]);
         assert_eq!(saved(&h).as_deref(), Some("unassigned"));
         let rows = column(&mut h, 160);
-        assert!(rows[1].starts_with("▾ No workspace   ≡ Inbox"), "{rows:#?}");
+        assert!(
+            rows[1].starts_with("▾ No workspace   ≡ Catchup"),
+            "{rows:#?}"
+        );
         // A click on the tab while it's open, or anywhere off it, closes it.
         let area = h.app.hits.iter().find(|(_, hit)| *hit == tab).unwrap().0;
         for _ in 0..2 {
@@ -1101,7 +1104,7 @@ mod tests {
         h.app.set_layout(crate::layout::SessionLayout::Tabs);
         h.app
             .on_tick(std::time::Instant::now() + std::time::Duration::from_secs(10));
-        let line = footer(&mut h, 160);
+        let line = footer(&mut h, 165);
         assert!(
             line.starts_with(" workspaces  ⊞   All workspaces 3   Launch 2   No workspace 1  "),
             "{line:?}"

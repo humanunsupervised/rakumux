@@ -415,7 +415,7 @@ impl KeyAction {
             KeyAction::NumberedSession => "Go into session 1 to 9",
             KeyAction::NextSession => "Next session",
             KeyAction::PreviousSession => "Previous session",
-            KeyAction::Feed => "Inbox (show, or back to the sessions)",
+            KeyAction::Feed => "Catchup (show, or back to the sessions)",
             KeyAction::NextTab => "Next tab (Pinned, Status, Repos, Agent)",
             KeyAction::PreviousTab => "Previous tab",
             KeyAction::Top => "Top of the list",
@@ -2363,7 +2363,7 @@ fn layouts(doc: &mut Doc, ctx: &ModalContext, k: &KeyNames) {
           Master detail layout."
     ));
 
-    doc.heading("Inbox and Heartbeats");
+    doc.heading("Catchup and Heartbeats");
     doc.text(
         "`f` shows the inbox and `B` your heartbeats, in the left column's place for the sessions; \
          its tabs at the bottom switch between the three, and `Esc` goes back to the sessions. On a \
@@ -4254,7 +4254,7 @@ mod tests {
             ("Rakumux mode", "C-a"),
             ("Back to the session you came from", "Esc, C-a"),
             ("Go into the selected session", "Enter, i, l"),
-            ("Inbox (show, or back to the sessions)", "f"),
+            ("Catchup (show, or back to the sessions)", "f"),
             ("Next tab (Pinned, Status, Repos, Agent)", "→"),
             ("Previous tab", "←"),
             ("Last session", "Tab"),

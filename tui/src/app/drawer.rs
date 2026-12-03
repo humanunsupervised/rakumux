@@ -41,7 +41,7 @@ impl Panel {
     /// layout's bar.
     pub fn label(self) -> &'static str {
         match self {
-            Panel::Feed => "Inbox",
+            Panel::Feed => "Catchup",
             Panel::Beats => "Heartbeats",
             Panel::Rtop => "rtop",
         }

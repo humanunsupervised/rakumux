@@ -291,8 +291,8 @@ fn tab_styles(focus: Focus) -> (Style, Style, Style) {
 fn feed_label(app: &App) -> String {
     let icon = app.icons().feed();
     match feed_count(app) {
-        Some(count) => format!("{icon} Inbox {count}"),
-        None => format!("{icon} Inbox"),
+        Some(count) => format!("{icon} Catchup {count}"),
+        None => format!("{icon} Catchup"),
     }
 }
 
@@ -993,7 +993,7 @@ mod tests {
     /// Rakumux mode's buttons, signed in, and the links: 74 columns with
     /// the space after.
     const ALL_BUTTONS: &str =
-        " f ≡ Inbox   ? Help   , Settings   a ✓ Signed in   Upgrade plan   GitHub  ";
+        " f ≡ Catchup   ? Help   , Settings   a ✓ Signed in   Upgrade plan   GitHub  ";
 
     /// The links after the buttons, with the space after.
     const LINKS: &str = " Upgrade plan   GitHub  ";
@@ -1025,23 +1025,23 @@ mod tests {
             row(&[
                 (0, session),
                 (88, label),
-                (109, ALL_BUTTONS),
+                (107, ALL_BUTTONS),
                 (183, VERSION)
             ])
         );
         // The version takes the label off centre…
         assert_eq!(
             line(&h, 125),
-            row(&[(0, session), (29, label), (44, ALL_BUTTONS), (118, VERSION)])
+            row(&[(0, session), (27, label), (42, ALL_BUTTONS), (118, VERSION)])
         );
         // …and goes when it doesn't fit beside everything else whole.
         assert_eq!(
-            line(&h, 111),
+            line(&h, 113),
             row(&[(0, session), (22, label), (37, ALL_BUTTONS)])
         );
-        let phone = " f ≡ Inbox   ? Help  ";
-        assert_eq!(line(&h, 45), row(&[(0, " ● api"), (9, label), (24, phone)]));
-        assert_eq!(line(&h, 40), row(&[(4, label), (19, phone)]));
+        let phone = " f ≡ Catchup   ? Help  ";
+        assert_eq!(line(&h, 47), row(&[(0, " ● api"), (9, label), (24, phone)]));
+        assert_eq!(line(&h, 40), row(&[(2, label), (17, phone)]));
         // Session mode: the label in the centre, the Rakumux key alone on
         // the right.
         h.press(KeyCode::Enter).await;
@@ -1244,25 +1244,25 @@ mod tests {
             "{line:?}"
         );
         // …the label leaves the centre, just before the buttons…
-        let line = text(&footer_line(&h.app, 80));
+        let line = text(&footer_line(&h.app, 82));
         assert!(
-            line.starts_with(" session: ● api  Layout: Tabs   Launch plans   f ≡ Inbox "),
+            line.starts_with(" session: ● api  Layout: Tabs   Launch plans   f ≡ Catchup "),
             "{line:?}"
         );
         // …then the session gives way: its name alone, then nothing.
-        let line = text(&footer_line(&h.app, 72));
+        let line = text(&footer_line(&h.app, 74));
         assert!(line.starts_with(" ● api  Layout: Tabs "), "{line:?}");
         assert!(line.ends_with(" ? Help   , Settings  "), "{line:?}");
-        let line = text(&footer_line(&h.app, 64));
+        let line = text(&footer_line(&h.app, 66));
         assert!(
             line.starts_with(" Layout: Tabs   Launch plans "),
             "{line:?}"
         );
         assert!(line.ends_with(" ? Help   , Settings  "), "{line:?}");
         // Then the buttons go from the right: Settings, then Help.
-        let line = text(&footer_line(&h.app, 50));
+        let line = text(&footer_line(&h.app, 52));
         assert!(line.starts_with(" Layout: Tabs "), "{line:?}");
-        assert!(line.ends_with(" f ≡ Inbox   ? Help  "), "{line:?}");
+        assert!(line.ends_with(" f ≡ Catchup   ? Help  "), "{line:?}");
         // A long message is cut to keep the buttons while it keeps 30
         // columns (the session has given way already)…
         let long = "A status message long enough to need the whole line here, and then some";
@@ -1275,7 +1275,7 @@ mod tests {
         // …then the buttons go…
         let line = text(&footer_line(&h.app, 70));
         assert!(
-            line.ends_with(" Launch plans   f ≡ Inbox   ? Help  "),
+            line.ends_with(" Launch plans   f ≡ Catchup   ? Help  "),
             "{line:?}"
         );
         // …and the message takes the row up to the label.
@@ -1393,16 +1393,16 @@ mod tests {
         // account goes first)…
         let line = text(&footer_line(&h.app, 60));
         assert!(
-            line.ends_with(" Launch plans   f ≡ Inbox   ? Help   , Settings  "),
+            line.ends_with(" Launch plans   f ≡ Catchup   ? Help   , Settings  "),
             "{line:?}"
         );
         // …then Settings, then Help: the Feed's button stays longest…
         for width in [45, 40] {
             let line = text(&footer_line(&h.app, width));
-            assert!(line.ends_with(" f ≡ Inbox   ? Help  "), "{line:?}");
+            assert!(line.ends_with(" f ≡ Catchup   ? Help  "), "{line:?}");
         }
-        let line = text(&footer_line(&h.app, 27));
-        assert_eq!(line, " Launch plans   f ≡ Inbox  ");
+        let line = text(&footer_line(&h.app, 29));
+        assert_eq!(line, " Launch plans   f ≡ Catchup  ");
         // …and the label longer still, cut when even it doesn't fit.
         assert_eq!(text(&footer_line(&h.app, 20)), "    Launch plans ");
         assert_eq!(text(&footer_line(&h.app, 12)), " Launch pl… ");
@@ -1467,14 +1467,14 @@ mod tests {
         };
         h.app.feed.apply(page((0..3).map(entry).collect()));
         // Counted only while the account keeps the feed (signed in, on).
-        assert_eq!(buttons(&h.app)[0].label, "≡ Inbox");
+        assert_eq!(buttons(&h.app)[0].label, "≡ Catchup");
         h.app.account = AccountStatus::SignedIn(crate::account::Account {
             feed: Some(true),
             ..crate::app::testing::FakeAccount::person()
         });
-        assert_eq!(buttons(&h.app)[0].label, "≡ Inbox ●3");
+        assert_eq!(buttons(&h.app)[0].label, "≡ Catchup ●3");
         h.app.feed.apply(page((0..120).map(entry).collect()));
-        assert_eq!(buttons(&h.app)[0].label, "≡ Inbox ●99+");
+        assert_eq!(buttons(&h.app)[0].label, "≡ Catchup ●99+");
         assert_eq!(buttons(&h.app)[0].target, FooterKey::Feed);
     }
 
