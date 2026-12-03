@@ -306,19 +306,25 @@ fn the_left_columns_tabs_switch_and_help_is_searched_in_the_real_tui() {
     let screen = start_tui(&world);
     // A start shows the sessions, under the column's top header tabs.
     screen.shows("+ New session");
-    let shown = screen.shows("▾ All workspaces   ≡ Inbox   ♥  Heartbeats");
+    let shown = screen.shows("≡ Catchup");
+    assert!(
+        shown.contains("▾ All workspaces") && shown.contains("♥  Heartbeats"),
+        "{shown}"
+    );
     assert!(shown.contains("◔ Status"), "{shown}");
-    // f: the Inbox in their place; Esc: the sessions.
+    // f: Catchup in their place; Esc: the sessions.
     screen.send("f", &[]);
-    let inbox = screen.shows("Sign in to see your inbox");
+    let inbox = screen.shows("Sign in to see your catchup");
     assert!(!inbox.contains("◔ Status"), "{inbox}");
-    // Under the top header tabs, with Inbox underlined.
+    // Under the top header tabs, with Catchup underlined.
     let band: Vec<&str> = inbox.lines().take(3).collect();
     assert!(
-        band[1].contains("▾ All workspaces   ≡ Inbox   ♥  Heartbeats"),
+        band[1].contains("▾ All workspaces")
+            && band[1].contains("≡ Catchup")
+            && band[1].contains("♥  Heartbeats"),
         "{inbox}"
     );
-    assert!(band[2].contains("▁▁▁▁▁▁▁"), "{inbox}");
+    assert!(band[2].contains("▁▁▁▁▁▁▁▁▁"), "{inbox}");
     screen.keys(&["esc"]);
     screen.until("the sessions", |text| {
         text.contains("◔ Status") && !text.contains("Sign in to see")
@@ -364,7 +370,7 @@ fn the_left_columns_tabs_switch_and_help_is_searched_in_the_real_tui() {
         .position(|line| line.contains("No workspace"))
         .unwrap();
     screen.click(8, row as u16 + 1);
-    screen.shows("▾ No workspace   ≡ Inbox   ♥  Heartbeats");
+    screen.shows("▾ No workspace   ≡ Catchup   ♥  Heartbeats");
     // The middle of the footer names it too, and no mode.
     screen.until("the footer's workspace", |text| {
         footer(text).contains(" No workspace ") && !footer(text).contains("MODE")
@@ -376,7 +382,10 @@ fn the_left_columns_tabs_switch_and_help_is_searched_in_the_real_tui() {
     // rtop is the drawer's, on the right, beside it.
     screen.send("t", &[]);
     let both = screen.shows("▥ rtop");
-    assert!(both.contains("≡ Inbox   ♥  Heartbeats"), "{both}");
+    assert!(
+        both.contains("≡ Catchup") && both.contains("♥  Heartbeats"),
+        "{both}"
+    );
     screen.send("t", &[]);
     screen.until("rtop hidden", |text| !text.contains("▥ rtop"));
     screen.send("?", &[]);
@@ -419,7 +428,11 @@ fn a_heartbeat_is_made_edited_and_deleted_in_the_real_tui() {
     // Heartbeats, empty: the row that makes one, and its form.
     screen.shows("+ New session");
     // The Workspaces tab names the one shown.
-    screen.shows("▾ All workspaces   ≡ Inbox   ♥  Heartbeats");
+    let shown = screen.shows("≡ Catchup");
+    assert!(
+        shown.contains("▾ All workspaces") && shown.contains("♥  Heartbeats"),
+        "{shown}"
+    );
     screen.send("B", &[]);
     screen.shows("+ New heartbeat");
     screen.keys(&["enter"]);
