@@ -641,6 +641,7 @@ impl App {
             config_path: options.config_path,
             settings_saver: Arc::new(std::sync::Mutex::new(SettingsSaveState::default())),
         };
+        app.sync_feed_open_sessions();
         if !warnings.is_empty() {
             app.set_status(warnings.join("; "));
         }
@@ -1403,6 +1404,7 @@ impl App {
                 self.set_status(format!("Background task failed: {message}"))
             }
         }
+        self.sync_feed_open_sessions();
         self.sync_terminal_panels();
     }
 

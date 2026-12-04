@@ -100,7 +100,9 @@ new-session flow, and code boundaries.
   (an app, a status, or a workspace) and `sort_sections` (agents first, then programs, then `shell`, by name).
   `is_shell` is the one shell list (`format.rs` uses it too).
 - `feed/`: Catchup (`FeedStore`: state only, entries newest first by `finished_at`,
-  capped at 500, deduplicated to the latest card per `(machine, session_id)` in `latest_cards()`,
+  capped at 500, filtered via `open_sessions` (`sync_feed_open_sessions`) to currently open
+  (`SessionStatus::Live`), non-heartbeat (`run_session().is_none()`) sessions, deduplicated to the
+  latest card per `(machine, session_id)` in `latest_cards()`,
   partitioned into `CatchupFilter::Unread` and `CatchupFilter::Read` via `read_keys`,
   the selection kept by card key, the card body's `scroll` (rows up from the bottom; `0` anchors
   at the bottom so cards open showing the end of the latest response), the service's generation and revision,

@@ -46,7 +46,7 @@ pub fn page(generation: u64, revision: u64, entries: Vec<FeedEntry>, more: bool)
         replies: Vec::new(),
         more,
         open: None,
-        machine: None,
+        machine: Some("studio".into()),
         release: None,
         has_older: false,
     }
@@ -132,14 +132,50 @@ fn text_is_stripped_of_what_a_terminal_would_act_on() {
     assert_eq!(super::agent_name("codex"), "codex");
 }
 
-fn feed_harness(account: FakeAccount, layout: SessionLayout) -> (Harness, Arc<FakeAccount>) {
-    let fake = FakeApi::new(vec![view("A", "api", 20), view("B", "docs", 10)]);
+fn remote_peer_view(
+    id: &str,
+    name: &str,
+    machine: &str,
+    age: i64,
+) -> session_core::model::SessionView {
+    let mut s = view(id, name, age);
+    s.machine = Some(session_core::model::MachineRef {
+        id: session_core::ids::MachineId::from_string(format!("M_{machine}")),
+        name: machine.into(),
+        scope: std::path::PathBuf::from("/remote/repo"),
+    });
+    s
+}
+
+fn feed_harness_with(
+    account: FakeAccount,
+    layout: SessionLayout,
+    sessions: Vec<session_core::model::SessionView>,
+) -> (Harness, Arc<FakeAccount>) {
+    let fake = FakeApi::new(sessions);
     let dir = tempfile::tempdir().unwrap();
     let account = Arc::new(account);
     let mut options = options(&fake, scope(), &dir);
     options.account = account.clone();
     options.settings.sessions.layout = layout;
     (start(options, fake, dir), account)
+}
+
+fn feed_harness(account: FakeAccount, layout: SessionLayout) -> (Harness, Arc<FakeAccount>) {
+    feed_harness_with(
+        account,
+        layout,
+        vec![
+            view("A", "api", 20),
+            view("B", "docs", 10),
+            view("S", "session S", 15),
+            view("S1", "session S1", 14),
+            view("S2", "session S2", 13),
+            view("S3", "session S3", 12),
+            view("T", "session T", 11),
+            remote_peer_view("elsewhere", "elsewhere", "lab", 5),
+        ],
+    )
 }
 
 fn tick(h: &mut Harness, after: Duration) {
@@ -359,7 +395,14 @@ async fn f_shows_the_inbox_in_the_left_column_and_esc_and_f_go_back_to_the_sessi
 #[tokio::test]
 async fn the_inbox_shows_top_50_by_default_and_pages_older_entries_on_scroll() {
     use rakumux_sensagent::feed::FeedOlder;
-    let (mut h, account) = feed_harness(FakeAccount::with_feed(), SessionLayout::Sidebar);
+    let open_sessions = (1..=125)
+        .map(|seq| view(&format!("S{seq:03}"), &format!("session {seq:03}"), seq))
+        .collect();
+    let (mut h, account) = feed_harness_with(
+        FakeAccount::with_feed(),
+        SessionLayout::Sidebar,
+        open_sessions,
+    );
     // Initial cloud cache has 75 distinct-session entries (seq 51..=125) and more older entries in the cloud.
     let initial: Vec<FeedEntry> = (51..=125)
         .map(|seq| {
@@ -624,16 +667,11 @@ async fn enter_reads_a_reply_in_the_pane_and_again_goes_into_its_session() {
     h.press(KeyCode::Char('g')).await;
     h.press(KeyCode::Char('g')).await;
     assert_eq!(h.app.feed.scroll, usize::MAX);
-    // Enter on a remote card says it runs elsewhere.
-    h.press(KeyCode::Enter).await;
-    assert_eq!(h.app.focus, Focus::List);
-    let status = h.app.status().unwrap_or_default().to_owned();
-    assert!(status.contains("lab"), "{status}");
-    // → steps to the next card (`L`).
+    // Enter on the first card opens its session (`elsewhere` peer session).
+    // Step right to `L` (`B`) and open it: Enter goes into `B`, grouped as it was,
+    // with Catchup still beside it.
     h.press(KeyCode::Right).await;
     assert_eq!(h.app.feed.selected_index(), Some(1));
-    // A card made here: Enter goes into its session, grouped as it was, with
-    // Catchup still beside it.
     h.press(KeyCode::Enter).await;
     assert_eq!(h.app.focus, Focus::Session);
     assert_eq!(h.selected().as_deref(), Some("B"));
@@ -644,6 +682,63 @@ async fn enter_reads_a_reply_in_the_pane_and_again_goes_into_its_session() {
     h.rakumux().await;
     assert_eq!(h.app.focus, Focus::List);
     assert!(h.app.feed_has_keys());
+}
+
+#[tokio::test]
+async fn catchup_only_shows_currently_open_non_heartbeat_sessions() {
+    use session_core::heartbeat::{HeartbeatRunParent, HeartbeatRunRef};
+    use session_core::ids::{HeartbeatId, SessionId};
+    use session_core::model::SessionStatus;
+
+    let live = view("LIVE", "open-chat", 30);
+    let mut exited = view("EXITED", "finished-shell", 25);
+    exited.status = SessionStatus::Exited;
+    let mut dead = view("DEAD", "dead-shell", 20);
+    dead.status = SessionStatus::Dead;
+    let mut hb_run = view("HB_RUN", "nightly #1", 15);
+    hb_run.heartbeat = Some(HeartbeatRunRef {
+        heartbeat: HeartbeatId::from_string("01J000000000000000000000HB"),
+        run: 1,
+    });
+    let mut hb_child = view("HB_CHILD", "nightly helper", 10);
+    hb_child.heartbeat_run = Some(HeartbeatRunParent {
+        heartbeat: HeartbeatId::from_string("01J000000000000000000000HB"),
+        run: 1,
+        session: SessionId::from_string("HB_RUN"),
+    });
+
+    let (mut h, account) = feed_harness_with(
+        FakeAccount::with_feed(),
+        SessionLayout::Sidebar,
+        vec![live, exited, dead, hb_run, hb_child],
+    );
+    account.queue_feed(page(
+        1,
+        1,
+        vec![
+            entry("E_LIVE", "LIVE", 6_000, Some(6)),
+            entry("E_EXITED", "EXITED", 5_000, Some(5)),
+            entry("E_DEAD", "DEAD", 4_000, Some(4)),
+            entry("E_CLOSED", "CLOSED_GONE", 3_000, Some(3)),
+            entry("E_HB_RUN", "HB_RUN", 2_000, Some(2)),
+            entry("E_HB_CHILD", "HB_CHILD", 1_000, Some(1)),
+        ],
+        false,
+    ));
+    show_feed(&mut h).await;
+    tick(&mut h, Duration::from_secs(3));
+
+    assert_eq!(card_ids(&h.app.feed), ["E_LIVE"]);
+    assert_eq!(h.app.feed.unread_count(), 1);
+    assert_eq!(h.app.feed.total_latest_count(), 1);
+
+    // Once the live session is closed/deleted, its Catchup card disappears immediately.
+    h.app.handle_event(crate::app::runtime::AppEvent::Deleted {
+        id: SessionId::from_string("LIVE"),
+        result: Ok(()),
+    });
+    assert!(card_ids(&h.app.feed).is_empty());
+    assert_eq!(h.app.feed.unread_count(), 0);
 }
 
 #[tokio::test]
@@ -1031,7 +1126,7 @@ fn written(id: &str, entry: &str, thread: &str, created_at: i64, status: ReplySt
         conversation_id: "c".into(),
         text: format!("Reply back {id}"),
         attachments: Vec::new(),
-        from: Some(rakumux_sensagent::feed::machine_name()),
+        from: Some("studio".into()),
         status,
         failure: None,
         response: None,
@@ -1625,7 +1720,11 @@ async fn cards_show_ten_lines_of_an_answer_and_expand_to_show_all_they_say() {
     if let Some(git) = here.git.as_mut() {
         git.repo = Some("focal-md".into());
     }
-    let fake = FakeApi::new(vec![view("A", "api", 20), here]);
+    let fake = FakeApi::new(vec![
+        view("A", "api", 20),
+        here,
+        remote_peer_view("elsewhere", "nightly", "lab", 5),
+    ]);
     let dir = tempfile::tempdir().unwrap();
     let account = Arc::new(FakeAccount::with_feed());
     let mut options = options(&fake, scope(), &dir);

@@ -2577,13 +2577,32 @@ mod tests {
         }
     }
 
+    fn remote_view(
+        id: &str,
+        name: &str,
+        machine: &str,
+        age: i64,
+    ) -> session_core::model::SessionView {
+        let mut s = view(id, name, age);
+        s.machine = Some(session_core::model::MachineRef {
+            id: session_core::ids::MachineId::from_string(format!("M_{machine}")),
+            name: machine.into(),
+            scope: std::path::PathBuf::from("/remote/repo"),
+        });
+        s
+    }
+
     /// Started with `account`, the feed's next answer `page` (when given),
     /// the feed shown with the keys after its first read.
     fn feed_harness(
         account: crate::app::testing::FakeAccount,
         page: Option<rakumux_sensagent::feed::FeedPage>,
     ) -> Harness {
-        let fake = FakeApi::new(vec![view("A", "api", 20), view("B", "docs", 10)]);
+        let fake = FakeApi::new(vec![
+            view("A", "api", 20),
+            view("B", "docs", 10),
+            remote_view("Z", "nightly-build", "lab-box", 5),
+        ]);
         let dir = tempfile::tempdir().unwrap();
         let account = std::sync::Arc::new(account);
         let mut options = options(&fake, scope(), &dir);
@@ -2769,7 +2788,8 @@ mod tests {
     #[tokio::test]
     async fn a_narrow_pane_puts_the_reply_button_under_the_way_in() {
         use rakumux_sensagent::feed::FeedStatus;
-        let mut done = reply("R1", "A", "api", "lab-box", 1, "Done.");
+        let machine = rakumux_sensagent::feed::machine_name();
+        let mut done = reply("R1", "A", "api", &machine, 1, "Done.");
         done.conversation_id = Some("c".into());
         let mut h = feed_harness(
             crate::app::testing::FakeAccount::with_feed(),
@@ -2860,9 +2880,10 @@ mod tests {
         let mut h = feed_harness(FakeAccount::with_feed(), Some(loading));
         let screen = render(&mut h.app, 160, 48);
         assert!(screen.contains("Loading catchup…"), "{screen}");
+        let machine = rakumux_sensagent::feed::machine_name();
         let kept = feed_page(
             FeedStatus::Unavailable,
-            vec![reply("R", "A", "api", "lab", 1, "Kept from before.")],
+            vec![reply("R", "A", "api", &machine, 1, "Kept from before.")],
         );
         let mut h = feed_harness(FakeAccount::with_feed(), Some(kept));
         let screen = render(&mut h.app, 160, 48);
@@ -2955,7 +2976,12 @@ mod tests {
         a.workspace = Some(launch.id.clone());
         let mut b = view("B", "docs", 20);
         b.workspace = Some(infra.id.clone());
-        let fake = FakeApi::new(vec![a, b, view("C", "loose", 10)]);
+        let fake = FakeApi::new(vec![
+            a,
+            b,
+            view("C", "loose", 10),
+            remote_view("FAR", "far", "lab-box", 5),
+        ]);
         {
             let mut state = fake.state.lock().unwrap();
             state.workspaces = vec![launch.clone(), infra];
@@ -2976,7 +3002,7 @@ mod tests {
                 reply("R2", "B", "docs", &machine, 3, "Two."),
                 reply("R3", "C", "loose", &machine, 2, "Three."),
                 // Another machine's: no workspace is known.
-                reply("R4", "A", "far", "lab-box", 1, "Four."),
+                reply("R4", "FAR", "far", "lab-box", 1, "Four."),
             ],
         ));
         h.app.toggle_feed();
@@ -3039,11 +3065,12 @@ mod tests {
     #[tokio::test]
     async fn catchup_deck_deduplicates_per_session_and_supports_keep_unread_and_read() {
         use rakumux_sensagent::feed::FeedStatus;
-        // Two messages for session S1, one for S2: only latest per session appears (2 cards).
+        let machine = rakumux_sensagent::feed::machine_name();
+        // Two messages for session A, one for B: only latest per session appears (2 cards).
         let entries = vec![
-            reply("R3", "S1", "api", "lab", 1, "Newest for api."),
-            reply("R2", "S2", "web", "lab", 5, "Update for web."),
-            reply("R1", "S1", "api", "lab", 10, "Older for api."),
+            reply("R3", "A", "api", &machine, 1, "Newest for api."),
+            reply("R2", "B", "web", &machine, 5, "Update for web."),
+            reply("R1", "A", "api", &machine, 10, "Older for api."),
         ];
         let mut h = feed_harness(
             crate::app::testing::FakeAccount::with_feed(),
@@ -3090,11 +3117,12 @@ mod tests {
     #[tokio::test]
     async fn catchup_card_starts_scrolled_at_the_bottom_and_resets_when_reopened() {
         use rakumux_sensagent::feed::FeedStatus;
+        let machine = rakumux_sensagent::feed::machine_name();
         let body = (1..=40)
             .map(|n| format!("Response line {n:02}"))
             .collect::<Vec<_>>()
             .join("\n");
-        let mut long_reply = reply("R1", "S1", "api", "lab", 1, &body);
+        let mut long_reply = reply("R1", "A", "api", &machine, 1, &body);
         long_reply.prompt = Some(rakumux_sensagent::feed::FeedPrompt {
             id: "P1".into(),
             text: "Very first prompt line".into(),
@@ -3165,13 +3193,14 @@ mod tests {
         h.press(KeyCode::Char('b')).await;
         // Two replies finish while it's hidden; and one from before this
         // window started, which isn't new.
+        let machine = rakumux_sensagent::feed::machine_name();
         let new = |id: &str| {
-            let mut entry = reply(id, "A", "api", "lab-box", 0, "Done.");
+            let mut entry = reply(id, "A", "api", &machine, 0, "Done.");
             entry.finished_at += 1_000;
             entry
         };
         let (first, second) = (new("R1"), new("R2"));
-        let old = reply("R0", "A", "api", "lab-box", 60, "Old.");
+        let old = reply("R0", "A", "api", &machine, 60, "Old.");
         account.queue_feed(feed_page(FeedStatus::Ready, vec![first, second, old]));
         h.app
             .on_tick(std::time::Instant::now() + std::time::Duration::from_secs(1));
@@ -3253,7 +3282,7 @@ mod tests {
         h.press(KeyCode::Esc).await;
         let list = render(&mut h.app, 45, 40);
         assert!(list.contains("◔ Status"), "{list}");
-        assert!(!list.contains("nightly-build"), "{list}");
+        assert!(!list.contains("The build is green again"), "{list}");
     }
 
     #[tokio::test]
@@ -3266,7 +3295,8 @@ mod tests {
         options.account = account.clone();
         options.settings.sessions.layout = SessionLayout::Tabs;
         let mut h = start(options, fake, dir);
-        let done = reply("R1", "A", "api", "lab-box", 2, "All tests pass.");
+        let machine = rakumux_sensagent::feed::machine_name();
+        let done = reply("R1", "A", "api", &machine, 2, "All tests pass.");
         account.queue_feed(feed_page(FeedStatus::Ready, vec![done]));
         h.press(KeyCode::Char('f')).await;
         let screen = render(&mut h.app, 160, 48);

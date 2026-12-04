@@ -1435,11 +1435,12 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_millis() as i64;
+        let machine = h.app.feed.machine().to_owned();
         let entry = |i: i64| FeedEntry {
             id: format!("E{i}"),
             seq: Some(i as u64 + 1),
-            machine: "lab".into(),
-            session_id: "S".into(),
+            machine: machine.clone(),
+            session_id: "A".into(),
             session_name: "s".into(),
             folder: None,
             branch: None,

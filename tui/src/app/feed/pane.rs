@@ -232,6 +232,7 @@ impl App {
             self.release_known(release);
         }
         let more = self.feed.apply(page);
+        self.sync_feed_open_sessions();
         if self.feed_shown() {
             // On screen: none of it is new.
             self.feed.mark_seen();
@@ -391,6 +392,28 @@ impl App {
             format!("It came from {machine}; its session runs there.")
         };
         self.set_status(place);
+    }
+
+    /// Keep Catchup restricted to currently open (`SessionStatus::Live`), non-heartbeat sessions.
+    pub fn sync_feed_open_sessions(&mut self) {
+        let local_machine = self.feed.machine().to_owned();
+        let open: std::collections::HashSet<(String, String)> = self
+            .list
+            .every_session()
+            .filter(|session| {
+                session.status == session_core::model::SessionStatus::Live
+                    && session.run_session().is_none()
+            })
+            .map(|session| {
+                let machine = session
+                    .machine
+                    .as_ref()
+                    .map(|m| m.name.clone())
+                    .unwrap_or_else(|| local_machine.clone());
+                (machine, session.id.as_str().to_owned())
+            })
+            .collect();
+        self.feed.set_open_sessions(open);
     }
 
     /// The selected card's session when it runs here: what the footer

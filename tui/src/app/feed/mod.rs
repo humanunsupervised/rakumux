@@ -218,6 +218,9 @@ pub struct FeedStore {
     filter: CatchupFilter,
     /// Catchup card keys the user has marked as read.
     read_keys: HashSet<String>,
+    /// Currently open (`SessionStatus::Live`), non-heartbeat sessions as `(machine, session_id)`.
+    /// `None` leaves standalone store tests unfiltered; `Some(set)` restricts Catchup to open sessions.
+    open_sessions: Option<HashSet<(String, String)>>,
     /// The selected card's key ([`Card::key`]); `None` selects the newest.
     selected: Option<String>,
     /// Rows scrolled up from the bottom of the selected Catchup card (`0` = at the bottom).
@@ -269,6 +272,7 @@ impl FeedStore {
             revision: None,
             filter: CatchupFilter::Unread,
             read_keys: HashSet::new(),
+            open_sessions: None,
             selected: None,
             scroll: 0,
             max_scroll: Cell::new(None),
@@ -300,12 +304,35 @@ impl FeedStore {
     }
 
     /// Entries that arrived since the feed was last on screen: finished in
-    /// this window's run and never shown.
+    /// this window's run and never shown, belonging to currently open non-heartbeat sessions.
     pub fn unseen(&self) -> usize {
         self.entries
             .iter()
-            .filter(|entry| entry.finished_at > self.since && !self.seen.contains(&entry.id))
+            .filter(|entry| {
+                entry.finished_at > self.since
+                    && !self.seen.contains(&entry.id)
+                    && self.allows_session(&entry.machine, &entry.session_id)
+            })
             .count()
+    }
+
+    /// Restrict Catchup cards, working state, and unseen counts to currently open
+    /// (`SessionStatus::Live`), non-heartbeat sessions (`(machine, session_id)`).
+    pub fn set_open_sessions(&mut self, open: HashSet<(String, String)>) {
+        if self.open_sessions.as_ref() == Some(&open) {
+            return;
+        }
+        let before_index = self.selected_index();
+        self.open_sessions = Some(open);
+        self.reconcile_selection_after_move(before_index);
+    }
+
+    /// Whether `(machine, session_id)` is currently open (and not a heartbeat run).
+    pub fn allows_session(&self, machine: &str, session_id: &str) -> bool {
+        match &self.open_sessions {
+            None => true,
+            Some(open) => open.iter().any(|(m, s)| m == machine && s == session_id),
+        }
     }
 
     /// Entry `id`'s turn, if it was asked for.
@@ -399,12 +426,15 @@ impl FeedStore {
         cards
     }
 
-    /// At most one Catchup card per session: the newest turn or open prompt for
-    /// each `(machine, session_id)` pair, newest first.
+    /// At most one Catchup card per currently open non-heartbeat session: the newest
+    /// turn or open prompt for each allowed `(machine, session_id)` pair, newest first.
     pub fn latest_cards(&self) -> Vec<Card<'_>> {
         let mut seen_sessions: HashSet<(&str, &str)> = HashSet::new();
         let mut latest = Vec::new();
         for card in self.all_cards() {
+            if !self.allows_session(card.machine(), card.session_id()) {
+                continue;
+            }
             if seen_sessions.insert((card.machine(), card.session_id())) {
                 latest.push(card);
             }
@@ -588,9 +618,10 @@ impl FeedStore {
 
     /// A prompt here still waits for its answer (its spinner turns).
     pub fn working(&self) -> bool {
-        self.open
-            .iter()
-            .any(|open| !self.entries.iter().any(|entry| answers(entry, open)))
+        self.open.iter().any(|open| {
+            self.allows_session(&open.machine, &open.session_id)
+                && !self.entries.iter().any(|entry| answers(entry, open))
+        })
     }
 
     /// What to ask the service next: changes after this revision, of this
@@ -868,6 +899,7 @@ impl FeedStore {
         *self = Self {
             request_generation: self.request_generation + 1,
             seen: std::mem::take(&mut self.seen),
+            open_sessions: std::mem::take(&mut self.open_sessions),
             since: self.since,
             ..Self::new(std::mem::take(&mut self.machine))
         };
