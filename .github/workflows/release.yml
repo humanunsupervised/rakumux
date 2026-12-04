@@ -79,6 +79,7 @@ jobs:
           RAKUMUX_LINUX_TARGET: x86_64-unknown-linux-musl
           CC_x86_64_unknown_linux_musl: musl-gcc
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          RAKUMUX_POSTHOG_API_KEY: ${{ secrets.RAKUMUX_POSTHOG_API_KEY }}
         run: ./release-scripts/build-release.sh "${GITHUB_REF_NAME#v}" --no-clean --platform=${{ matrix.platform }}
       - name: Verify package and isolated install
         env:

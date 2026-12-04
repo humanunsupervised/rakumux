@@ -405,6 +405,74 @@ impl KeyAction {
         }
     }
 
+    /// Stable `snake_case` identifier for usage statistics (never renamed).
+    pub fn id(self) -> &'static str {
+        match self {
+            KeyAction::RakumuxMode => "rakumux_mode",
+            KeyAction::BackToSession => "back_to_session",
+            KeyAction::GoIn => "go_in",
+            KeyAction::LastSession => "last_session",
+            KeyAction::NumberedSession => "numbered_session",
+            KeyAction::NextSession => "next_session",
+            KeyAction::PreviousSession => "previous_session",
+            KeyAction::Feed => "feed",
+            KeyAction::NextTab => "next_tab",
+            KeyAction::PreviousTab => "previous_tab",
+            KeyAction::Top => "top",
+            KeyAction::Bottom => "bottom",
+            KeyAction::HalfPageDown => "half_page_down",
+            KeyAction::HalfPageUp => "half_page_up",
+            KeyAction::NextFolder => "next_folder",
+            KeyAction::PreviousFolder => "previous_folder",
+            KeyAction::ScrollBack => "scroll_back",
+            KeyAction::ScrollForward => "scroll_forward",
+            KeyAction::NewSession => "new_session",
+            KeyAction::SpriteToggle => "sprite_toggle",
+            KeyAction::FilterFolders => "filter_folders",
+            KeyAction::Rename => "rename",
+            KeyAction::Pin => "pin",
+            KeyAction::Retitle => "retitle",
+            KeyAction::Places => "places",
+            KeyAction::AllPlaces => "all_places",
+            KeyAction::CopyPlace => "copy_place",
+            KeyAction::MoveDown => "move_down",
+            KeyAction::MoveUp => "move_up",
+            KeyAction::Close => "close",
+            KeyAction::Delete => "delete",
+            KeyAction::Zoom => "zoom",
+            KeyAction::Filter => "filter",
+            KeyAction::CycleLayout => "cycle_layout",
+            KeyAction::HideList => "hide_list",
+            KeyAction::TerminalPanel => "terminal_panel",
+            KeyAction::TerminalPanelBeside => "terminal_panel_beside",
+            KeyAction::TerminalPanelBelow => "terminal_panel_below",
+            KeyAction::Pinned => "pinned",
+            KeyAction::Rtop => "rtop",
+            KeyAction::SessionHistory => "session_history",
+            KeyAction::Workspaces => "workspaces",
+            KeyAction::MoveToWorkspace => "move_to_workspace",
+            KeyAction::Beats => "beats",
+            KeyAction::Help => "help",
+            KeyAction::Settings => "settings",
+            KeyAction::Account => "account",
+            KeyAction::PairDevice => "pair_device",
+            KeyAction::Tour => "tour",
+            KeyAction::CheckForUpdate => "check_for_update",
+            KeyAction::Reload => "reload",
+            KeyAction::Restart => "restart",
+            KeyAction::RestartServer => "restart_server",
+            KeyAction::QuitAndCd => "quit_and_cd",
+            KeyAction::Quit => "quit",
+            KeyAction::SendRakumuxKey => "send_rakumux_key",
+        }
+    }
+
+    /// Look up a `KeyAction` by its stable [`KeyAction::id`].
+    #[cfg(test)]
+    pub fn from_id(id: &str) -> Option<KeyAction> {
+        Self::ALL.iter().copied().find(|action| action.id() == id)
+    }
+
     /// What Settings calls it.
     pub fn label(self) -> &'static str {
         match self {

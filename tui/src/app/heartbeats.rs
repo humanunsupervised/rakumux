@@ -359,6 +359,7 @@ impl App {
     /// `B` or Settings: the left column's Heartbeats with the keys, or back to the
     /// sessions while it has them.
     pub fn toggle_beats(&mut self) {
+        self.record_feature(crate::usage::Feature::Heartbeats);
         self.toggle_left_tab(LeftTab::Beats);
     }
 

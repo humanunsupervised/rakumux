@@ -351,6 +351,9 @@ impl App {
             return;
         }
         self.list.set_grouping(Grouping::Folder);
+        if !folders.is_empty() {
+            self.record_feature(crate::usage::Feature::FolderFilter);
+        }
         self.list.set_folder_filter(folders);
         let unlisted = self
             .list

@@ -72,8 +72,9 @@ impl App {
         let Some(api) = self.connection.api() else {
             return;
         };
-        self.naming_started.insert(id.clone());
         let expected_name = session.name.clone();
+        self.naming_started.insert(id.clone());
+        self.record_feature(crate::usage::Feature::AiNaming);
         let config = self.settings.ai.clone();
         let history_file = self.paths.as_ref().map(|paths| paths.history_file(id));
         let namer = self.namer;

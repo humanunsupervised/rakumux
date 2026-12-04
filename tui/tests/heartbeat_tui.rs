@@ -47,10 +47,15 @@ impl World {
             std::fs::create_dir_all(root.join(name)).unwrap();
         }
         std::fs::create_dir_all(root.join("inner")).unwrap();
-        // No welcome tour or phone offer over the first screen.
+        // No welcome tour, phone offer, or usage-stats offer over the first screen.
         std::fs::write(
             root.join("inner/config.json"),
             r#"{"sessions":{"welcome_seen":true,"phone_offer_seen":true,"auto_update":false}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("inner/usage-stats.json"),
+            r#"{"consent":"declined"}"#,
         )
         .unwrap();
         Self { _dir: dir, root }

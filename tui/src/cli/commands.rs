@@ -53,6 +53,7 @@ pub(crate) fn run(
         Command::Account { .. } | Command::Devices { .. } | Command::StatusService => {
             Err(CliError::internal("account commands need no session"))
         }
+        Command::UsageStats { .. } => Err(CliError::internal("usage-stats needs no session")),
     }
 }
 

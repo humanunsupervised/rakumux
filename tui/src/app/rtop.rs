@@ -551,6 +551,7 @@ impl App {
 
     /// Show the drawer and give it the keys.
     pub fn open_rtop(&mut self) {
+        self.record_feature(crate::usage::Feature::Rtop);
         self.drawer_open = true;
         self.focus_drawer();
     }

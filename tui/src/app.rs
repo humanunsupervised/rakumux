@@ -61,6 +61,7 @@ mod text_input;
 pub mod tips;
 pub mod types;
 mod upgrade;
+mod usage_stats;
 pub mod workspaces;
 
 /// Seconds since the Unix epoch, what session times are in.
@@ -321,6 +322,10 @@ pub struct AppOptions {
     pub account: Arc<dyn AccountAccess>,
     /// Update checks and installation, replaced by a fake in tests.
     pub updater: Arc<dyn crate::updater::UpdateService>,
+    /// Anonymous usage statistics transport (no-op when unconfigured or in tests).
+    pub usage_sink: Arc<dyn crate::usage::UsageSink>,
+    /// Environment flags for usage statistics (`DO_NOT_TRACK`, `CI`, TTY, SSH).
+    pub usage_env: crate::usage::UsageEnv,
     pub exec_mode: ExecMode,
     pub debug: bool,
 }
@@ -376,6 +381,13 @@ pub struct App {
     /// The one-time phone access offer waits for nothing else to be on
     /// screen.
     phone_offer_pending: bool,
+    /// `PhoneOffer` was queued or shown during this startup (suppresses
+    /// `UsageOffer` for this startup so both never appear on the same start).
+    phone_offer_shown_this_run: bool,
+    /// Opt-in anonymous usage statistics tracker (`usage-stats.json`).
+    usage: crate::usage::UsageTracker,
+    /// The ask-once usage statistics offer waits for normal mode and phone check.
+    usage_offer_pending: bool,
     account_access: Arc<dyn AccountAccess>,
     /// Who is signed in (Settings → Account).
     pub account: AccountStatus,
@@ -542,6 +554,11 @@ impl App {
             options.settings.sessions.workspace.as_deref(),
         ));
         let folders = Folders::new(options.scope.clone());
+        let usage = crate::usage::UsageTracker::new(
+            options.paths.as_ref(),
+            options.usage_sink,
+            options.usage_env,
+        );
         let mut app = Self {
             flags: FeatureFlags::from_env(),
             debug: options.debug,
@@ -566,6 +583,9 @@ impl App {
             auto_update: auto_update::AutoUpdate::new(Instant::now()),
             phone_enabled: None,
             phone_offer_pending: false,
+            phone_offer_shown_this_run: false,
+            usage,
+            usage_offer_pending: false,
             account_access: options.account,
             account: AccountStatus::Unknown,
             account_checking: false,
@@ -660,6 +680,7 @@ impl App {
 
     /// Start connecting to the daemon (call after the first paint).
     pub fn start(&mut self) {
+        self.init_usage_stats();
         self.connect();
         self.check_phone_access();
     }
@@ -1093,6 +1114,26 @@ impl App {
                     disabled: false,
                 };
             }
+            SettingsItem::UsageStats => {
+                let suppressed = self.usage_env_suppress_reason();
+                let (value, disabled) = match suppressed {
+                    Some(reason) => (format!("Off ({reason})"), true),
+                    None if self.usage_stats_enabled() => ("[On] Off".into(), false),
+                    None => ("On [Off]".into(), false),
+                };
+                return SettingRow {
+                    section: item.section(),
+                    label: "Usage statistics".into(),
+                    value,
+                    note: "Share anonymous usage statistics (version, OS/arch, screens, actions, \
+                           daily session/folder/agent counts, CLI subcommand counts). Never \
+                           terminal output, prompts, commands, session or folder names, paths, \
+                           hostnames, or API keys. Turning off deletes the install id and clears \
+                           queued events. Same as `rakumux usage-stats on|off|show`."
+                        .into(),
+                    disabled,
+                };
+            }
             SettingsItem::Update => (
                 "Update",
                 match (self.update_ready(), &self.pending_update_version) {
@@ -1265,6 +1306,7 @@ impl App {
         let mut changed = self.is_animating();
         changed |= self.list.set_clock(wall_clock());
         changed |= self.offer_phone_access();
+        changed |= self.usage_timers(now);
         if let Some((_, at)) = &self.status {
             if now.duration_since(*at) >= STATUS_TTL {
                 self.status = None;
@@ -1400,12 +1442,14 @@ impl App {
             }
             AppEvent::SettingsSaved(Some(message)) => self.set_status(message),
             AppEvent::SettingsSaved(None) => {}
+            AppEvent::UsageFlushed => self.on_usage_flushed(),
             AppEvent::JobFailed(message) => {
                 self.set_status(format!("Background task failed: {message}"))
             }
         }
         self.sync_feed_open_sessions();
         self.sync_terminal_panels();
+        self.sample_usage_screen(Instant::now());
     }
 
     /// Input from the terminal.
@@ -1462,6 +1506,7 @@ impl App {
         };
         if used {
             self.note_input(Instant::now());
+            self.record_active_day_now();
             self.window_focused = true;
             if !panel_pointer {
                 self.claim_terminal_size();
@@ -1469,6 +1514,7 @@ impl App {
             self.claim_panel_size();
             self.acknowledge_visible_completion();
         }
+        self.sample_usage_screen(Instant::now());
         result
     }
 
@@ -1545,6 +1591,7 @@ impl App {
         let missing = missing_features(api.as_ref());
         self.connection = Connection::Connected(api);
         self.server_version = self.paths.as_ref().and_then(connection::daemon_version);
+        self.record_app_started_if_ready();
         if let Some(restart) = self.restarted_daemon.take() {
             self.set_status(match restart {
                 ServerRestart::InPlace => {
@@ -1615,6 +1662,7 @@ impl App {
             self.set_status("Not connected to the server; Ctrl-r reconnects.");
             return;
         }
+        self.record_feature(crate::usage::Feature::ServerRestart);
         self.mode = AppMode::DaemonRestart(DaemonRestartDialog {
             daemon_version: self.server_version.clone(),
             in_place: api_restarts_in_place(self.api().as_deref()),

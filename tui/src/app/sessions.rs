@@ -1099,6 +1099,7 @@ impl App {
         }
         self.settings.sessions.layout = session_layout;
         if session_layout == SessionLayout::Tabs {
+            self.record_feature(crate::usage::Feature::Tabs);
             self.select_default_tab();
         }
         self.sync_terminal_size();
@@ -1356,10 +1357,18 @@ impl App {
             }
             match hit {
                 Some(Hit::SpriteToggle) => {
+                    self.record_action(
+                        crate::help::KeyAction::SpriteToggle,
+                        crate::usage::ActionVia::Click,
+                    );
                     self.toggle_sprite();
                     return;
                 }
                 Some(Hit::TerminalPanelHide) => {
+                    self.record_action(
+                        crate::help::KeyAction::TerminalPanel,
+                        crate::usage::ActionVia::Click,
+                    );
                     self.hide_terminal_panel();
                     return;
                 }
@@ -1368,6 +1377,10 @@ impl App {
                     return;
                 }
                 Some(Hit::TerminalPanel) => {
+                    self.record_action(
+                        crate::help::KeyAction::TerminalPanel,
+                        crate::usage::ActionVia::Click,
+                    );
                     self.focus_terminal_panel();
                     return;
                 }
@@ -1383,6 +1396,10 @@ impl App {
                 Some(Hit::TitleRefresh(row)) => {
                     if let Some(ListRow::Session(session)) = self.list.rows().get(row) {
                         let id = session.id.clone();
+                        self.record_action(
+                            crate::help::KeyAction::Retitle,
+                            crate::usage::ActionVia::Click,
+                        );
                         self.retitle(id);
                     }
                     return;
@@ -1390,11 +1407,19 @@ impl App {
                 Some(Hit::PlacesToggle(row)) => {
                     if let Some(ListRow::Session(session)) = self.list.rows().get(row) {
                         let id = session.id.clone();
+                        self.record_action(
+                            crate::help::KeyAction::Places,
+                            crate::usage::ActionVia::Click,
+                        );
                         self.toggle_places_of(id);
                     }
                     return;
                 }
                 Some(Hit::Place(row, index)) => {
+                    self.record_action(
+                        crate::help::KeyAction::CopyPlace,
+                        crate::usage::ActionVia::Click,
+                    );
                     self.copy_place_at(row, index);
                     return;
                 }
@@ -1402,6 +1427,10 @@ impl App {
                     if let Some(ListRow::Session(session)) = self.list.rows().get(row) {
                         let id = session.id.clone();
                         let pinned = !session.pinned;
+                        self.record_action(
+                            crate::help::KeyAction::Pin,
+                            crate::usage::ActionVia::Click,
+                        );
                         self.pin_session(id, pinned);
                     }
                     return;
@@ -1444,6 +1473,10 @@ impl App {
                     return;
                 }
                 Some(Hit::FolderSelector) => {
+                    self.record_action(
+                        crate::help::KeyAction::FilterFolders,
+                        crate::usage::ActionVia::Click,
+                    );
                     if self.focus != Focus::List {
                         self.enter_rakumux_mode();
                     }
@@ -1548,6 +1581,10 @@ impl App {
                 }
                 // Hiding or showing the list leaves the mode as it is.
                 Some(Hit::HideList | Hit::ShowList) => {
+                    self.record_action(
+                        crate::help::KeyAction::HideList,
+                        crate::usage::ActionVia::Click,
+                    );
                     self.toggle_list();
                     return;
                 }
@@ -1555,9 +1592,21 @@ impl App {
                     // Like the Rakumux key in session mode, Esc in
                     // Rakumux mode (the drawer's own Esc while it has the keys).
                     match self.focus {
-                        Focus::Session | Focus::Terminal => self.enter_rakumux_mode(),
+                        Focus::Session | Focus::Terminal => {
+                            self.record_action(
+                                crate::help::KeyAction::RakumuxMode,
+                                crate::usage::ActionVia::Click,
+                            );
+                            self.enter_rakumux_mode();
+                        }
                         Focus::List if self.panel_has_keys() => self.panel_back(),
-                        Focus::List => self.return_to_session(),
+                        Focus::List => {
+                            self.record_action(
+                                crate::help::KeyAction::BackToSession,
+                                crate::usage::ActionVia::Click,
+                            );
+                            self.return_to_session();
+                        }
                     }
                     return;
                 }
@@ -1576,13 +1625,54 @@ impl App {
                         self.enter_rakumux_mode();
                     }
                     match key {
-                        FooterKey::Rakumux => {}
-                        FooterKey::Help => super::handlers::settings::open_help(self),
-                        FooterKey::Settings => super::handlers::settings::open_settings(self),
-                        FooterKey::SignIn => self.start_sign_in(),
-                        FooterKey::Account => self.open_account_dialog(),
-                        FooterKey::Feed => self.toggle_feed(),
-                        FooterKey::Workspace => self.open_workspaces(),
+                        FooterKey::Rakumux => {
+                            self.record_action(
+                                crate::help::KeyAction::RakumuxMode,
+                                crate::usage::ActionVia::Click,
+                            );
+                        }
+                        FooterKey::Help => {
+                            self.record_action(
+                                crate::help::KeyAction::Help,
+                                crate::usage::ActionVia::Click,
+                            );
+                            super::handlers::settings::open_help(self);
+                        }
+                        FooterKey::Settings => {
+                            self.record_action(
+                                crate::help::KeyAction::Settings,
+                                crate::usage::ActionVia::Click,
+                            );
+                            super::handlers::settings::open_settings(self);
+                        }
+                        FooterKey::SignIn => {
+                            self.record_action(
+                                crate::help::KeyAction::Account,
+                                crate::usage::ActionVia::Click,
+                            );
+                            self.start_sign_in();
+                        }
+                        FooterKey::Account => {
+                            self.record_action(
+                                crate::help::KeyAction::Account,
+                                crate::usage::ActionVia::Click,
+                            );
+                            self.open_account_dialog();
+                        }
+                        FooterKey::Feed => {
+                            self.record_action(
+                                crate::help::KeyAction::Feed,
+                                crate::usage::ActionVia::Click,
+                            );
+                            self.toggle_feed();
+                        }
+                        FooterKey::Workspace => {
+                            self.record_action(
+                                crate::help::KeyAction::Workspaces,
+                                crate::usage::ActionVia::Click,
+                            );
+                            self.open_workspaces();
+                        }
                         FooterKey::Upgrade => self.open_link(super::links::LinkDialog::Upgrade),
                         FooterKey::GitHub => self.open_link(super::links::LinkDialog::GitHub),
                     }

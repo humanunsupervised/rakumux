@@ -25,6 +25,7 @@ pub mod session_list;
 pub mod session_tabs;
 pub mod sprite;
 pub mod terminal_panel;
+pub mod usage_stats;
 pub mod utils;
 pub mod welcome;
 pub mod workspaces;

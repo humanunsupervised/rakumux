@@ -27,7 +27,14 @@ impl App {
             self.phone_enabled = Some(enabled);
         }
         self.phone_offer_pending = offer;
-        self.offer_phone_access();
+        if offer {
+            // Never show UsageOffer on the same startup as PhoneOffer.
+            self.phone_offer_shown_this_run = true;
+            self.usage_offer_pending = false;
+        }
+        if !self.offer_phone_access() {
+            self.offer_usage_stats();
+        }
     }
 
     /// Show the pending offer once nothing else is: Rakumux mode, no
@@ -43,6 +50,8 @@ impl App {
             return false;
         }
         self.phone_offer_pending = false;
+        self.phone_offer_shown_this_run = true;
+        self.usage_offer_pending = false;
         self.mode = AppMode::PhoneOffer;
         self.settings.sessions.phone_offer_seen = true;
         if let Err(error) = self.save_settings() {
@@ -59,6 +68,7 @@ impl App {
 
     /// Turn phone access on, then show how to pair.
     pub fn turn_phone_access_on(&mut self) {
+        self.record_feature(crate::usage::Feature::PhoneAccess);
         self.mode = AppMode::Pairing(PairingDialog::loading(true));
         let phone = self.phone.clone();
         self.exec

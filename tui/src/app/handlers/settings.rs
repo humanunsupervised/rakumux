@@ -66,6 +66,7 @@ fn handle_modal_key(app: &mut App, key: KeyEvent) -> AppResult {
 
 /// Run an action from Settings as its keys would in Rakumux mode.
 pub fn run_action(app: &mut App, action: KeyAction) -> AppResult {
+    app.record_action(action, crate::usage::ActionVia::Settings);
     let in_session = app.focus == Focus::Session;
     // Actions on the list happen in Rakumux mode.
     let leave = |app: &mut App| {
@@ -268,6 +269,7 @@ fn open_item(app: &mut App, item: SettingsItem) {
             let state = if on { "on" } else { "off" };
             save_config(app, format!("Update automatically: {state}"));
         }
+        SettingsItem::UsageStats => app.toggle_usage_stats(),
         SettingsItem::CycleInSessions => {
             let on = !app.settings.sessions.cycle_keys_in_session;
             app.settings.sessions.cycle_keys_in_session = on;

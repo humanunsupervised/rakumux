@@ -62,6 +62,7 @@ impl App {
     /// `f`, the footer's Inbox button or Settings: the left column's Inbox
     /// with the keys, or back to the sessions while it has them.
     pub fn toggle_feed(&mut self) {
+        self.record_feature(crate::usage::Feature::Inbox);
         self.toggle_left_tab(LeftTab::Inbox);
     }
 

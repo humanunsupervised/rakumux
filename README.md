@@ -303,6 +303,7 @@ The free plan covers all of this and keeps 7 days of history; Pro keeps 90. See
 - **Session names:** Rakumux names sessions with AI if you provide your own Anthropic or OpenAI
   key, through `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `config.json`.
 - **Logs:** `rakumux daemon logs` shows the server's log.
+- **Usage statistics (opt-in):** Rakumux asks once in an interactive terminal whether to share anonymous usage counts (screens, allow-listed feature/action counts, and agent buckets — never terminal output, prompts, commands, session names, paths, or keys). It stays off until you opt in, and honors `DO_NOT_TRACK=1`, `RAKUMUX_USAGE_STATS=0`, and `CI`. Change or inspect it anytime in Settings (`,`) or with `rakumux usage-stats on|off|status|show`.
 
 ## Build from source
 

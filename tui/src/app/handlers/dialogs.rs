@@ -12,6 +12,8 @@ pub async fn handle_dialog_key(app: &mut App, key: KeyEvent) -> AppResult {
             app.close_account_dialog();
         } else if matches!(app.mode, AppMode::Devices(_)) {
             app.close_devices_dialog();
+        } else if matches!(app.mode, AppMode::UsageOffer) {
+            app.decline_usage_stats();
         } else if !dialog_busy(&app.mode) {
             app.mode = AppMode::Normal;
         }
@@ -33,6 +35,7 @@ pub async fn handle_dialog_key(app: &mut App, key: KeyEvent) -> AppResult {
         }
         AppMode::Welcome(_) => handle_welcome_key(app, key),
         AppMode::PhoneOffer => handle_phone_offer_key(app, key),
+        AppMode::UsageOffer => handle_usage_offer_key(app, key),
         AppMode::Link(_) => handle_link_key(app, key),
         AppMode::Sprite(_) => handle_sprite_key(app, key),
         AppMode::Pairing(_) => handle_pairing_key(app, key),
@@ -209,6 +212,16 @@ fn handle_phone_offer_key(app: &mut App, key: KeyEvent) {
         KeyCode::Enter | KeyCode::Char('y') | KeyCode::Char('Y') => app.turn_phone_access_on(),
         KeyCode::Esc | KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Char('q') => {
             app.decline_phone_access()
+        }
+        _ => {}
+    }
+}
+
+fn handle_usage_offer_key(app: &mut App, key: KeyEvent) {
+    match key.code {
+        KeyCode::Enter | KeyCode::Char('y') | KeyCode::Char('Y') => app.accept_usage_stats(),
+        KeyCode::Esc | KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Char('q') => {
+            app.decline_usage_stats()
         }
         _ => {}
     }

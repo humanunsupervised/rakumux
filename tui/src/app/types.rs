@@ -423,11 +423,13 @@ pub enum SettingsItem {
     Account,
     /// The devices that sign what rakumux.com asks of this machine.
     Devices,
+    /// Opt-in anonymous usage statistics (`usage-stats.json`).
+    UsageStats,
 }
 
 impl SettingsItem {
     /// In Settings' order: signing in first, then the rest.
-    pub const ALL: [SettingsItem; 16] = [
+    pub const ALL: [SettingsItem; 17] = [
         SettingsItem::Account,
         SettingsItem::Devices,
         SettingsItem::Layout,
@@ -435,6 +437,7 @@ impl SettingsItem {
         SettingsItem::Tips,
         SettingsItem::CycleInSessions,
         SettingsItem::AutoUpdate,
+        SettingsItem::UsageStats,
         SettingsItem::Update,
         SettingsItem::RestartUi,
         SettingsItem::RestartServer,
@@ -452,6 +455,7 @@ impl SettingsItem {
             SettingsItem::Layout | SettingsItem::Icons | SettingsItem::Tips => "Appearance",
             SettingsItem::CycleInSessions => "Keyboard",
             SettingsItem::AutoUpdate
+            | SettingsItem::UsageStats
             | SettingsItem::Update
             | SettingsItem::RestartUi
             | SettingsItem::RestartServer
@@ -730,6 +734,8 @@ pub enum AppMode {
     /// "Use Rakumux from your phone?": offered once, when Tailscale runs
     /// here and phone access was never set up.
     PhoneOffer,
+    /// "Share anonymous usage statistics to help improve Rakumux?": asked once.
+    UsageOffer,
     /// The pairing dialog (the offer).
     Pairing(PairingDialog),
     /// The account dialog (Settings → Account).

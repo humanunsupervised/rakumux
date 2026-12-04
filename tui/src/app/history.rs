@@ -41,6 +41,7 @@ impl App {
         if self.focus == Focus::Session {
             self.enter_rakumux_mode();
         }
+        self.record_feature(crate::usage::Feature::SessionHistory);
         self.mode = AppMode::History(HistoryPicker {
             loading: true,
             ..HistoryPicker::default()

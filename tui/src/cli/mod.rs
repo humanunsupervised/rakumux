@@ -26,6 +26,7 @@ mod remote;
 mod session;
 mod sprite;
 mod table;
+mod usage_stats;
 mod workspace;
 
 use crate::printable::printable_lines;
@@ -86,12 +87,18 @@ fn run(cli: CliArgs) -> i32 {
 }
 
 fn execute(cli: CliArgs) -> Result<i32, CliError> {
+    if let Some(name) = cli.command.usage_name() {
+        if let Ok(layout) = layout() {
+            crate::usage::record_cli_command(&layout, name);
+        }
+    }
     let globals = Globals {
         ptyd_path: cli.ptyd_path,
         debug: cli.debug,
     };
     let mut out = io::stdout();
     match cli.command {
+        Command::UsageStats { command } => usage_stats::run(&layout()?, command, &mut out),
         Command::Session {
             command: args::SessionCommand::Hook { agent, event },
         } => hooks::run(&globals, agent, event.as_deref(), &mut out),

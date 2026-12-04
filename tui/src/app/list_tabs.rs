@@ -59,6 +59,16 @@ impl App {
     pub fn show_tab(&mut self, grouping: Grouping) {
         self.show_sessions_tab();
         if grouping != self.list.grouping() {
+            let feature = match grouping {
+                Grouping::App => Some(crate::usage::Feature::AppTab),
+                Grouping::Status => Some(crate::usage::Feature::StatusTab),
+                Grouping::Workspace => Some(crate::usage::Feature::WorkspaceTab),
+                Grouping::Pinned => Some(crate::usage::Feature::PinnedTab),
+                Grouping::Folder => None,
+            };
+            if let Some(feature) = feature {
+                self.record_feature(feature);
+            }
             self.list.set_grouping(grouping);
             self.reconcile_detail();
         }

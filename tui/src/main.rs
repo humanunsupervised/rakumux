@@ -18,6 +18,7 @@ mod terminal_view;
 mod theme;
 mod ui;
 mod updater;
+mod usage;
 
 use std::io::IsTerminal;
 use std::io::{self, Write};
@@ -72,7 +73,7 @@ fn print_cli_help() {
     println!("Usage: rakumux [OPTIONS]            Open the session screen for this folder");
     println!("       rakumux <COMMAND> [ARGS]     See `rakumux help`; commands: new, ls, attach,");
     println!("                                      rename, pin, unpin, kill, rm, folders, session, daemon,");
-    println!("                                      remote, account");
+    println!("                                      remote, account, usage-stats");
     println!();
     println!("Options:");
     println!("  -d, --debug              Enable debug output");
@@ -238,6 +239,8 @@ async fn main() -> Result<()> {
             app::app_version(),
         )),
         updater: std::sync::Arc::new(updater::SystemUpdateService),
+        usage_sink: std::sync::Arc::new(usage::PostHogUsageSink::from_env()),
+        usage_env: usage::UsageEnv::from_env(),
         exec_mode: ExecMode::Threaded,
         debug,
     });
@@ -290,6 +293,8 @@ async fn main() -> Result<()> {
     })?;
 
     let run_result = run_app(&mut terminal, &mut app).await;
+    // Best-effort usage flush (2 s cap) before detaching and restoring the terminal.
+    app.flush_usage_on_quit();
     // Detach before the terminal is restored (dropping the app detaches).
     drop(app);
     let cleanup_result = cleanup_terminal(&mut terminal);

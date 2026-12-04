@@ -119,6 +119,7 @@ impl App {
         {
             self.hide_terminal_panel();
         } else {
+            self.record_feature(crate::usage::Feature::TerminalPanel);
             self.show_terminal_panel();
         }
     }

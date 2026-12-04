@@ -1638,6 +1638,8 @@ pub fn options(fake: &Arc<FakeApi>, scope: ScopeRoot, dir: &tempfile::TempDir) -
         // Signed in, so the footer shows only its usual buttons.
         account: Arc::new(FakeAccount::signed_in()),
         updater: Arc::new(FakeUpdater::default()),
+        usage_sink: Arc::new(crate::usage::NoopUsageSink),
+        usage_env: crate::usage::UsageEnv::disabled_for_tests(),
         exec_mode: ExecMode::Inline,
         debug: false,
     }

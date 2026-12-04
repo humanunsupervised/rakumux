@@ -151,6 +151,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             crate::components::welcome::draw_welcome(f, app, *state, modal_area)
         }
         AppMode::PhoneOffer => crate::components::phone_access::draw_phone_offer(f, modal_area),
+        AppMode::UsageOffer => crate::components::usage_stats::draw_usage_offer(f, modal_area),
         AppMode::Link(link) => crate::components::links::draw_link(f, *link, modal_area),
         AppMode::Sprite(dialog) => crate::components::sprite::draw_sprite(f, modal_area, dialog),
         AppMode::Pairing(dialog) => {

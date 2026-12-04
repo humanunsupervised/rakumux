@@ -1406,6 +1406,12 @@ accidents; they don't stop a hostile process running as the same user.
   update_state.json              UpdateState {last_check, latest_version, pending_upgrade, install_method,
                                  notified_version, failed_version}: shared by the home's windows
                                  (see "Updates")
+  usage-stats.json               opt-in anonymous usage statistics state, 0600: consent
+                                 (undecided | on | off), random 128-bit install_id, bounded
+                                 allow-listed event queue, daily deduplication keys, and offline
+                                 CLI subcommand counts (`tui/src/usage/`, `rakumux usage-stats`,
+                                 Settings → Share anonymous usage statistics)
+  usage-stats.json.lock          serializes usage-stats.json updates across TUI and CLI invocations
   session.json                   auth SessionRecord {session_id, token, email} (Clerk; deferred, unrelated to Rakumux sessions)
   sensagent/                     the account service (`rakumux status-service`): credentials/
                                  (the sign-in, 0600), status/ (descriptions and sharing consent,
@@ -1494,7 +1500,10 @@ accidents; they don't stop a hostile process running as the same user.
   `RAKUMUX_HOME` (isolated data dir; tests), `RAKUMUX_PTYD_BIN` (daemon binary),
   `RAKUMUX_PTYD_LOG` (log level), `RAKUMUX_API_BIN` (the `rakumux-api` binary
   `rakumux-mcp`, `rakumux remote` and the TUI start), `RAKUMUX_API_LOG`, `GW_TUI_BIN` / `GW_PTYD_BIN` (launcher overrides),
-  `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` (AI naming fallbacks), `CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
+  `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` (AI naming fallbacks), `DO_NOT_TRACK` /
+  `RAKUMUX_USAGE_STATS=0` / `CI` (disable opt-in usage statistics and its prompt),
+  `RAKUMUX_POSTHOG_API_KEY` / `RAKUMUX_POSTHOG_HOST` (optional PostHog ingest key and host for
+  opt-in usage statistics; baked into release builds via `option_env!`), `CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
   `COPILOT_HOME`, `XDG_DATA_HOME`, `FACTORY_HOME_OVERRIDE` (where the daemon looks for agents'
   conversations, `resume.rs`).
   Sessions the daemon revives by itself get the daemon's environment (the one the client that

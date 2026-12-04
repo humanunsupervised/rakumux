@@ -18,6 +18,7 @@ const PAIRING_EVERY: Duration = Duration::from_secs(1);
 impl App {
     /// Settings → Paired devices.
     pub fn open_devices_dialog(&mut self) {
+        self.record_feature(crate::usage::Feature::Devices);
         self.mode = AppMode::Devices(DevicesDialog {
             state: DevicesState::Loading,
             devices: Vec::new(),

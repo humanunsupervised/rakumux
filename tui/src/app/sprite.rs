@@ -32,6 +32,7 @@ impl App {
     /// `N`, or the `☁ Sprite` toggle: new sessions in the current folder run
     /// on the Sprite, or here again.
     pub fn toggle_sprite(&mut self) {
+        self.record_feature(crate::usage::Feature::Sprite);
         let folder = self.current_folder();
         let folders = &mut self.settings.sessions.sprite_folders;
         let on = match folders.iter().position(|path| path == folder.path()) {

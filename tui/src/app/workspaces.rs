@@ -194,6 +194,7 @@ impl App {
         if self.refuse_workspaces() {
             return;
         }
+        self.record_feature(crate::usage::Feature::Workspaces);
         let current = self.list.workspace_view().clone();
         self.open_workspace_picker(WorkspacePurpose::Switch, &current);
     }

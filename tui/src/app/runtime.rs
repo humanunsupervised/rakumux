@@ -244,6 +244,8 @@ pub enum AppEvent {
     },
     /// Background `config.json` write completed (`Some(message)` on failure).
     SettingsSaved(Option<String>),
+    /// Background anonymous usage statistics flush completed.
+    UsageFlushed,
     /// A background job panicked or couldn't run.
     JobFailed(String),
 }

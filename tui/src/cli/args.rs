@@ -32,6 +32,7 @@ pub const SUBCOMMANDS: &[&str] = &[
     "devices",
     "status-service",
     "session",
+    "usage-stats",
     "help",
 ];
 
@@ -208,6 +209,57 @@ pub enum Command {
         #[command(subcommand)]
         command: SessionCommand,
     },
+    /// Manage opt-in anonymous usage statistics (off by default)
+    UsageStats {
+        #[command(subcommand)]
+        command: UsageStatsCommand,
+    },
+}
+
+impl Command {
+    /// Static allow-listed subcommand name for local `cli_daily` counts.
+    /// Never includes arguments, flags, session names, or paths.
+    pub fn usage_name(&self) -> Option<&'static str> {
+        match self {
+            Command::New(_) => Some("new"),
+            Command::Ls(_) => Some("ls"),
+            Command::Attach { .. } => Some("attach"),
+            Command::Rename { .. } => Some("rename"),
+            Command::Pin { .. } => Some("pin"),
+            Command::Unpin { .. } => Some("unpin"),
+            Command::Kill { .. } => Some("kill"),
+            Command::Rm { .. } => Some("rm"),
+            Command::History { .. } => Some("history"),
+            Command::Restore { .. } => Some("restore"),
+            Command::Heartbeat { .. } => Some("heartbeat"),
+            Command::Workspace { .. } => Some("workspace"),
+            Command::Folders { .. } => Some("folders"),
+            Command::Machine { .. } => Some("machine"),
+            Command::Sprite { .. } => Some("sprite"),
+            Command::Daemon { .. } => Some("daemon"),
+            Command::Remote { .. } => Some("remote"),
+            Command::Account { .. } => Some("account"),
+            Command::Devices { .. } => Some("devices"),
+            Command::Session { .. } => Some("session"),
+            Command::UsageStats { .. } | Command::StatusService => None,
+        }
+    }
+}
+
+#[derive(Subcommand, Debug, PartialEq)]
+pub enum UsageStatsCommand {
+    /// Turn anonymous usage statistics on
+    On,
+    /// Turn anonymous usage statistics off, deleting the install id and queued events
+    Off,
+    /// Show whether anonymous usage statistics are on or off
+    Status {
+        /// Print JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print the current consent state and any queued usage events as JSON
+    Show,
 }
 
 #[derive(Args, Debug, PartialEq, Default)]

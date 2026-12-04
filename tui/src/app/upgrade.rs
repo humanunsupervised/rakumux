@@ -35,6 +35,7 @@ impl App {
         if matches!(&self.mode, AppMode::Upgrade(dialog) if dialog.installing) {
             return;
         }
+        self.record_feature(crate::usage::Feature::Update);
         self.update_generation = self.update_generation.wrapping_add(1);
         self.mode = AppMode::Upgrade(UpgradeDialog {
             current_version: app_version().into(),
