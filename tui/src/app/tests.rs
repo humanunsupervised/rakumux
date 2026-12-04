@@ -4387,24 +4387,28 @@ async fn arrows_on_the_top_row_switch_tabs_and_enter_opens_the_active_ones_modal
     assert_eq!(h.app.list.grouping(), Grouping::Workspace);
     h.press(KeyCode::Home).await;
     assert_eq!(h.app.list.selection(), &session_list::Selection::Folders);
-    // → and l go along the tabs (Pinned, Status, Workspaces, Agent) and stop
+    // → and l go along the tabs (Workspaces, Status, Agent, Pinned) and stop
     // at the last; the top row stays selected; ← and h come back.
     h.press(KeyCode::Right).await;
-    assert_eq!(h.app.list.grouping(), Grouping::App);
+    assert_eq!(h.app.list.grouping(), Grouping::Status);
     assert_eq!(h.app.list.selection(), &session_list::Selection::Folders);
     assert!(h.app.list.is_grouped());
     h.press(KeyCode::Char('l')).await;
     assert_eq!(h.app.list.grouping(), Grouping::App);
     assert_eq!(h.app.list.selection(), &session_list::Selection::Folders);
+    h.press(KeyCode::Right).await;
+    assert_eq!(h.app.list.grouping(), Grouping::Pinned);
+    // Pinned comes last; there they stop (the feed is no tab).
+    h.press(KeyCode::Right).await;
+    assert_eq!(h.app.list.grouping(), Grouping::Pinned);
+    assert!(!h.app.drawer_open());
     h.press(KeyCode::Left).await;
     h.press(KeyCode::Left).await;
     h.press(KeyCode::Char('h')).await;
-    assert_eq!(h.app.list.grouping(), Grouping::Pinned);
-    // Pinned comes first; there they stop (the feed is no tab).
+    assert_eq!(h.app.list.grouping(), Grouping::Workspace);
+    // Workspaces comes first; there they stop.
     h.press(KeyCode::Left).await;
-    assert_eq!(h.app.list.grouping(), Grouping::Pinned);
-    assert!(!h.app.drawer_open());
-    h.press(KeyCode::Right).await;
+    assert_eq!(h.app.list.grouping(), Grouping::Workspace);
     h.press(KeyCode::Right).await;
     h.press(KeyCode::Right).await;
     assert_eq!(h.app.list.grouping(), Grouping::App);
@@ -4421,6 +4425,7 @@ async fn arrows_on_the_top_row_switch_tabs_and_enter_opens_the_active_ones_modal
     assert!(h.app.list.section_filter(Grouping::App).is_empty());
     // The Workspaces tab's modal is the Workspaces section picker.
     h.press(KeyCode::Char('h')).await;
+    h.press(KeyCode::Char('h')).await;
     assert_eq!(h.app.list.grouping(), Grouping::Workspace);
     h.press(KeyCode::Enter).await;
     assert_eq!(section_picker(&h).grouping, Grouping::Workspace);
@@ -4431,9 +4436,9 @@ async fn arrows_on_the_top_row_switch_tabs_and_enter_opens_the_active_ones_modal
     h.press(KeyCode::Down).await;
     h.press(KeyCode::Down).await;
     let selected = h.app.list.selected_id().cloned().expect("a session");
-    h.press(KeyCode::Left).await;
-    assert_eq!(h.app.list.grouping(), Grouping::Status);
     h.press(KeyCode::Right).await;
+    assert_eq!(h.app.list.grouping(), Grouping::Status);
+    h.press(KeyCode::Left).await;
     assert_eq!(h.app.list.grouping(), Grouping::Workspace);
     assert_eq!(h.app.focus, Focus::List);
     assert_eq!(h.app.list.selected_id(), Some(&selected));

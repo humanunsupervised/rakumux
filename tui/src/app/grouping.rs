@@ -39,12 +39,12 @@ pub enum Grouping {
 }
 
 impl Grouping {
-    /// The tabs, left to right: what wants the user first.
+    /// The tabs, left to right: Workspaces, Status, Agent, Pinned.
     pub const ALL: [Grouping; 4] = [
-        Grouping::Pinned,
-        Grouping::Status,
         Grouping::Workspace,
+        Grouping::Status,
         Grouping::App,
+        Grouping::Pinned,
     ];
 
     /// The tab `delta` places along, stopping at either end.
@@ -493,15 +493,15 @@ mod tests {
         // Status is the grouping the list starts with; Pinned is the first tab.
         assert_eq!(Grouping::default(), Grouping::Status);
         let names: Vec<&str> = Grouping::ALL.iter().map(|g| g.name()).collect();
-        assert_eq!(names, ["Pinned", "Status", "Workspaces", "Agent"]);
-        assert_eq!(Grouping::Pinned.step(-1), Grouping::Pinned);
-        assert_eq!(Grouping::Pinned.step(1), Grouping::Status);
-        assert_eq!(Grouping::Status.step(1), Grouping::Workspace);
-        assert_eq!(Grouping::Workspace.step(1), Grouping::App);
-        assert_eq!(Grouping::App.step(1), Grouping::App);
-        assert_eq!(Grouping::App.step(-1), Grouping::Workspace);
-        assert_eq!(Grouping::Workspace.step(-1), Grouping::Status);
-        assert_eq!(Grouping::Status.step(-1), Grouping::Pinned);
+        assert_eq!(names, ["Workspaces", "Status", "Agent", "Pinned"]);
+        assert_eq!(Grouping::Workspace.step(-1), Grouping::Workspace);
+        assert_eq!(Grouping::Workspace.step(1), Grouping::Status);
+        assert_eq!(Grouping::Status.step(1), Grouping::App);
+        assert_eq!(Grouping::App.step(1), Grouping::Pinned);
+        assert_eq!(Grouping::Pinned.step(1), Grouping::Pinned);
+        assert_eq!(Grouping::Pinned.step(-1), Grouping::App);
+        assert_eq!(Grouping::App.step(-1), Grouping::Status);
+        assert_eq!(Grouping::Status.step(-1), Grouping::Workspace);
     }
 
     #[test]

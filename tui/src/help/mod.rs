@@ -200,7 +200,7 @@ pub enum KeyAction {
     PreviousSession,
     /// `f`: show the left column's Inbox, or go back to the sessions.
     Feed,
-    /// `→`: the list's next tab (Pinned, Status, Workspaces, Agent).
+    /// `→`: the list's next tab (Workspaces, Status, Agent, Pinned).
     NextTab,
     /// `←`: the previous tab.
     PreviousTab,
@@ -416,7 +416,7 @@ impl KeyAction {
             KeyAction::NextSession => "Next session",
             KeyAction::PreviousSession => "Previous session",
             KeyAction::Feed => "Catchup (show, or back to the sessions)",
-            KeyAction::NextTab => "Next tab (Pinned, Status, Workspaces, Agent)",
+            KeyAction::NextTab => "Next tab (Workspaces, Status, Agent, Pinned)",
             KeyAction::PreviousTab => "Previous tab",
             KeyAction::Top => "Top of the list",
             KeyAction::Bottom => "Bottom of the list",
@@ -583,7 +583,7 @@ impl KeyAction {
                 None => "Option/Alt+↑/↓ are turned off in your settings; ↑/↓ and j/k move.".into(),
             },
             KeyAction::Top => {
-                "The tabs (Pinned, Status, Workspaces, Agent) are the first row; ←/→ switch them."
+                "The tabs (Workspaces, Status, Agent, Pinned) are the first row; ←/→ switch them."
                     .into()
             }
             KeyAction::Feed => "Catchup: the newest agent turn per session across your machines, \
@@ -1919,15 +1919,15 @@ fn moving_around(doc: &mut Doc, k: &KeyNames) {
         row(
             "↑, ↓, j, k",
             "Select a session or a header; the right side shows the session (the tabs, \
-             Pinned, Status, Workspaces and Agent, are above the first)",
+             Workspaces, Status, Agent and Pinned, are above the first)",
         ),
         row(
             "←, →",
-            "Switch between the tabs, Pinned, Status, Workspaces and Agent (h, l on the tabs too)",
+            "Switch between the tabs, Workspaces, Status, Agent and Pinned (h, l on the tabs too)",
         ),
         row(
             "*",
-            "Your pinned sessions, the list's first tab, under a bar per status",
+            "Your pinned sessions, the list's last tab, under a bar per status",
         ),
         row(
             "f",
@@ -1989,7 +1989,7 @@ fn mouse(doc: &mut Doc) {
     doc.heading("Mouse");
     doc.bullet("Click a session in the list to show it; click the session to work in it.");
     doc.bullet(
-        "Click a tab at the top of the list (Pinned, Status, Workspaces, Agent) to group the list \
+        "Click a tab at the top of the list (Workspaces, Status, Agent, Pinned) to group the list \
          by it; click the active one (▾) to open its modal; click a row there to show it alone, All \
          to show everything, or outside it to close it.",
     );
@@ -4253,7 +4253,7 @@ mod tests {
             ("Back to the session you came from", "Esc, C-a"),
             ("Go into the selected session", "Enter, i, l"),
             ("Catchup (show, or back to the sessions)", "f"),
-            ("Next tab (Pinned, Status, Workspaces, Agent)", "→"),
+            ("Next tab (Workspaces, Status, Agent, Pinned)", "→"),
             ("Previous tab", "←"),
             ("Last session", "Tab"),
             ("Go into session 1 to 9", "1-9"),

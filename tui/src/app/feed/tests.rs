@@ -364,7 +364,7 @@ async fn f_shows_the_inbox_in_the_left_column_and_esc_and_f_go_back_to_the_sessi
     assert_eq!(h.app.left_tab(), LeftTab::Sessions);
     assert_eq!(h.app.focus, Focus::List);
     h.press(KeyCode::Right).await;
-    assert_eq!(h.app.list.grouping(), Grouping::Workspace);
+    assert_eq!(h.app.list.grouping(), Grouping::App);
     // `f` shows it, `f` again goes back.
     h.press(KeyCode::Char('f')).await;
     assert!(h.app.feed_has_keys());

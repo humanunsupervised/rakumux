@@ -1,4 +1,4 @@
-//! The tabs on the session list's top row (Pinned, Status, Workspaces and Agent;
+//! The tabs on the session list's top row (Workspaces, Status, Agent and Pinned;
 //! `grouping`) and the Workspaces, App and Status modals. ←/→, or a click, switch tabs;
 //! Enter on the top row, or a click on the active tab, opens the active
 //! tab's modal (the Folders modal for Folders, `folders.rs`). Choosing
@@ -18,7 +18,7 @@ impl App {
     /// What a tab of the top row says. The active one names its filter:
     /// Workspaces, `Launch` or `2 workspaces`; Agent, `claude` or `2 agents`; Status,
     /// `working` or `2 statuses`. The others say what the list shows of them
-    /// while they're inactive: Pinned, Status, Workspaces, Agent.
+    /// while they're inactive: Workspaces, Status, Agent, Pinned.
     pub fn tab_label(&self, grouping: Grouping) -> String {
         if self.list.grouping() != grouping {
             return grouping.name().into();

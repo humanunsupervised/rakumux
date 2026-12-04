@@ -234,7 +234,7 @@ mod tests {
         assert!(wide.contains("Press n to start one in repo"), "{wide}");
         // The tabs head the list, Status active: where it starts.
         assert!(
-            wide.contains("\n   ★ Pinned  ◔ Status  ⊞ Workspaces  ◇ Agent"),
+            wide.contains("\n   ⊞ Workspaces  ◔ Status  ◇ Agent  ★ Pinned"),
             "{wide}"
         );
         assert!(wide.lines().last().unwrap().contains(" All "), "{wide}");
@@ -1255,7 +1255,7 @@ mod tests {
         let wide = render(&mut h.app, 160, 80);
         let list = list_column(&wide, width);
         assert!(
-            list[4].starts_with("   ★ Pinned  ◔ Status  ⊞ Workspaces  ◇ Agent"),
+            list[4].starts_with("   ⊞ Workspaces  ◔ Status  ◇ Agent  ★ Pinned"),
             "{wide}"
         );
         let at = |list: &[String], needle: &str| {
@@ -1292,7 +1292,7 @@ mod tests {
         h.app.show_tab(Grouping::Status);
         let wide = render(&mut h.app, 160, 80);
         let list = list_column(&wide, width);
-        assert!(list[4].starts_with("   ★ Pinned  ◔ Status"), "{wide}");
+        assert!(list[4].starts_with("   ⊞ Workspaces  ◔ Status"), "{wide}");
         let bar = |list: &[String], name: &str| {
             list.iter()
                 .position(|l| l.trim_end().ends_with(['▾', '▸']) && l.contains(name))
@@ -1396,7 +1396,7 @@ mod tests {
         let screen = render(&mut h.app, 40, 30);
         let tabs = screen.lines().nth(4).unwrap();
         assert!(
-            tabs.starts_with("   ★ ◔ waiting for respo… ▾ ⊞ ◇"),
+            tabs.starts_with("   ⊞ ◔ waiting for respo… ▾ ◇ ★"),
             "{tabs:?}"
         );
         assert!(tabs.ends_with("/front "), "{tabs:?}");
@@ -1410,10 +1410,10 @@ mod tests {
         // Too short for four names: the active tab's name and arrow, the
         // others' marks alone.
         for (grouping, row) in [
-            (Grouping::Pinned, "   ★ Pinned ▾  ◔  ⊞  ◇"),
-            (Grouping::Status, "   ★  ◔ Status ▾  ⊞  ◇"),
-            (Grouping::Workspace, "   ★  ◔  ⊞ Workspaces ▾  ◇"),
-            (Grouping::App, "   ★  ◔  ⊞  ◇ Agent ▾"),
+            (Grouping::Workspace, "   ⊞ Workspaces ▾  ◔  ◇  ★"),
+            (Grouping::Status, "   ⊞  ◔ Status ▾  ◇  ★"),
+            (Grouping::App, "   ⊞  ◔  ◇ Agent ▾  ★"),
+            (Grouping::Pinned, "   ⊞  ◔  ◇  ★ Pinned ▾"),
         ] {
             h.app.show_tab(grouping);
             let screen = render(&mut h.app, 160, 48);
@@ -1424,13 +1424,13 @@ mod tests {
         h.app.show_tab(Grouping::Workspace);
         let screen = render(&mut h.app, 160, 48);
         let under = list_column(&screen, 28)[5].clone();
-        assert_eq!(under, format!("   {}{}", " ".repeat(6), "▁".repeat(14)));
+        assert_eq!(under, format!("   {}", "▁".repeat(14)));
         // A list of 52 columns has every name and the arrow.
         h.app.settings.sessions.sidebar_width = Some(52);
         h.app.show_tab(Grouping::Workspace);
         let screen = render(&mut h.app, 160, 48);
         let tabs = list_column(&screen, 52)[4].clone();
-        for name in ["★ Pinned", "◔ Status", "⊞ Workspaces ▾", "◇ Agent"] {
+        for name in ["⊞ Workspaces ▾", "◔ Status", "◇ Agent", "★ Pinned"] {
             assert!(tabs.contains(name), "{screen}");
         }
     }
@@ -1561,7 +1561,11 @@ mod tests {
             let list = list_column(&screen, list_width);
             assert!(list[4].contains("★ Pinned"), "{width}: {screen}");
             let at = |name: &str| list[4].find(name).unwrap_or(usize::MAX);
-            assert!(at("★") < at("◔"), "{width}: {:?}", list[4]);
+            assert!(
+                at("⊞") < at("◔") && at("◔") < at("◇") && at("◇") < at("★"),
+                "{width}: {:?}",
+                list[4]
+            );
             // The two, under their statuses; nothing else.
             for name in [" dev-server ", " docs "] {
                 assert!(list.iter().any(|l| l.contains(name)), "{width}: {screen}");
@@ -1698,11 +1702,11 @@ mod tests {
         // The grouping tabs: a padded band under the top header, the active tab
         // underlined on its last row.
         assert!(list[3].is_empty(), "{wide}");
-        // `★ Pinned` and `◔ Status`, two columns apart, then `⊞ Workspaces`.
-        let under = format!("   {}{}", " ".repeat(20), "▁".repeat(12));
+        // `⊞ Workspaces` comes first, underlined across its 12 columns.
+        let under = format!("   {}", "▁".repeat(12));
         assert_eq!(list[5], under, "{wide}");
         assert!(
-            list[4].starts_with("   ★ Pinned  ◔ Status  ⊞ Workspaces  ◇ Agent"),
+            list[4].starts_with("   ⊞ Workspaces  ◔ Status  ◇ Agent  ★ Pinned"),
             "{wide}"
         );
         // A pinned session in its place among its status's, its gold pin
@@ -1895,7 +1899,7 @@ mod tests {
         let wide = render(&mut h.app, 160, 48);
         let list = list_column(&wide, crate::layout::sidebar_width(160).into());
         assert!(
-            list[4].starts_with("   ★ Pinned  ◔ Status  ⊞ Workspaces  ◇ Agent"),
+            list[4].starts_with("   ⊞ Workspaces  ◔ Status  ◇ Agent  ★ Pinned"),
             "{wide}"
         );
         let at = |needle: &str| {
@@ -1971,7 +1975,7 @@ mod tests {
         let wide = render(&mut h.app, 160, 48);
         let lines: Vec<&str> = wide.lines().collect();
         assert!(
-            lines[4].starts_with("   ★ Pinned  ◔ Status  ⊞ Workspaces"),
+            lines[4].starts_with("   ⊞ Workspaces  ◔ Status  ◇ Agent"),
             "{wide}"
         );
         assert!(wide.contains("┌ Folders ─"), "{wide}");

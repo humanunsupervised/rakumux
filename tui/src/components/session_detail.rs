@@ -165,7 +165,7 @@ fn draw_terminal(f: &mut Frame, app: &App, area: Rect, focused: bool) -> Option<
                 lines.push(Line::from(vec![
                     Span::styled("← →", key),
                     Span::styled(
-                        " switch between Pinned, Status, Workspaces and Agent.",
+                        " switch between Workspaces, Status, Agent and Pinned.",
                         muted,
                     ),
                 ]));
