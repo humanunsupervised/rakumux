@@ -5753,14 +5753,14 @@ async fn the_lines_under_a_name_stop_short_of_its_age_and_mark() {
         ..Default::default()
     });
     long.git = on_branch("main");
-    let mut h = harness(vec![long]).on_workspaces_tab();
+    let mut h = harness(vec![long]);
     h.app.workspaces = vec![ws];
     let screen = screen_rows(&mut h, 160, 48);
     let title = screen.iter().position(|row| row.contains(" api ")).unwrap();
     let list_width = usize::from(crate::layout::sidebar_width(160));
     let row = |line: &str| -> String { line.chars().take(list_width).collect() };
     let mark_end = row(&screen[title]).trim_end().chars().count();
-    for below in [title + 1, title + 2] {
+    for below in [title + 1] {
         let end = row(&screen[below]).trim_end().chars().count();
         assert!(end > 20, "{:?}", row(&screen[below]));
         assert!(
@@ -5868,16 +5868,16 @@ async fn a_sessions_places_open_under_its_row_with_w_or_a_click() {
     };
     // The column `needle` starts in on `line`.
     let column = |line: &str, needle: &str| line.find(needle).map(|at| line[..at].chars().count());
-    // Closed: the workspace alone, under the name, the toggle left of it.
+    // Closed: its status alone (the Workspaces tab), under the name, the toggle left of it.
     let screen = screen_rows(&mut h, 160, 48);
     let text = screen.join("\n");
     let name = screen
         .iter()
         .position(|line| line.contains(" agent "))
         .expect("its name");
-    assert_eq!(in_list(&screen[name + 1]), "  ▸ No workspace", "{text}");
+    assert_eq!(in_list(&screen[name + 1]), "  ▸ running", "{text}");
     assert_eq!(
-        column(&screen[name + 1], "No workspace"),
+        column(&screen[name + 1], "running"),
         column(&screen[name], "agent")
     );
     assert!(!text.contains("worktrees/fix"), "closed: {text}");
@@ -5888,7 +5888,7 @@ async fn a_sessions_places_open_under_its_row_with_w_or_a_click() {
     h.press(KeyCode::Char('e')).await;
     let screen = screen_rows(&mut h, 160, 48);
     let text = screen.join("\n");
-    assert_eq!(in_list(&screen[name + 1]), "  ▾ No workspace", "{text}");
+    assert_eq!(in_list(&screen[name + 1]), "  ▾ running", "{text}");
     let pair = |path: &str| {
         screen
             .iter()
@@ -5957,13 +5957,13 @@ async fn a_sessions_places_open_under_its_row_with_w_or_a_click() {
     };
     let screen = screen_rows(&mut h, 160, 48);
     let mark = toggles[0];
-    assert_eq!(usize::from(mark.width), "▸ No workspace".chars().count());
-    assert!(screen[usize::from(mark.y)][..].contains("▸ No workspace"));
+    assert_eq!(usize::from(mark.width), "▸ running".chars().count());
+    assert!(screen[usize::from(mark.y)][..].contains("▸ running"));
     click(&mut h, mark.x, mark.y);
     assert!(h.app.places_open(&a));
     assert_eq!(h.app.list.selection(), &Selection::Session(b.clone()));
     let screen = screen_rows(&mut h, 160, 48);
-    assert!(screen[usize::from(mark.y)][..].contains("▾ No workspace"));
+    assert!(screen[usize::from(mark.y)][..].contains("▾ running"));
     // A click on where it works now copies its path.
     let (path, _) = *h
         .app
@@ -6284,8 +6284,8 @@ async fn open_places_read_as_pairs_on_a_phone() {
         eprintln!("{width} columns:\n{}\n", block.join("\n"));
         block[1.min(block.len())..].to_vec()
     };
-    assert_eq!(places(&mut h, 60), [" ▸ No workspace", "   claude"]);
-    assert_eq!(places(&mut h, 40), [" ▸ No workspace", "   claude"]);
+    assert_eq!(places(&mut h, 60), [" ▸ No workspace"]);
+    assert_eq!(places(&mut h, 40), [" ▸ No workspace"]);
     h.app.places_open.insert(a);
     // Past where it works now, onto the second of the others.
     h.press(KeyCode::Char('j')).await;
@@ -6307,7 +6307,6 @@ async fn open_places_read_as_pairs_on_a_phone() {
             "     ──────────────────────────────────────────────────────",
             "     /work/focal-md-citations",
             "     focal-md ⎇ fix/citation-format                     11d",
-            "   claude",
         ]
     );
     assert_eq!(
@@ -6326,7 +6325,6 @@ async fn open_places_read_as_pairs_on_a_phone() {
             "     ──────────────────────────────────",
             "     /work/focal-md-citations",
             "     focal-md ⎇ fix/citation-format 11d",
-            "   claude",
         ]
     );
     assert_eq!(
@@ -6437,7 +6435,7 @@ async fn places_name_their_repository_before_the_branch() {
             "  ○ ready                                     3 sessions",
             "",
             "    Paper links                                        1h ○",
-            "  ▾ No workspace",
+            "  ▾ ready",
             "      ─────────────────────────────────────────────────────",
             "      /work/focal-md-paper-links",
             "      focal-md ⎇ paper-links                             9d",
@@ -6450,15 +6448,12 @@ async fn places_name_their_repository_before_the_branch() {
             "      ─────────────────────────────────────────────────────",
             "      /work/focal-md-citations",
             "      focal-md ⎇ fix/citation-format                    11d",
-            "    claude",
             "",
             "    Citations                                         10m ○",
-            "  ▸ No workspace",
-            "    codex",
+            "  ▸ ready",
             "",
             "    Release notes                                      2m ○",
-            "  ▸ No workspace",
-            "    claude",
+            "  ▸ ready",
             "",
             " + New session                                     ☁ Sprite",
         ]
@@ -6474,7 +6469,7 @@ async fn places_name_their_repository_before_the_branch() {
             "  ○ ready                 3 sessions",
             "",
             "    Paper links                    1h ○",
-            "  ▾ No workspace",
+            "  ▾ ready",
             "      ─────────────────────────────────",
             "      /work/focal-md-paper-links",
             "      focal-md ⎇ paper-links         9d",
@@ -6487,15 +6482,12 @@ async fn places_name_their_repository_before_the_branch() {
             "      ─────────────────────────────────",
             "      /work/focal-md-citations",
             "      focal-… ⎇ fix/citation-format 11d",
-            "    claude",
             "",
             "    Citations                     10m ○",
-            "  ▸ No workspace",
-            "    codex",
+            "  ▸ ready",
             "",
             "    Release notes                  2m ○",
-            "  ▸ No workspace",
-            "    claude",
+            "  ▸ ready",
             "",
             " + New session                 ☁ Sprite",
         ]
@@ -6561,13 +6553,12 @@ async fn session_rows_line_up_with_their_headers_text() {
             "  ● unread                                     1 session",
             "",
             "    Citations                                         10m ●",
-            "  ▸ No workspace",
-            "    codex",
+            "  ▸ unread",
             "",
             "  ○ ready                                      1 session",
             "",
             "    Paper links                                        1h ○",
-            "  ▾ No workspace",
+            "  ▾ ready",
             "      ─────────────────────────────────────────────────────",
             "      /work/focal-md-paper-links",
             "      focal-md ⎇ paper-links                             9d",
@@ -6580,7 +6571,6 @@ async fn session_rows_line_up_with_their_headers_text() {
             "      ─────────────────────────────────────────────────────",
             "      /work/focal-md-citations",
             "      focal-md ⎇ fix/citation-format                    11d",
-            "    claude",
             "",
             " + New session                                     ☁ Sprite",
         ]
@@ -6595,13 +6585,12 @@ async fn session_rows_line_up_with_their_headers_text() {
             "  ● unread                 1 session",
             "",
             "    Citations                     10m ●",
-            "  ▸ No workspace",
-            "    codex",
+            "  ▸ unread",
             "",
             "  ○ ready                  1 session",
             "",
             "    Paper links                    1h ○",
-            "  ▾ No workspace",
+            "  ▾ ready",
             "      ─────────────────────────────────",
             "      /work/focal-md-paper-links",
             "      focal-md ⎇ paper-links         9d",
@@ -6614,7 +6603,6 @@ async fn session_rows_line_up_with_their_headers_text() {
             "      ─────────────────────────────────",
             "      /work/focal-md-citations",
             "      focal-… ⎇ fix/citation-format 11d",
-            "    claude",
             "",
             " + New session                 ☁ Sprite",
         ]
@@ -6655,7 +6643,6 @@ async fn session_rows_line_up_with_their_headers_text() {
             "",
             "   Citations                                          10m ●",
             " ▸ No workspace",
-            "   codex",
             "",
             " ○ ready                                       1 session ▾",
             "",
@@ -6675,7 +6662,6 @@ async fn session_rows_line_up_with_their_headers_text() {
             "      ─────────────────────────────────────────────────────",
             "      /work/focal-md-citations",
             "      focal-md ⎇ fix/citation-format                    11d",
-            "    claude",
             "",
             " + New session                                     ☁ Sprite",
         ]

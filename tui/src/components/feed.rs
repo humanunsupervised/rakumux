@@ -5,7 +5,9 @@
 //! caught up. Text is stripped of anything a terminal would act on before it's
 //! drawn.
 
-use rakumux_sensagent::feed::{FeedEntry, FeedReply, FeedStatus, ReplyFailure, ReplyStatus};
+use rakumux_sensagent::feed::{
+    FeedEntry, FeedReply, FeedStatus, OpenSubagent, ReplyFailure, ReplyStatus, SubagentState,
+};
 use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
@@ -363,18 +365,42 @@ fn draw_catchup_empty(
         "No read items yet."
     };
 
-    let cta = if filter == CatchupFilter::Unread && read_count > 0 {
-        Some((format!(" View read ({read_count}) "), CatchupFilter::Read))
+    // All caught up: back to the list's Status tab (Enter), and the read cards.
+    let mut buttons: Vec<(String, Hit, bool)> = Vec::new();
+    if filter == CatchupFilter::Unread && total_latest > 0 {
+        buttons.push((
+            " Back to Status (⏎) ".to_string(),
+            Hit::FeedBackToStatus,
+            true,
+        ));
+    }
+    if filter == CatchupFilter::Unread && read_count > 0 {
+        buttons.push((
+            format!(" View read ({read_count}) "),
+            Hit::FeedFilter(CatchupFilter::Read),
+            false,
+        ));
     } else if filter == CatchupFilter::Read && unread_count > 0 {
-        Some((
+        buttons.push((
             format!(" Back to unread ({unread_count}) "),
-            CatchupFilter::Unread,
-        ))
-    } else {
-        None
+            Hit::FeedFilter(CatchupFilter::Unread),
+            false,
+        ));
+    }
+    // Side by side when they fit, else a row each.
+    let side_by_side = buttons
+        .iter()
+        .map(|(label, ..)| str_width(label))
+        .sum::<usize>()
+        + 2 * buttons.len().saturating_sub(1)
+        <= area.width as usize;
+    let button_rows: u16 = match (buttons.len(), side_by_side) {
+        (0, _) => 0,
+        (_, true) => 1,
+        (n, false) => n as u16,
     };
 
-    let block_height: u16 = if cta.is_some() { 3 } else { 1 };
+    let block_height: u16 = if button_rows > 0 { 2 + button_rows } else { 1 };
     let top_y = area.y + area.height.saturating_sub(block_height) / 2;
 
     let title_rect = Rect {
@@ -394,28 +420,67 @@ fn draw_catchup_empty(
         title_rect,
     );
 
-    if let Some((label, target_filter)) = cta {
-        let btn_y = top_y + 2;
-        if btn_y < area.bottom() {
-            let btn_w = (str_width(&label) as u16).min(area.width);
-            let btn_x = area.x + area.width.saturating_sub(btn_w) / 2;
-            let btn_rect = Rect {
-                x: btn_x,
-                y: btn_y,
-                width: btn_w,
+    let draw_button = |f: &mut Frame,
+                       hits: &mut Vec<(Rect, Hit)>,
+                       rect: Rect,
+                       label: &str,
+                       hit: Hit,
+                       primary: bool| {
+        hits.push((rect, hit));
+        let style = if primary {
+            Style::default()
+                .fg(p.background)
+                .bg(p.accent_orange)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default()
+                .fg(p.text_primary)
+                .bg(p.surface)
+                .add_modifier(Modifier::BOLD)
+        };
+        f.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                truncate(label, rect.width as usize),
+                style,
+            ))),
+            rect,
+        );
+    };
+    let first_y = top_y + 2;
+    if side_by_side {
+        if first_y < area.bottom() {
+            let total = buttons
+                .iter()
+                .map(|(label, ..)| str_width(label))
+                .sum::<usize>()
+                + 2 * buttons.len().saturating_sub(1);
+            let mut x = area.x + area.width.saturating_sub(total as u16) / 2;
+            for (label, hit, primary) in buttons {
+                let w = str_width(&label) as u16;
+                let rect = Rect {
+                    x,
+                    y: first_y,
+                    width: w,
+                    height: 1,
+                };
+                draw_button(f, hits, rect, &label, hit, primary);
+                x += w + 2;
+            }
+        }
+    } else {
+        for (row, (label, hit, primary)) in buttons.into_iter().enumerate() {
+            let y = first_y + row as u16;
+            if y >= area.bottom() {
+                break;
+            }
+            let w = (str_width(&label) as u16).min(area.width);
+            let rect = Rect {
+                x: area.x + area.width.saturating_sub(w) / 2,
+                y,
+                width: w,
                 height: 1,
             };
-            hits.push((btn_rect, Hit::FeedFilter(target_filter)));
-            f.render_widget(
-                Paragraph::new(Line::from(Span::styled(
-                    truncate(&label, btn_w as usize),
-                    Style::default()
-                        .fg(p.text_primary)
-                        .bg(p.surface)
-                        .add_modifier(Modifier::BOLD),
-                ))),
-                btn_rect,
-            );
+            draw_button(f, hits, rect, &label, hit, primary);
         }
     }
 }
@@ -677,8 +742,9 @@ fn draw_catchup_card(
     }
 
     match card {
-        Card::Open(_) => {
+        Card::Open(open) => {
             body_lines.push(working_line());
+            body_lines.extend(subagent_lines(&open.subagents, width, now_ms()));
         }
         Card::Entry(entry) => {
             let answer_lines = match app.feed.turn(&entry.id) {
@@ -813,6 +879,62 @@ fn working_line() -> Line<'static> {
             Style::default().fg(p.text_primary),
         ),
     ])
+}
+
+/// Now, in Unix milliseconds.
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| {
+            i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+        })
+}
+
+/// A span of time, short: `8s`, `1m 12s`, `2h 5m`.
+fn short_duration(ms: i64) -> String {
+    let seconds = ms.max(0) / 1_000;
+    match seconds {
+        0..60 => format!("{seconds}s"),
+        60..3_600 => format!("{}m {}s", seconds / 60, seconds % 60),
+        _ => format!("{}h {}m", seconds / 3_600, seconds / 60 % 60),
+    }
+}
+
+/// Under "agent is working on a reply": the subagents its turn started, a
+/// line each, a spinner while it runs (✓ done, ✕ failed, · gone quiet), its
+/// label and how long it has taken at the right.
+fn subagent_lines(subagents: &[OpenSubagent], width: usize, now_ms: i64) -> Vec<Line<'static>> {
+    let p = theme::palette();
+    subagents
+        .iter()
+        .map(|subagent| {
+            let (state, took) = subagent.state(now_ms);
+            let (mark, color) = match state {
+                SubagentState::Running => (get_spinner_char().to_string(), p.accent_primary),
+                SubagentState::Done => ("✓".to_string(), p.accent_green),
+                SubagentState::Failed => ("✕".to_string(), p.accent_pink),
+                SubagentState::Quiet => ("·".to_string(), p.text_muted),
+            };
+            let time = took.map(short_duration).unwrap_or_default();
+            let label = plain(subagent.label.as_deref().unwrap_or("Subagent"));
+            // `  ⠋ label … 1m 12s`: two columns in, the time at the right.
+            let room = width.saturating_sub(4 + str_width(&time) + usize::from(!time.is_empty()));
+            let label = truncate(&label, room);
+            let gap = room.saturating_sub(str_width(&label)) + usize::from(!time.is_empty());
+            let label_style = if state == SubagentState::Quiet {
+                Style::default().fg(p.text_muted)
+            } else {
+                Style::default().fg(p.text_primary)
+            };
+            Line::from(vec![
+                Span::raw("  "),
+                Span::styled(format!("{mark} "), Style::default().fg(color)),
+                Span::styled(label, label_style),
+                Span::raw(" ".repeat(gap)),
+                Span::styled(time, Style::default().fg(p.text_muted)),
+            ])
+        })
+        .collect()
 }
 
 /// `at` (Unix seconds) as a card shows it: within a day the time of day and

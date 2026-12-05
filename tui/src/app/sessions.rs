@@ -1513,6 +1513,10 @@ impl App {
                     self.set_feed_filter(filter);
                     return;
                 }
+                Some(Hit::FeedBackToStatus) => {
+                    self.show_tab(Grouping::Status);
+                    return;
+                }
                 Some(Hit::FeedPrev) => {
                     self.show_left_tab(LeftTab::Inbox);
                     self.move_feed_selection(-1);

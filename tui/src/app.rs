@@ -205,6 +205,9 @@ pub enum Hit {
     FeedBack,
     /// Catchup segmented filter tab (`Unread` / `Read`) or empty-state switch CTA.
     FeedFilter(feed::CatchupFilter),
+    /// Catchup's "Back to Status" under "You're all caught up": the list's
+    /// Status tab.
+    FeedBackToStatus,
     /// Previous / next Catchup card buttons (`<` / `>`).
     FeedPrev,
     FeedNext,

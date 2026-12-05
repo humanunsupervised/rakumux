@@ -252,7 +252,9 @@ secret/history audit. See `PUBLISHING.md` for that release boundary.
    branch (`POST /api/v1/feed/entries`, batches of up to 50,
    idempotent on the reply id). It reads the account's feed back (`GET /api/v1/feed?after=SEQ`;
    entries carry their turn's `prompt`, and every page the account's prompts still waiting for
-   answers, `open`, kept whole and passed to TUIs when they change) every 10 s while a TUI shows it (an owner `feed` request in the last 30 s; one marked
+   answers, `open`, kept whole and passed to TUIs when they change; asked with `subagents=1`, the
+   newest five come with the subagents their turn started, `OpenSubagent`: label, times and how
+   each one's call ended) every 10 s while a TUI shows it (an owner `feed` request in the last 30 s; one marked
    `background`, from a TUI that only keeps the feed to count what's new, doesn't count), else
    every 2 minutes. Cache (the newest 500) and upload queue are memory only; the TUI asks the
    owner for the entries changed since its revision (`OwnerRequest::Feed`). Signing out (or the
@@ -1953,7 +1955,10 @@ prompt on a bar (its first line), then the answer's first 10 lines (`ANSWER_LINE
 drawn in the text's own colour, not muted (`▾ more` on its bottom
 border when there's more; expanded, all of it, at most the feed's height)
 (`components/markdown.rs`, pulldown-cmark); a prompt still waiting shows a spinner and `agent is
-working on a reply` there. Only the cards around the selected one are measured each frame; while
+working on a reply` there, with under it the subagents its turn started, a line each (a spinner
+while it runs, `✓` done, `✕` failed, `·` gone quiet; its label and how long it has taken). With
+the Unread deck empty, `You're all caught up.` offers `Back to Status (⏎)` (Enter or a click: the
+list's Status tab, `Hit::FeedBackToStatus`) beside `View read (N)`. Only the cards around the selected one are measured each frame; while
 they don't all fit, a scrollbar in the column right of them (a `▐` thumb, the accent's while the
 Inbox has the keys; `scroll_thumb`) says where the cards shown sit among them all, by their places in
 the list, at the top only when the first shows and at the bottom only when the last does. A reply
@@ -2127,26 +2132,19 @@ the list's clock (`SessionList::set_clock`, every tick), so sessions move down t
 passes. Nothing there can be moved (`J`/`K` say so). Sub-group headers, ready's periods and the statuses inside a repository or an app (below), are a bar quieter than a section's (`components/session_list.rs::subgroup_bar_line`, `Palette::subgroup_bar`, no fill in 256 or 16 colours). A ready session's mark (`○`, wherever it's
 shown) is amber like an unread reply's `●` but quieter (`format::read_period_style`: the amber
 faded 30% when read within the hour, 50% within the day, then muted), and ready's header has the
-last hour's. Under a row's name, its places
-(`components/session_list.rs::place_content`, `app/places.rs`): closed, one line, the
-repositories the session works in, each name in that repository's text colour
-(no background, two columns apart; `format::RepoColors`, out of `Palette::repo_labels`: its name's own
-colour, else the next free one, worked out from every session's repositories in sorted order, so
-they differ while there are at most ten and every window and start agrees), by name (`format::session_repos`: its git
-context's `repo`, the `origin` remote's name, else the main checkout's folder name), each once:
-its folder's first, then the one it works in now, then its places', most recent first; no folder,
-worktree path or branch (outside any repository, the folder it works in, plain text); cut at its
-end, the last name that fits and `…` for any after it, where the age and mark above end, `▸` in the gutter left of it. `e`, `E` or a click or tap on
-the `▸` or the names (`Hit::PlacesToggle`) opens them under it (`▾`; closed by default, per
+last hour's. A session row is its name, then one line under it, `▸` in the gutter left of it
+(`components/session_list.rs::place_content`, `app/places.rs`): under the Workspaces tab, whose
+bars name the workspace, its status (`StatusGroup::label`, in its mark's colour; an ended
+session's `exited · ⏎ restart` or `dead · ⏎ revive`), under every other tab the workspace it's
+in (in its workspace colour, else `No workspace`), cut where the age and mark above end. No line
+names its agent or app (the Agent tab groups by it). `e`, `E` or a click or tap on
+the `▸` or that line (`Hit::PlacesToggle`) opens its places under it (`▾`; closed by default, per
 window, not saved): each place a pair of lines two columns further in, a muted rule (`─`) above
 each: first where it works now (`PlaceRef::Current`: its git context's working tree, else its
 cwd), then every other (`app::places::listed_places`), most recent first: its path (in the
 session's folder, the folder's name, or `~/…`), then its repository's name (`format::repo_label`:
 not when its folder has that name) and branch, and its age at the right (where it works now: its
-place's, when it changed files there). Under them, the last line: the app, its subagents and
-its report (`format::facts_line`), no status words (its mark on the right says it) but an ended
-session's `exited · ⏎ restart` or `dead · ⏎ revive`. No place has a mark or bar
-left of it. The list is the daemon's places, so a checkout the session only started in or read
+place's, when it changed files there). No place has a mark or bar left of it. The list is the daemon's places, so a checkout the session only started in or read
 from isn't among them. Paths are cut at their start when narrow, the same on phones. `↓`/`↑`
 (`j`/`k`) step through the selected session's open places pair by pair as if each were a row
 under it, where it works now first (`App::step`; `SessionList::selected_place`, dropped by any

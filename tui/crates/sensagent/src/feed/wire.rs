@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 use session_core::api::{TranscriptMessage, TranscriptPart, TranscriptRole};
 
 use super::cache::{
-    FeedEntry, FeedPrompt, FeedReply, OpenTurn, ReplyAttachment, ReplyFailure, ReplyStatus,
+    FeedEntry, FeedPrompt, FeedReply, OpenSubagent, OpenTurn, ReplyAttachment, ReplyFailure,
+    ReplyStatus, SubagentEnd,
 };
 use super::chats::{ChatName, UploadMessage};
 use crate::cloud::FeedHttpReply;
@@ -175,11 +176,12 @@ pub(crate) enum FeedRequest {
 }
 
 impl FeedRequest {
-    /// `GET /api/v1/feed`'s query for a read.
+    /// `GET /api/v1/feed`'s query for a read, asking for the newest open
+    /// turns' subagents (`subagents=1`).
     pub fn query(after: Option<u64>) -> String {
         match after {
-            Some(after) => format!("after={after}&limit={PAGE_LIMIT}"),
-            None => format!("limit={PAGE_LIMIT}"),
+            Some(after) => format!("after={after}&limit={PAGE_LIMIT}&subagents=1"),
+            None => format!("limit={PAGE_LIMIT}&subagents=1"),
         }
     }
 
@@ -1522,6 +1524,49 @@ struct WireOpen {
     agent: String,
     conversation_id: String,
     prompt: WirePrompt,
+    #[serde(default)]
+    subagents: Vec<WireSubagent>,
+}
+
+/// The most subagents an open turn lists (the contract's `maxItems`).
+const MAX_OPEN_SUBAGENTS: usize = 12;
+
+#[derive(Deserialize)]
+struct WireSubagent {
+    id: String,
+    #[serde(default)]
+    label: Option<String>,
+    #[serde(default)]
+    started_at: Option<i64>,
+    #[serde(default)]
+    last_at: Option<i64>,
+    #[serde(default)]
+    ended: Option<String>,
+    #[serde(default)]
+    called: bool,
+}
+
+impl WireSubagent {
+    /// Within the contract's bounds, stripped of what a terminal would act on.
+    fn checked(self) -> Option<OpenSubagent> {
+        let ended = match self.ended.as_deref() {
+            None => None,
+            Some("done") => Some(SubagentEnd::Done),
+            Some("failed") => Some(SubagentEnd::Failed),
+            Some(_) => return None,
+        };
+        let fits = !self.id.is_empty()
+            && within(&self.id, 64)
+            && self.label.as_deref().is_none_or(|label| within(label, 480));
+        fits.then(|| OpenSubagent {
+            id: line(&self.id),
+            label: self.label.map(|label| line(&label)),
+            started_at: self.started_at.filter(|at| *at >= 0),
+            last_at: self.last_at.filter(|at| *at >= 0),
+            ended,
+            called: self.called,
+        })
+    }
 }
 
 impl WireOpen {
@@ -1548,6 +1593,16 @@ impl WireOpen {
             agent: line(&self.agent),
             conversation_id: self.conversation_id,
             prompt: self.prompt.checked()?,
+            subagents: {
+                let mut subagents: Vec<OpenSubagent> = self
+                    .subagents
+                    .into_iter()
+                    .filter_map(WireSubagent::checked)
+                    .collect();
+                let extra = subagents.len().saturating_sub(MAX_OPEN_SUBAGENTS);
+                subagents.drain(..extra);
+                subagents
+            },
         })
     }
 }
@@ -2200,6 +2255,59 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(older.open, None);
+    }
+
+    #[test]
+    fn open_turns_bring_their_subagents_checked_and_asked_for() {
+        assert_eq!(FeedRequest::query(None), "limit=100&subagents=1");
+        assert_eq!(FeedRequest::query(Some(7)), "after=7&limit=100&subagents=1");
+        let body = r#"{"version":1,"latest_seq":0,"more":false,"entries":[],"open":[
+             {"machine":"studio","session":{"id":"01K89ZQ4D2F6H8J0K2M4N6P8R0","name":"fix-tests"},
+              "agent":"claude-code","conversation_id":"c1",
+              "prompt":{"id":"m2","text":"Now the docs","truncated":false,"at":1761220060000},
+              "subagents":[
+               {"id":"a1","label":"Find the test\u001b[2J","started_at":1000,"last_at":2000,"ended":"done","called":true},
+               {"id":"b2","label":null,"started_at":null,"last_at":null,"ended":null,"called":true},
+               {"id":"c3","label":"x","started_at":1,"last_at":2,"ended":"running","called":true}]}]}"#;
+        let open = page(&reply(200, body)).unwrap().open.unwrap();
+        let subagents = &open[0].subagents;
+        assert_eq!(subagents.len(), 2, "one off the contract is left out");
+        assert_eq!(subagents[0].label.as_deref(), Some("Find the test[2J"));
+        assert_eq!(subagents[0].ended, Some(SubagentEnd::Done));
+        assert_eq!(
+            (subagents[1].label.as_deref(), subagents[1].ended),
+            (None, None)
+        );
+        // How each does: done with its time; running until its result.
+        assert_eq!(
+            subagents[0].state(9_000),
+            (crate::feed::SubagentState::Done, Some(1_000))
+        );
+        assert_eq!(
+            subagents[1].state(9_000),
+            (crate::feed::SubagentState::Running, None)
+        );
+        let quiet = OpenSubagent {
+            called: false,
+            ended: None,
+            ..subagents[0].clone()
+        };
+        assert_eq!(quiet.state(2_500).0, crate::feed::SubagentState::Running);
+        assert_eq!(
+            quiet.state(2_000 + crate::feed::SUBAGENT_QUIET_MS).0,
+            crate::feed::SubagentState::Quiet
+        );
+        // At most the newest 12.
+        let many: Vec<String> = (0..15)
+            .map(|n| format!(r#"{{"id":"s{n}","label":null,"started_at":null,"last_at":null,"ended":null,"called":false}}"#))
+            .collect();
+        let body = body.replace(
+            &body[body.find(r#""subagents":["#).unwrap()..body.rfind("]}]}").unwrap() + 1],
+            &format!(r#""subagents":[{}]"#, many.join(",")),
+        );
+        let open = page(&reply(200, &body)).unwrap().open.unwrap();
+        assert_eq!(open[0].subagents.len(), 12);
+        assert_eq!(open[0].subagents[0].id, "s3");
     }
 
     #[test]

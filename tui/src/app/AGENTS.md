@@ -226,7 +226,9 @@ new-session flow, and code boundaries.
   (`Hit::FooterKey`: what the keys do), the left column's tabs (`Hit::LeftTab`), their `«` and the hidden column's rail
   (`Hit::HideList`, `Hit::ShowList`: `toggle_list`, in either mode), and Catchup (`Hit::FeedFilter`,
   `Hit::FeedPrev`, `Hit::FeedNext`, `Hit::FeedOpenSession`, `Hit::FeedReply`, `Hit::FeedKeepUnread`,
-  `Hit::FeedMarkRead`, `Hit::FeedBack`, `Hit::LeftPane` anywhere else on it), rtop
+  `Hit::FeedMarkRead`, `Hit::FeedBack`, `Hit::FeedBackToStatus`: "Back to Status" under "You're
+  all caught up", `show_tab(Grouping::Status)`, as Enter there, `feed_caught_up`; `Hit::LeftPane`
+  anywhere else on it), rtop
   (`Hit::RtopRow`, `Hit::Drawer`) and the Tabs layout's `Hit::PanelTab`: a click on one gives it
   the keys. The divider drags side to side, or up and down when
   stacked; the line left of the docked drawer (`Screen::feed_divider`) drags side to side.

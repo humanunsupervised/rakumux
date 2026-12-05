@@ -89,6 +89,80 @@ pub struct OpenTurn {
     pub agent: String,
     pub conversation_id: String,
     pub prompt: FeedPrompt,
+    /// The subagents its agent started in this turn so far, oldest first
+    /// (rakumux.com gives them for its newest open turns).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subagents: Vec<OpenSubagent>,
+}
+
+/// A subagent of a turn under way (`contracts/feed/` `turnSubagent`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenSubagent {
+    pub id: String,
+    /// What it was asked to do, when its agent said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Its first and newest messages' times (Unix milliseconds), once it wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_at: Option<i64>,
+    /// How its call ended, once its result came.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<SubagentEnd>,
+    /// Its call is among the turn's messages: without a result it still runs.
+    #[serde(default)]
+    pub called: bool,
+}
+
+/// How a subagent's call ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SubagentEnd {
+    Done,
+    Failed,
+}
+
+/// Where a subagent of a turn under way is up to, as a card shows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubagentState {
+    Running,
+    Done,
+    Failed,
+    /// It went quiet without a result to say how it ended.
+    Quiet,
+}
+
+/// A subagent that wrote this recently, without its call's result yet,
+/// still counts as running though its call isn't among the turn's messages.
+pub const SUBAGENT_QUIET_MS: i64 = 2 * 60_000;
+
+impl OpenSubagent {
+    /// How it's doing at `now_ms`, and how long it has taken (from its first
+    /// message to its newest, or to now while it runs); `None` before it wrote.
+    pub fn state(&self, now_ms: i64) -> (SubagentState, Option<i64>) {
+        let state = match self.ended {
+            Some(SubagentEnd::Done) => SubagentState::Done,
+            Some(SubagentEnd::Failed) => SubagentState::Failed,
+            None if self.called
+                || self
+                    .last_at
+                    .is_some_and(|last| now_ms - last < SUBAGENT_QUIET_MS) =>
+            {
+                SubagentState::Running
+            }
+            None => SubagentState::Quiet,
+        };
+        let took = self.started_at.map(|started| {
+            let end = if state == SubagentState::Running {
+                now_ms.max(self.last_at.unwrap_or(started))
+            } else {
+                self.last_at.unwrap_or(started)
+            };
+            (end - started).max(0)
+        });
+        (state, took)
+    }
 }
 
 /// What the user wrote back to a feed entry, for the entry's machine to type
@@ -759,6 +833,7 @@ pub(super) mod tests {
                 truncated: false,
                 at: Some(1),
             },
+            subagents: Vec::new(),
         };
         let mut cache = FeedCache::default();
         cache.set_open(vec![open("m1", &"é".repeat(OPEN_PROMPT_BYTES))]);

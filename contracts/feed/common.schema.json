@@ -514,7 +514,32 @@
         "session": { "$ref": "#/$defs/session" },
         "agent": { "$ref": "#/$defs/agent" },
         "conversation_id": { "$ref": "#/$defs/conversationId" },
-        "prompt": { "$ref": "#/$defs/turnPrompt" }
+        "prompt": { "$ref": "#/$defs/turnPrompt" },
+        "subagents": {
+          "description": "The subagents its agent started in this turn so far, oldest first, at most 12 (the newest): only to a read that asked with `subagents=1`, only for the newest 5 open turns, and absent without any.",
+          "type": "array",
+          "maxItems": 12,
+          "items": { "$ref": "#/$defs/turnSubagent" }
+        }
+      }
+    },
+    "turnSubagent": {
+      "description": "A subagent of a turn under way: its id, the label it was started with, its first and newest messages' times (Unix milliseconds, null before it wrote), how its call ended (`done`, `failed`, or null while its result hasn't come), and whether its call is among the turn's messages (`called`: then a missing result means it still runs; otherwise it runs while it wrote in the last 2 minutes).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "started_at", "last_at", "ended", "called"],
+      "properties": {
+        "id": { "$ref": "#/$defs/subagentId" },
+        "label": {
+          "anyOf": [
+            { "type": "string", "$ref": "#/$defs/label", "maxLength": 120, "maxUtf8Bytes": 480 },
+            { "type": "null" }
+          ]
+        },
+        "started_at": { "type": ["integer", "null"], "minimum": 0, "maximum": 9007199254740991 },
+        "last_at": { "type": ["integer", "null"], "minimum": 0, "maximum": 9007199254740991 },
+        "ended": { "type": ["string", "null"], "enum": ["done", "failed", null] },
+        "called": { "type": "boolean" }
       }
     },
     "sessionState": {

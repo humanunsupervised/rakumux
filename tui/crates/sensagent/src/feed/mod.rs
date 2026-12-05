@@ -41,8 +41,8 @@ mod workspace_changes;
 
 pub(crate) use agents::feed_agent;
 pub use cache::{
-    FeedEntry, FeedOlder, FeedPage, FeedPrompt, FeedReply, FeedStatus, OpenTurn, ReplyAttachment,
-    ReplyFailure, ReplyStatus,
+    FeedEntry, FeedOlder, FeedPage, FeedPrompt, FeedReply, FeedStatus, OpenSubagent, OpenTurn,
+    ReplyAttachment, ReplyFailure, ReplyStatus, SubagentEnd, SubagentState, SUBAGENT_QUIET_MS,
 };
 pub(crate) use chats::{write_private, ChatSync, ChatWork, READ_BYTES};
 pub(crate) use heartbeat_actions::{

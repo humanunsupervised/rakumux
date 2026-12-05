@@ -1426,6 +1426,7 @@ fn open_turn(
         agent: "claude-code".into(),
         conversation_id: "c".into(),
         prompt: asked(prompt, session, at, text),
+        subagents: Vec::new(),
     }
 }
 

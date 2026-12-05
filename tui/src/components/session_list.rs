@@ -32,9 +32,8 @@ use session_core::model::{ScopeRoot, SessionStatus, SessionView};
 
 use super::folder_picker::{count_label, folder_branch, tab_icon, tab_picker_open};
 use super::format::{
-    activity_badge_at, branch_label, facts_line, last_activity, place_label, read_period_style,
-    relative_time, repo_label, status_glyph, status_group_glyph, truncate, truncate_start,
-    PIN_MARK,
+    activity_badge_at, branch_label, last_activity, place_label, read_period_style, relative_time,
+    repo_label, status_glyph, status_group_glyph, truncate, truncate_start, PIN_MARK,
 };
 use super::section_picker::{section_count, sessions_label};
 use super::utils::get_spinner_char;
@@ -45,7 +44,8 @@ use crate::layout::str_width;
 use crate::theme;
 
 /// Rows per list row below the tabs: a blank row, then the content (one
-/// line for "+ New session" and headers, two for a session).
+/// line for "+ New session" and headers, a session's name; its place lines
+/// come on top, [`row_height_in`]).
 fn row_height(row: &ListRow) -> u16 {
     match row {
         ListRow::Folders => 0,
@@ -55,7 +55,7 @@ fn row_height(row: &ListRow) -> u16 {
         | ListRow::SectionHeader(_)
         | ListRow::ReadPeriodHeader(_)
         | ListRow::StatusHeader(..) => 2,
-        ListRow::Session(_) => 3,
+        ListRow::Session(_) => 2,
     }
 }
 
@@ -537,12 +537,11 @@ fn session_content(
     };
     let name = truncate(&name, width.saturating_sub(right_width + 3 + slot));
     let pad = width.saturating_sub(2 + str_width(&name) + slot + right_width);
-    let (name_style, detail_color, age_color) = if selected {
+    let (name_style, age_color) = if selected {
         (
             Style::default()
                 .fg(p.text_bright)
                 .add_modifier(Modifier::BOLD),
-            p.text_primary,
             p.neutral_gray,
         )
     } else {
@@ -550,7 +549,6 @@ fn session_content(
             Style::default()
                 .fg(p.text_unselected)
                 .add_modifier(Modifier::BOLD),
-            p.text_muted,
             p.text_muted,
         )
     };
@@ -566,14 +564,21 @@ fn session_content(
         first.push(Span::raw(" "));
         first.push(badge);
     }
-    // Under the name and its places (`place_content`): the app, its
-    // subagents and report (an ended session's way back), ending where the
-    // right column starts.
-    let column = width.saturating_sub(2 + RIGHT_COLUMN);
-    let detail = Style::default().fg(detail_color);
-    let mut second = vec![Span::raw("  ")];
-    second.extend(facts_line(session, column, app.icons(), detail, false).spans);
-    vec![first, second]
+    vec![first]
+}
+
+/// What a session's row says under its name under the Workspaces tab (whose
+/// sections already name its workspace): its status in its mark's colour,
+/// an ended session's with its way back, cut to `room` columns.
+fn status_label(session: &SessionView, room: usize) -> Span<'static> {
+    let status = StatusGroup::of(session);
+    let (_, style) = status_group_glyph(status);
+    let text = match status {
+        StatusGroup::Exited => format!("{} · ⏎ restart", status.label()),
+        StatusGroup::Dead => format!("{} · ⏎ revive", status.label()),
+        status => status.label().to_string(),
+    };
+    Span::styled(truncate(&text, room), style)
 }
 
 /// In the gutter of a session's repositories: `▸` while its places are
@@ -656,7 +661,8 @@ fn workspace_label(app: &App, session: &SessionView, room: usize, muted: Style) 
 
 /// A session's place lines, under its name, after the gutter. First the
 /// workspace it belongs to (in its workspace colour, else `No workspace`),
-/// with `▸` in the gutter. While places are open (`▾`), its places, each a
+/// or under the Workspaces tab its status ([`status_label`]), with `▸` in
+/// the gutter. While places are open (`▾`), its places, each a
 /// pair of lines [`PLACE_INDENT`] further in with a rule above: where it works
 /// now first (its working tree, else its directory), then where else it changed
 /// files, most recent first; its path, then its repository's name, branch
@@ -716,10 +722,14 @@ fn place_content(
     let current = crate::app::places::current_place(session);
     // Ending where the right column starts, as the app line under it does.
     let summary_room = width.saturating_sub(GUTTER + RIGHT_COLUMN);
-    let summary = vec![
-        toggle,
-        workspace_label(app, session, summary_room, label_style),
-    ];
+    // Under the Workspaces tab its status (its section names the workspace),
+    // else its workspace.
+    let summary_label = if app.list.grouping() == Grouping::Workspace {
+        status_label(session, summary_room)
+    } else {
+        workspace_label(app, session, summary_room, label_style)
+    };
+    let summary = vec![toggle, summary_label];
     let mut lines = vec![summary];
     let mut places = Vec::new();
     if !open {
@@ -1415,34 +1425,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_last_line_is_the_app_its_subagents_and_report() {
+    fn under_the_name_its_status_under_workspaces_else_its_workspace() {
         use crate::app::testing::{harness, on_branch, view};
 
-        let h = harness(vec![]);
+        let mut h = harness(vec![]);
         let mut session = view("A", "a", 0);
         session.git = on_branch("main");
         session.agent = Some(session_core::model::AgentInfo {
             kind: "opencode".into(),
             ..Default::default()
         });
-        session.reported = Some(session_core::model::Reported {
-            state: None,
-            text: Some("tests pass".into()),
-            result: None,
-            at: 0,
-        });
-        let p = theme::palette();
-        for selected in [false, true] {
-            let lines = session_content(&h.app, &session, 40, selected, 0);
-            // The app in its colour, then the report; the repositories and
-            // branch are on the line above (`place_content`).
-            assert_eq!(text(&lines[1..]), ["  opencode · tests pass"]);
-            assert_eq!(lines[1][1].style.fg, Some(p.label_slate_blue));
-        }
+        // No line for the app: a row is its name, then the line below.
+        assert_eq!(session_content(&h.app, &session, 40, false, 0).len(), 1);
+        let under = |h: &crate::app::testing::Harness, session: &SessionView| {
+            text(&place_content(&h.app, session, 40, false, None, 0).lines[..1]).remove(0)
+        };
+        // Under Status (and the other tabs): its workspace.
+        h.app.list.set_grouping(Grouping::Status);
+        assert_eq!(under(&h, &session), "▸ No workspace");
+        // Under Workspaces, whose sections name it: its status, in its mark's colour.
+        h.app.list.set_grouping(Grouping::Workspace);
+        session.lifecycle = session_core::model::Lifecycle::Blocked;
+        assert_eq!(under(&h, &session), "▸ waiting for you");
+        let line = &place_content(&h.app, &session, 40, false, None, 0).lines[0];
+        assert_eq!(line[1].style.fg, Some(theme::palette().accent_orange));
         // An ended session says how to bring it back.
         session.status = SessionStatus::Dead;
-        let lines = session_content(&h.app, &session, 40, false, 0);
-        assert_eq!(text(&lines[1..]), ["  dead · ⏎ revive · tests pass"]);
+        assert_eq!(under(&h, &session), "▸ dead · ⏎ revive");
+        session.status = SessionStatus::Exited;
+        assert_eq!(under(&h, &session), "▸ exited · ⏎ restart");
     }
 
     /// `session` with `places` (paths in its folder `/repo`, a branch each,
@@ -1534,10 +1545,10 @@ mod tests {
         assert_eq!(text(&lines), ["▸ No workspace"]);
         assert!(!lines[0][1].style.add_modifier.contains(Modifier::BOLD));
         assert_eq!(lines[0][1].style.bg, None);
-        // A session row is its name, its workspace and its app.
+        // A session row is its name and its workspace, after a blank row.
         assert_eq!(
             row_height_in(&h.app, &ListRow::Session(&session), 40, 1000),
-            4
+            3
         );
     }
 
@@ -1678,7 +1689,7 @@ mod tests {
         }
         assert_eq!(
             row_height_in(&h.app, &ListRow::Session(&session), 40, 1000),
-            13
+            12
         );
     }
 
@@ -1695,7 +1706,7 @@ mod tests {
         for width in [12, 24, 40, 80] {
             for selected in [false, true] {
                 let lines = session_content(&h.app, &session, width, selected, 0);
-                assert_eq!(lines.len(), 2);
+                assert_eq!(lines.len(), 1);
                 let title = &lines[0][2];
                 assert!(title.style.add_modifier.contains(Modifier::BOLD));
                 assert_eq!(
@@ -1706,13 +1717,12 @@ mod tests {
                         p.text_unselected
                     })
                 );
-                assert!(!lines[1][1].style.add_modifier.contains(Modifier::BOLD));
                 assert!(lines
                     .iter()
                     .all(|line| Line::from(line.clone()).width() <= width));
             }
         }
-        assert_eq!(row_height(&ListRow::Session(&session)), 3);
+        assert_eq!(row_height(&ListRow::Session(&session)), 2);
     }
 
     #[test]
@@ -1756,7 +1766,6 @@ mod tests {
                                 assert_eq!(age.content, "now");
                             }
                             assert_eq!(Line::from(first.clone()).width(), width);
-                            assert!(Line::from(lines[1].clone()).width() <= width);
                             assert_eq!(first[0].content, " ", "no duplicate left-side badge");
                         }
                     }
@@ -1968,9 +1977,9 @@ mod tests {
     }
 
     #[test]
-    fn sessions_take_three_rows_and_the_folder_filter_three_when_it_fits() {
+    fn sessions_take_two_rows_and_the_folder_filter_three_when_it_fits() {
         let session = crate::app::testing::view("A", "a", 1);
-        assert_eq!(row_height(&ListRow::Session(&session)), 3);
+        assert_eq!(row_height(&ListRow::Session(&session)), 2);
         assert_eq!(row_height(&ListRow::NewSession), 2);
         assert_eq!(folder_item_height(20), 3);
         assert_eq!(folder_item_height(5), 1);

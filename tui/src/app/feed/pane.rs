@@ -20,6 +20,7 @@ use session_core::ids::SessionId;
 
 use super::{Card, CatchupFilter};
 use crate::app::drawer::Panel;
+use crate::app::grouping::Grouping;
 use crate::app::left::LeftTab;
 use crate::app::runtime::AppEvent;
 use crate::app::types::{AccountStatus, Focus};
@@ -322,7 +323,7 @@ impl App {
     /// - `u`: Keep unread (advance, or move back to Unread from Read)
     /// - `d` / `Space`: Mark as Read
     /// - `r`: Reply to this card
-    /// - `Enter`: Open this card's session
+    /// - `Enter`: Open this card's session (all caught up: back to Status)
     /// - `Esc`: Back to Workspaces
     pub fn feed_key(&mut self, key: KeyEvent) -> bool {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
@@ -345,6 +346,9 @@ impl App {
             KeyCode::Tab => self.toggle_feed_filter(),
             KeyCode::Char('u') => self.keep_unread_feed_card(),
             KeyCode::Char('d') | KeyCode::Char(' ') => self.mark_read_feed_card(),
+            KeyCode::Enter | KeyCode::Char('i') if self.feed_caught_up() => {
+                self.show_tab(Grouping::Status);
+            }
             KeyCode::Enter | KeyCode::Char('i') => self.go_into_feed_session(),
             KeyCode::Char('r') => self.open_feed_reply(),
             KeyCode::Esc => self.feed_back(),
@@ -354,6 +358,14 @@ impl App {
             _ => return false,
         }
         true
+    }
+
+    /// The Unread deck is empty though Catchup has cards: "You're all caught
+    /// up", whose "Back to Status" Enter takes.
+    pub fn feed_caught_up(&self) -> bool {
+        self.feed.filter() == CatchupFilter::Unread
+            && self.feed.cards().is_empty()
+            && self.feed.total_latest_count() > 0
     }
 
     /// `gg` and Home while Catchup has the keys: scroll to the top of the card.

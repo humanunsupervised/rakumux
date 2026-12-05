@@ -773,8 +773,10 @@ mod tests {
         assert!(wide.contains("saved line two"), "{wide}");
         assert!(wide.contains("Dead · Enter to revive"), "{wide}");
         assert!(wide.contains("○ old-spike"), "{wide}");
+        // Under Status, the dead session's header says it; under its name, its workspace.
         let narrow = render(&mut h.app, 80, 24);
-        assert!(narrow.contains("dead · ⏎ revive"), "{narrow}");
+        assert!(narrow.contains("old-spike"), "{narrow}");
+        assert!(narrow.contains("▸ No workspace"), "{narrow}");
     }
 
     #[test]
@@ -1371,7 +1373,9 @@ mod tests {
                 let subgroup_bar = |line: &&String| {
                     let words: String = line.chars().skip(4).collect();
                     match line.chars().nth(2) {
-                        Some(' ') | None => false,
+                        // A session's line under its name (its status under
+                        // Workspaces), not a bar.
+                        Some(' ' | '▸' | '▾') | None => false,
                         Some('◷') => true,
                         Some(_) => StatusGroup::ALL
                             .iter()
@@ -1711,7 +1715,8 @@ mod tests {
             "{wide}"
         );
         // A pinned session in its place among its status's, its gold pin
-        // in the gutter; under its name its workspace, then its app.
+        // in the gutter; under its name its status (its bar names the
+        // workspace), and no line for its app.
         let docs = list.iter().position(|l| l.contains("docs")).unwrap();
         let refactor = list
             .iter()
@@ -1720,9 +1725,10 @@ mod tests {
         assert!(refactor < docs, "working comes before running: {wide}");
         assert!(list[docs].contains(" docs "), "{wide}");
         assert!(list[docs].starts_with("  ★ docs "), "{wide}");
-        // Its workspace, the toggle in the gutter; no folder or branch.
-        assert!(list[docs + 1].starts_with("  ▸ No workspace"), "{wide}");
-        assert!(list[refactor + 2].contains("claude"), "{wide}");
+        // Its status, the toggle in the gutter; no folder or branch.
+        assert!(list[docs + 1].starts_with("  ▸ running"), "{wide}");
+        assert!(list[refactor + 1].starts_with("  ▸ working"), "{wide}");
+        assert!(!list[refactor + 2].contains("claude"), "{wide}");
         // No branch while the places are closed.
         assert!(!wide.contains("⎇ sessions-refactor"), "{wide}");
         assert!(!wide.contains("worktree"), "{wide}");
@@ -1788,7 +1794,7 @@ mod tests {
             .unwrap();
         assert!(list[main].starts_with("    main-work "), "{wide}");
         assert!(list[work].starts_with("    feature-work "), "{wide}");
-        assert!(list[work + 1].starts_with("  ▸ Launch"), "{wide}");
+        assert!(list[work + 1].starts_with("  ▸ running"), "{wide}");
     }
 
     #[test]
@@ -1931,10 +1937,17 @@ mod tests {
             none_bar < at("frontend") && at("frontend") < at("storybook"),
             "{wide}"
         );
-        assert!(list[at("frontend") + 1].contains(" No workspace"), "{wide}");
-        assert!(list[at("frontend") + 2].contains("codex"), "{wide}");
-        assert!(list[at("storybook") + 2].contains("dead"), "{wide}");
-        assert!(list[at("server") + 2].contains("cargo"), "{wide}");
+        // Under each name its status (the bar names the workspace); no app line.
+        assert!(
+            list[at("frontend") + 1].contains("▸ waiting for you"),
+            "{wide}"
+        );
+        assert!(!list[at("frontend") + 2].contains("codex"), "{wide}");
+        assert!(
+            list[at("storybook") + 1].contains("▸ dead · ⏎ revive"),
+            "{wide}"
+        );
+        assert!(list[at("server") + 1].contains("▸ running"), "{wide}");
         // A bar has a background of its own; selected, the selection's.
         let p = theme::palette();
         let bar_bg = |h: &mut crate::app::testing::Harness, name: &str| {
@@ -2775,6 +2788,7 @@ mod tests {
         let caught_up = render(&mut h.app, 160, 48);
         assert!(caught_up.contains("You're all caught up."), "{caught_up}");
         assert!(caught_up.contains("View read (2)"), "{caught_up}");
+        assert!(caught_up.contains("Back to Status (⏎)"), "{caught_up}");
         // Narrow window (90 cols wide): full-width Catchup deck without sidebar collapse mark.
         let narrow = render(&mut h.app, 90, 40);
         assert!(h.app.screen().divider.is_none());
@@ -2788,6 +2802,89 @@ mod tests {
         let wide = render(&mut h.app, 160, 48);
         assert!(wide.contains("◔ Status"), "{wide}");
         assert!(!wide.contains("You're all caught up."), "{wide}");
+        // All caught up, Enter (or its button) goes back to the Status tab.
+        h.app.list.set_grouping(crate::app::grouping::Grouping::App);
+        h.press(KeyCode::Char('f')).await;
+        assert!(render(&mut h.app, 160, 48).contains("You're all caught up."));
+        h.press(KeyCode::Enter).await;
+        assert_eq!(
+            h.app.list.grouping(),
+            crate::app::grouping::Grouping::Status
+        );
+        let back = render(&mut h.app, 160, 48);
+        assert!(!back.contains("You're all caught up."), "{back}");
+        h.app.list.set_grouping(crate::app::grouping::Grouping::App);
+        h.press(KeyCode::Char('f')).await;
+        render(&mut h.app, 160, 48);
+        tap(&mut h, Hit::FeedBackToStatus);
+        assert_eq!(
+            h.app.list.grouping(),
+            crate::app::grouping::Grouping::Status
+        );
+        assert!(!render(&mut h.app, 160, 48).contains("You're all caught up."));
+    }
+
+    #[tokio::test]
+    async fn a_working_card_lists_its_subagents_with_spinners() {
+        use rakumux_sensagent::feed::{
+            FeedPrompt, FeedStatus, OpenSubagent, OpenTurn, SubagentEnd,
+        };
+        let machine = rakumux_sensagent::feed::machine_name();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        let subagent = |id: &str, label: &str, ended: Option<SubagentEnd>| OpenSubagent {
+            id: id.into(),
+            label: Some(label.into()),
+            started_at: Some(now - 72_000),
+            last_at: Some(now - 2_000),
+            ended,
+            called: true,
+        };
+        let mut page = feed_page(FeedStatus::Ready, Vec::new());
+        page.open = Some(vec![OpenTurn {
+            machine: machine.clone(),
+            session_id: "A".into(),
+            session_name: "api".into(),
+            folder: None,
+            branch: None,
+            agent: "claude-code".into(),
+            conversation_id: "c".into(),
+            prompt: FeedPrompt {
+                id: "p1".into(),
+                text: "Fix the parser".into(),
+                truncated: false,
+                at: Some(now - 80_000),
+            },
+            subagents: vec![
+                subagent("s1", "Explore the parser", None),
+                subagent("s2", "Run the tests", Some(SubagentEnd::Done)),
+                subagent("s3", "Lint", Some(SubagentEnd::Failed)),
+            ],
+        }]);
+        let mut h = feed_harness(crate::app::testing::FakeAccount::with_feed(), Some(page));
+        let shown = render(&mut h.app, 160, 48);
+        assert!(shown.contains("agent is working on a reply"), "{shown}");
+        let row = |label: &str| {
+            shown
+                .lines()
+                .find(|line| line.contains(label))
+                .unwrap_or_default()
+                .to_owned()
+        };
+        // Running: a spinner and its time still counting; done ✓ and failed ✕ with theirs.
+        let running = row("Explore the parser");
+        assert!(running.contains("1m 1"), "{running}");
+        assert!(
+            !running.contains('✓') && !running.contains('✕'),
+            "{running}"
+        );
+        assert!(
+            row("Run the tests").contains("✓") && row("Run the tests").contains("1m 10s"),
+            "{shown}"
+        );
+        assert!(row("Lint").contains("✕"), "{shown}");
     }
 
     #[tokio::test]

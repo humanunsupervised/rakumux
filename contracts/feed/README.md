@@ -11,8 +11,8 @@ conformance tests, not an HTTP server, database or local runtime.
 | Route | Request | Success |
 |---|---|---|
 | `POST /api/v1/feed/entries` | [upload](upload.schema.json) | [accepted](accepted.schema.json) |
-| `GET /api/v1/feed?after=SEQ&limit=N` | query only | [page](page.schema.json), increasing seq |
-| `GET /api/v1/feed?before=SEQ&limit=N`, `GET /api/v1/feed?limit=N` | query only | [page](page.schema.json), decreasing seq |
+| `GET /api/v1/feed?after=SEQ&limit=N[&subagents=1]` | query only | [page](page.schema.json), increasing seq |
+| `GET /api/v1/feed?before=SEQ&limit=N[&subagents=1]`, `GET /api/v1/feed?limit=N` | query only | [page](page.schema.json), decreasing seq |
 | `POST /api/v1/feed/messages` | [chat-upload](chat-upload.schema.json) | [chat-accepted](chat-accepted.schema.json) |
 | `GET /api/v1/feed/turn?entry=ID[&after=POSITION]` | query only | [turn](turn.schema.json), increasing position |
 | `POST /api/v1/feed/replies` | [reply-upload](reply-upload.schema.json) | [reply](reply.schema.json) |
