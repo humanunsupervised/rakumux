@@ -639,6 +639,7 @@ impl App {
         if let Some(id) = self.detail.session_id().cloned() {
             self.touch(&id);
         }
+        self.mark_feed_session_read();
         self.sync_terminal_size();
     }
 

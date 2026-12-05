@@ -499,6 +499,24 @@ impl FeedStore {
         self.reconcile_selection_after_move(before_index);
     }
 
+    /// The user is in session `session_id` on `machine`, reading it: its cards so far are read
+    /// (and the cards of turns that finish while they're in it, as this is called again).
+    pub fn mark_session_read(&mut self, machine: &str, session_id: &str) {
+        let keys: Vec<String> = self
+            .all_cards()
+            .into_iter()
+            .filter(|card| card.machine() == machine && card.session_id() == session_id)
+            .map(|card| card.key())
+            .filter(|key| !self.read_keys.contains(key))
+            .collect();
+        if keys.is_empty() {
+            return;
+        }
+        let before_index = self.selected_index();
+        self.read_keys.extend(keys);
+        self.reconcile_selection_after_move(before_index);
+    }
+
     /// Mark `key` as unread and keep selection smoothly positioned in the active deck.
     pub fn mark_unread(&mut self, key: &str) {
         let before_index = self.selected_index();

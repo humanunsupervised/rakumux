@@ -103,7 +103,9 @@ new-session flow, and code boundaries.
   capped at 500, filtered via `open_sessions` (`sync_feed_open_sessions`) to currently open
   (`SessionStatus::Live`), non-heartbeat (`run_session().is_none()`) sessions, deduplicated to the
   latest card per `(machine, session_id)` in `latest_cards()`,
-  partitioned into `CatchupFilter::Unread` and `CatchupFilter::Read` via `read_keys`,
+  partitioned into `CatchupFilter::Unread` and `CatchupFilter::Read` via `read_keys` (a card
+  marked read, or one of the session the user is in: `mark_feed_session_read` in session mode, on
+  going in and after every event, so a turn that finishes while they're in it is read too),
   the selection kept by card key, the card body's `scroll` (rows up from the bottom; `0` anchors
   at the bottom so cards open showing the end of the latest response), the service's generation and revision,
   and the ids that were on screen: `mark_seen`, `unseen` counts the rest that finished after the

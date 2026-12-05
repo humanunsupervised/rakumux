@@ -22,7 +22,7 @@ use super::{Card, CatchupFilter};
 use crate::app::drawer::Panel;
 use crate::app::left::LeftTab;
 use crate::app::runtime::AppEvent;
-use crate::app::types::AccountStatus;
+use crate::app::types::{AccountStatus, Focus};
 use crate::app::{App, DividerState};
 use crate::layout::{self, PaneSizes};
 
@@ -415,6 +415,24 @@ impl App {
             })
             .collect();
         self.feed.set_open_sessions(open);
+        self.mark_feed_session_read();
+    }
+
+    /// The session the user is in (session mode) is read: its Catchup cards move to Read.
+    pub fn mark_feed_session_read(&mut self) {
+        if self.focus != Focus::Session {
+            return;
+        }
+        let Some(id) = self.detail.session_id() else {
+            return;
+        };
+        let machine = self
+            .list
+            .get_anywhere(id)
+            .and_then(|session| session.machine.as_ref())
+            .map_or_else(|| self.feed.machine().to_owned(), |m| m.name.clone());
+        let session_id = id.as_str().to_owned();
+        self.feed.mark_session_read(&machine, &session_id);
     }
 
     /// The selected card's session when it runs here: what the footer

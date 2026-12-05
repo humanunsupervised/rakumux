@@ -684,6 +684,48 @@ async fn enter_reads_a_reply_in_the_pane_and_again_goes_into_its_session() {
     assert!(h.app.feed_has_keys());
 }
 
+/// Reading a session (going into it) marks its Catchup cards read, and the cards of turns that
+/// finish while the user is in it; a turn that finishes after they left stays unread.
+#[tokio::test]
+async fn going_into_a_session_marks_its_catchup_cards_read() {
+    let (mut h, account) = feed_harness(FakeAccount::with_feed(), SessionLayout::Sidebar);
+    account.queue_feed(page(
+        1,
+        2,
+        vec![
+            entry("EA", "A", 2_000, Some(2)),
+            entry("EB", "B", 1_000, Some(1)),
+        ],
+        false,
+    ));
+    show_feed(&mut h).await;
+    assert_eq!(h.app.feed.unread_count(), 2);
+    // Esc back to the sessions, then into B.
+    h.press(KeyCode::Esc).await;
+    h.app
+        .go_into(session_core::ids::SessionId::from_string("B"));
+    h.app.process_pending();
+    assert_eq!(h.app.focus, Focus::Session);
+    assert_eq!(h.selected().as_deref(), Some("B"));
+    assert_eq!(h.app.feed.unread_count(), 1, "B's card is read");
+    assert_eq!(h.app.feed.read_count(), 1);
+    assert_eq!(card_ids(&h.app.feed), ["EA"]);
+
+    // B's next turn finishes while the user is in it: read too.
+    account.queue_feed(page(1, 3, vec![entry("EB2", "B", 3_000, Some(3))], false));
+    tick(&mut h, Duration::from_secs(11));
+    assert!(ids(&h.app.feed).contains(&"EB2"), "the page arrived");
+    assert_eq!(h.app.feed.unread_count(), 1);
+    assert_eq!(card_ids(&h.app.feed), ["EA"]);
+
+    // Back in Rakumux mode, a turn that finishes is unread.
+    h.rakumux().await;
+    account.queue_feed(page(1, 4, vec![entry("EB3", "B", 4_000, Some(4))], false));
+    tick(&mut h, Duration::from_secs(30));
+    assert!(ids(&h.app.feed).contains(&"EB3"), "the page arrived");
+    assert_eq!(h.app.feed.unread_count(), 2);
+}
+
 #[tokio::test]
 async fn catchup_only_shows_currently_open_non_heartbeat_sessions() {
     use session_core::heartbeat::{HeartbeatRunParent, HeartbeatRunRef};

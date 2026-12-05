@@ -3060,9 +3060,12 @@ mod tests {
         assert_eq!(h.selected().as_deref(), Some("B"));
         assert_eq!(h.app.list.workspace_view(), &crate::app::WorkspaceView::All);
         assert!(h.app.feed_shown());
+        // Going into it read its card: it's under Read now.
+        assert_eq!(h.app.feed.read_count(), 1);
         // Narrow, the workspace's name is cut before the session's goes.
         h.app.resize(40, 30);
         h.rakumux().await;
+        h.app.feed.set_filter(crate::app::feed::CatchupFilter::Read);
         let phone = render(&mut h.app, 40, 30);
         assert!(phone.contains("› docs"), "{phone}");
     }
