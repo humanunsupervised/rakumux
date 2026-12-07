@@ -836,3 +836,65 @@ fn an_agent_runs_more_sessions_at_once_than_the_old_limits_allowed() {
         "{info}"
     );
 }
+
+#[test]
+fn an_agent_deletes_the_sessions_it_started_and_theirs_only() {
+    let stack = Stack::new();
+    let here = stack.folder("here");
+    let mut user = stack.user();
+    let driver = shell(
+        &mut user,
+        &here,
+        "driver",
+        &["echo TOKEN=$RAKUMUX_SESSION_TOKEN"],
+    );
+    let users = shell(&mut user, &here, "users", &[]);
+    let token = session_token(&mut user, &driver);
+    let mut agent = stack.inside(&driver, &token);
+
+    // A session it starts, and one that session starts.
+    let result = agent.call(
+        "create_session",
+        json!({"name": "helper", "command": ["bash", "--norc", "--noprofile"],
+               "startup_commands": ["echo TOKEN=$RAKUMUX_SESSION_TOKEN"]}),
+    );
+    assert_eq!(result["isError"], false, "{result}");
+    let helper = result["structuredContent"]["session"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let helper_token = session_token(&mut user, &helper);
+    let mut nested = stack.inside(&helper, &helper_token);
+    let result = nested.call(
+        "create_session",
+        json!({"name": "grandchild", "command": ["bash", "--norc", "--noprofile"]}),
+    );
+    assert_eq!(result["isError"], false, "{result}");
+
+    // Never the user's sessions, nor itself.
+    for session in [users.as_str(), driver.as_str()] {
+        let result = agent.call("delete_session", json!({"session": session}));
+        assert_eq!(result["isError"], true, "{session}: {result}");
+        assert_eq!(
+            result["structuredContent"]["error"]["code"], "permission_denied",
+            "{session}: {result}"
+        );
+    }
+    // Nor the session that started it.
+    let result = nested.call("delete_session", json!({"session": driver}));
+    assert_eq!(
+        result["structuredContent"]["error"]["code"], "permission_denied",
+        "{result}"
+    );
+
+    // Its session's session, then its own: out of the list.
+    for name in ["grandchild", "helper"] {
+        let result = agent.call("delete_session", json!({"session": name}));
+        assert_eq!(result["isError"], false, "{name}: {result}");
+        assert_eq!(result["structuredContent"]["deleted"], true, "{result}");
+    }
+    let result = user.call("list_sessions", json!({"folder": here}));
+    let mut left = names(&result);
+    left.sort();
+    assert_eq!(left, ["driver", "users"], "{result}");
+}

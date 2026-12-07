@@ -347,7 +347,8 @@ paths:
         A daemon with the session history keeps it there, with its saved
         scrollback, for 90 days (`rakumux history`, `rakumux restore`); an
         older one removes it. Sessions it created stay (without a parent).
-        User callers only (session callers get 403).
+        A session caller may delete only the sessions it created, or those
+        they created, never itself (else 403).
       responses:
         "204": { description: Deleted. }
         "401": { $ref: "#/components/responses/Unauthenticated" }

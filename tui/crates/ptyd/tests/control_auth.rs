@@ -359,6 +359,7 @@ fn session_caller_permission_matrix() {
         Request::SessionDelete {
             id: other.id.clone(),
         },
+        Request::SessionDelete { id: my_id.clone() },
         Request::SessionRename {
             id: other.id.clone(),
             name: "hijacked".into(),
@@ -716,7 +717,11 @@ fn audit_records_mutations_and_denials_but_not_reads() {
         201,
         "detail is clipped to 200 chars"
     );
-    assert!(rows[4].detail.as_deref().unwrap().contains("user clients"));
+    assert!(rows[4]
+        .detail
+        .as_deref()
+        .unwrap()
+        .contains("only the sessions it started"));
     assert_eq!(rows[5].target.as_deref(), Some("MISSING"));
 }
 

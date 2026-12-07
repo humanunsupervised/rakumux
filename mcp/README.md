@@ -35,6 +35,7 @@ A session's **folder** is the directory it was started in (a repository, a workt
 | `send_keys` | Press `keys` in order (a character or a named key: `enter`, `esc`, `down`, `ctrl+c`, `shift+tab`, …), then type `text`; no Enter unless a key says so. For answering what an agent asks, or interrupting | destructive |
 | `wait_for_session` | Until `settled` (default: its agent finished, waits, asks something, or the session ended), `working`, `blocked`, `idle`, `exited`, `reported` or `output` (`pattern` on its screen); `timeout_seconds` (default 60, at most 600), then `matched: false` | read-only |
 | `kill_session` | End the session's program; it stays, `exited` | destructive |
+| `delete_session` | Delete the session: its program ends and it goes into the user's session history (90 days); inside a session only those it started, or theirs | destructive |
 | `revive_session` | Start an exited or dead session again with its resume command (an agent continues its conversation) | |
 | `list_heartbeats` | Heartbeats (tasks Rakumux runs on a clock), `folder` narrows; prompts under `untrusted` | read-only |
 | `create_heartbeat` | Save a task to run on a schedule: `prompt`, `schedule` (`{"kind": "every", "minutes": 30}`, `{"kind": "daily", "at": "09:00"}`, `{"kind": "weekdays", "days": ["mon"], "at": "09:00"}`), `folder?`, `name?`, `agent?`, `command?`. It's on at once | creates |
@@ -97,7 +98,8 @@ When `RAKUMUX_SESSION_ID` and `RAKUMUX_SESSION_TOKEN` are both set (Rakumux sets
 every session), the server sends them to the API as `X-Rakumux-Session-Id` /
 `X-Rakumux-Session-Token`, so the daemon treats the agent as that session: it reaches every
 folder, may read, list and wait on any session, drive any other session (`send_prompt`,
-`send_keys`, `kill_session`, `revive_session`) but never its own, create sessions in any folder
+`send_keys`, `kill_session`, `revive_session`) but never its own, delete the sessions it
+started (or theirs: delete theirs first), create sessions in any folder
 (nesting 2 deep and 10 creates a minute, against a runaway; how many run at once isn't limited;
 beyond that `limit_exceeded`), rename only itself, and make, rename and delete workspaces and
 move any session of this machine between them. What it

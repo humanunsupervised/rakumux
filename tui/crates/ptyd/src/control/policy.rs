@@ -227,7 +227,11 @@ pub(crate) fn authorize(
             Err(denied(op, "folders are managed by the user"))
         }
         Op::ReplyCapture | Op::ReplyList => Err(denied(op, "agent replies are for user clients")),
-        Op::Delete => Err(denied(op, "deleting sessions is for user clients")),
+        // Only those it started, or theirs: the service checks.
+        Op::Delete => match on_self {
+            true => Err(denied(op, "a session doesn't delete itself")),
+            false => Ok(()),
+        },
         Op::Attach => Err(denied(op, "attaching to a terminal is for user clients")),
     }
 }
@@ -349,7 +353,10 @@ mod tests {
                     | Op::SessionWorkspace
             );
             let self_only = matches!(op, Op::Report | Op::Touch | Op::Rename | Op::Pin);
-            let drives = matches!(op, Op::Send | Op::Submit | Op::Kill | Op::Revive);
+            let drives = matches!(
+                op,
+                Op::Send | Op::Submit | Op::Kill | Op::Revive | Op::Delete
+            );
             assert_eq!(on_self.is_ok(), anywhere || self_only, "{op:?} on self");
             assert_eq!(on_other.is_ok(), anywhere || drives, "{op:?} on other");
             for result in [on_self, on_other] {
@@ -364,13 +371,7 @@ mod tests {
             "{}",
             error.message
         );
-        for op in [
-            Op::Pin,
-            Op::ProjectAdd,
-            Op::ProjectRemove,
-            Op::Delete,
-            Op::Attach,
-        ] {
+        for op in [Op::Pin, Op::ProjectAdd, Op::ProjectRemove, Op::Attach] {
             assert_eq!(
                 authorize(&me, op, None).unwrap_err().code,
                 ErrorCode::PermissionDenied,

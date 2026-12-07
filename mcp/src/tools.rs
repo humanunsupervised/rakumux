@@ -436,6 +436,37 @@ pub fn catalogue() -> Vec<ToolSpec> {
             mutating: true,
         },
         ToolSpec {
+            name: "delete_session",
+            title: "Delete a Rakumux session",
+            description: "Delete a Rakumux session: its program ends and it leaves the session \
+                list, into the user's session history (90 days, where the user can restore it). \
+                Use it to clean up sessions you started once their work is done, instead of \
+                leaving them `exited`. Inside a session you may delete only the sessions you \
+                started, or those they started (else permission_denied), never your own; delete \
+                a session's own sessions before it, as they're no longer counted as yours once \
+                it's gone.",
+            input_schema: object(
+                json!({
+                    "session": {"type": "string", "minLength": 1, "description": "Session id or name."},
+                    "folder": folder_input("Folder path or name, to look a name up in."),
+                    "project": project_alias()
+                }),
+                &["session"],
+            ),
+            output_schema: object(
+                json!({
+                    "session_id": {"type": "string"},
+                    "name": {"type": "string"},
+                    "deleted": {"type": "boolean", "const": true}
+                }),
+                &["session_id", "name", "deleted"],
+            ),
+            read_only: false,
+            destructive: true,
+            idempotent: false,
+            mutating: true,
+        },
+        ToolSpec {
             name: "revive_session",
             title: "Revive a Rakumux session",
             description: "Start an exited or dead Rakumux session again: a new terminal in its \
@@ -735,6 +766,10 @@ pub async fn call(api: &Api<'_>, name: &str, args: Map<String, Value>) -> Option
             Ok(args) => kill_session(api, args).await,
             Err(error) => Err(error),
         },
+        "delete_session" => match parse(args) {
+            Ok(args) => delete_session(api, args).await,
+            Err(error) => Err(error),
+        },
         "revive_session" => match parse(args) {
             Ok(args) => revive_session(api, args).await,
             Err(error) => Err(error),
@@ -889,7 +924,7 @@ struct WaitArgs {
     timeout_seconds: Option<u64>,
 }
 
-/// `kill_session` and `revive_session`.
+/// `kill_session`, `delete_session` and `revive_session`.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SessionArgs {
@@ -1277,6 +1312,22 @@ async fn kill_session(api: &Api<'_>, args: SessionArgs) -> Result<ToolOutcome, T
     );
     Ok(ToolOutcome::ok(
         json!({ "session_id": session.id, "name": name, "killed": true }),
+        text,
+    ))
+}
+
+async fn delete_session(api: &Api<'_>, args: SessionArgs) -> Result<ToolOutcome, ToolError> {
+    let folder = folder_arg(args.folder, args.project)?;
+    let session = find_one(api, &args.session, folder.as_deref()).await?;
+    api.delete(&format!("/v1/sessions/{}", session.id)).await?;
+    let name = untrusted::inline(&session.name, 128);
+    let text = format!(
+        "Deleted session {} ({}). It is in the user's session history.",
+        render::quote(&name),
+        session.id
+    );
+    Ok(ToolOutcome::ok(
+        json!({ "session_id": session.id, "name": name, "deleted": true }),
         text,
     ))
 }
@@ -2083,6 +2134,7 @@ mod tests {
                 "send_keys",
                 "wait_for_session",
                 "kill_session",
+                "delete_session",
                 "revive_session",
                 "list_heartbeats",
                 "create_heartbeat",

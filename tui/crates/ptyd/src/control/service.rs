@@ -1470,6 +1470,25 @@ impl Inner {
     fn delete(&self, caller: &Caller, id: &SessionId) -> Result<Response, ApiError> {
         let mut state = self.lock();
         let record = self.target(&state, caller, Op::Delete, id)?;
+        if let CallerInfo::Session { id: self_id, .. } = &caller.info {
+            if !started_by(registry(&state.registry)?, &record, self_id)? {
+                let error = ApiError::new(
+                    ErrorCode::PermissionDenied,
+                    "session.delete is not allowed from inside a session: a session deletes \
+                     only the sessions it started, or those started by them",
+                );
+                self.audit(
+                    &state,
+                    caller,
+                    Op::Delete,
+                    Some(&record.scope),
+                    Some(id),
+                    Decision::Denied,
+                    Some(error.message.clone()),
+                );
+                return Err(error);
+            }
+        }
         let result = self.delete_session(&mut state, &record);
         self.audit_outcome(
             &state,
@@ -4189,6 +4208,28 @@ fn registry(registry: &Option<Registry>) -> Result<&Registry, ApiError> {
 
 fn registry_of(state: &State) -> Result<&Registry, ApiError> {
     registry(&state.registry)
+}
+
+/// Whether `ancestor` started `record`, or started a session that did
+/// (following parent links, which a deleted parent's children lose).
+fn started_by(
+    registry: &Registry,
+    record: &SessionRecord,
+    ancestor: &SessionId,
+) -> Result<bool, ApiError> {
+    let mut parent = record.parent_id.clone();
+    let mut seen = 0;
+    while let Some(id) = parent {
+        if &id == ancestor {
+            return Ok(true);
+        }
+        seen += 1;
+        if seen > 64 {
+            return Ok(false);
+        }
+        parent = registry.get(&id)?.and_then(|parent| parent.parent_id);
+    }
+    Ok(false)
 }
 
 fn own_scope(caller: &Caller) -> Option<&ScopeRoot> {
