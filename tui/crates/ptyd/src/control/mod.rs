@@ -57,14 +57,12 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 
-/// Limits on sessions that sessions create (`LimitExceeded`). Sessions the
-/// user creates don't count against them and aren't limited.
+/// Limits on sessions that sessions create (`LimitExceeded`), against a
+/// runaway: how deep they nest and how fast one makes them. How many run at
+/// once isn't limited. Sessions the user creates don't count against them
+/// and aren't limited.
 #[derive(Debug, Clone)]
 pub struct Limits {
-    /// Running sessions per project that sessions created.
-    pub max_live_per_scope: u32,
-    /// Running sessions one session created.
-    pub max_children_per_parent: u32,
     /// Nesting: a session the user created is at depth 0, one it creates at 1.
     pub max_depth: u8,
     /// Creates per session in any 60 seconds.
@@ -74,8 +72,6 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            max_live_per_scope: 8,
-            max_children_per_parent: 4,
             max_depth: 2,
             max_creates_per_minute: 10,
         }

@@ -1343,8 +1343,8 @@ impl Inner {
         Ok(view)
     }
 
-    /// `Limits` on sessions that `parent` (a session caller) creates in its
-    /// project. User callers have none.
+    /// `Limits` on sessions that `parent` (a session caller) creates: how
+    /// deep they nest and how fast it makes them. User callers have none.
     fn check_create_limits(
         &self,
         state: &mut State,
@@ -1359,38 +1359,6 @@ impl Inner {
                 format!(
                     "sessions created by sessions nest at most {} deep, and this one is already at depth {}",
                     limits.max_depth, parent.depth
-                ),
-            ));
-        }
-        let registry = registry(&state.registry)?;
-        let running = |id: &SessionId| self.running_terminal(state, id).is_some();
-        let children = registry
-            .children(&parent.id)?
-            .iter()
-            .filter(|id| running(id))
-            .count();
-        if children >= limits.max_children_per_parent as usize {
-            return Err(limit_exceeded(
-                "max_children_per_parent",
-                limits.max_children_per_parent,
-                format!(
-                    "this session already has {children} running sessions it created; \
-                     end one before creating another"
-                ),
-            ));
-        }
-        let (records, _) = registry.list(&parent.scope)?;
-        let agent_created = records
-            .iter()
-            .filter(|r| matches!(r.created_by, Creator::Session { .. }) && running(&r.id))
-            .count();
-        if agent_created >= limits.max_live_per_scope as usize {
-            return Err(limit_exceeded(
-                "max_live_per_scope",
-                limits.max_live_per_scope,
-                format!(
-                    "{agent_created} sessions created by sessions are already running in this \
-                     folder; end one before creating another"
                 ),
             ));
         }

@@ -11,10 +11,10 @@ use crate::daemon::{DaemonPool, Identity};
 use crate::dto::{
     CreateHeartbeatBody, CreateSessionBody, FolderList, Health, HeartbeatEnvelope, HeartbeatList,
     InputBody, ReviveSessionBody, RunHeartbeatBody, SessionEnvelope, SessionList, SubmitBody,
-    UpdateHeartbeatBody, UpdateSessionBody, WaitBody,
+    UpdateHeartbeatBody, UpdateSessionBody, WaitBody, WorkspaceBody, WorkspaceEnvelope,
 };
 use crate::error::HttpError;
-use crate::{folders, guard, heartbeats, log, query, sessions, streams};
+use crate::{folders, guard, heartbeats, log, query, sessions, streams, workspaces};
 use hyper::body::HttpBody;
 use hyper::header::{HeaderValue, CONTENT_LENGTH, CONTENT_TYPE};
 use hyper::{Body, Method, Request, Response, StatusCode};
@@ -85,6 +85,9 @@ enum Route {
     HeartbeatRun(String),
     HeartbeatEnable(String),
     HeartbeatPause(String),
+    Workspaces,
+    /// A workspace by id or name (percent-decoded).
+    Workspace(String),
 }
 
 impl Route {
@@ -111,6 +114,10 @@ impl Route {
             ["heartbeats", heartbeat, "run"] => id(heartbeat).map(Route::HeartbeatRun),
             ["heartbeats", heartbeat, "enable"] => id(heartbeat).map(Route::HeartbeatEnable),
             ["heartbeats", heartbeat, "pause"] => id(heartbeat).map(Route::HeartbeatPause),
+            ["workspaces"] => Some(Route::Workspaces),
+            ["workspaces", workspace] => percent_decoded(workspace)
+                .filter(|name| !name.trim().is_empty())
+                .map(Route::Workspace),
             _ => None,
         }
     }
@@ -127,10 +134,11 @@ impl Route {
             | Route::HeartbeatRun(_)
             | Route::HeartbeatEnable(_)
             | Route::HeartbeatPause(_) => &[Method::POST],
-            Route::Sessions | Route::Heartbeats => &[Method::GET, Method::POST],
+            Route::Sessions | Route::Heartbeats | Route::Workspaces => &[Method::GET, Method::POST],
             Route::Session(_) | Route::Heartbeat(_) => {
                 &[Method::GET, Method::PATCH, Method::DELETE]
             }
+            Route::Workspace(_) => &[Method::PATCH, Method::DELETE],
         }
     }
 }
@@ -385,10 +393,57 @@ async fn route(
             .await?;
             json(StatusCode::OK, HeartbeatEnvelope { heartbeat })
         }
+        (Route::Workspaces, Method::GET) => {
+            query::parse_none(query.as_deref())?;
+            let list = call(state, identity, workspaces::list).await?;
+            json(StatusCode::OK, list)
+        }
+        (Route::Workspaces, _) => {
+            query::parse_none(query.as_deref())?;
+            let body: WorkspaceBody = read_json(request).await?;
+            let workspace = call(state, identity, move |api| workspaces::create(api, body)).await?;
+            json(StatusCode::CREATED, WorkspaceEnvelope { workspace })
+        }
+        (Route::Workspace(wanted), Method::DELETE) => {
+            query::parse_none(query.as_deref())?;
+            call(state, identity, move |api| workspaces::delete(api, &wanted)).await?;
+            Ok(no_content())
+        }
+        (Route::Workspace(wanted), _) => {
+            query::parse_none(query.as_deref())?;
+            let body: WorkspaceBody = read_json(request).await?;
+            let workspace = call(state, identity, move |api| {
+                workspaces::rename(api, &wanted, body)
+            })
+            .await?;
+            json(StatusCode::OK, WorkspaceEnvelope { workspace })
+        }
         (Route::Health, _) => Err(HttpError::internal(
             "health is answered before authentication",
         )),
     }
+}
+
+/// A path segment with its `%XX` escapes decoded; `None` when they don't
+/// make UTF-8.
+fn percent_decoded(segment: &str) -> Option<String> {
+    let bytes = segment.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' => {
+                let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
+                out.push(u8::from_str_radix(hex, 16).ok()?);
+                i += 3;
+            }
+            byte => {
+                out.push(byte);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 /// `GET /v1/health`: the API's version and whether the daemon answers
@@ -650,6 +705,24 @@ mod tests {
             Route::parse("/v1/sessions/01J/attach"),
             Some(Route::Attach("01J".into()))
         );
+        assert_eq!(Route::parse("/v1/workspaces"), Some(Route::Workspaces));
+        assert_eq!(
+            Route::parse("/v1/workspaces/Deep%20research%20%C3%A9"),
+            Some(Route::Workspace("Deep research é".into()))
+        );
+        assert_eq!(
+            Route::parse("/v1/workspaces/ws_01J"),
+            Some(Route::Workspace("ws_01J".into()))
+        );
+        for bad in [
+            "/v1/workspaces/%20",
+            "/v1/workspaces/%zz",
+            "/v1/workspaces/%ff",
+            "/v1/workspaces/x/y",
+        ] {
+            assert_eq!(Route::parse(bad), None, "{bad}");
+        }
+        assert!(check_method(&Route::Workspace("x".into()), &Method::GET).is_err());
         for bad in [
             "/",
             "/v1",

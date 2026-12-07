@@ -1,4 +1,5 @@
-//! Session use cases of the API: list (with filters), get, create, rename,
+//! Session use cases of the API: list (with filters), get, create, rename
+//! or move to a workspace,
 //! read, revive, kill, delete, and driving a session (keys, a submitted
 //! line, waiting for it). Each takes the caller's `SessionApi`; the daemon
 //! enforces permissions.
@@ -10,6 +11,7 @@ use crate::dto::{
 use crate::error::HttpError;
 use crate::folders;
 use crate::query::{ContentQuery, ListQuery};
+use crate::workspaces::{self, Wanted};
 use session_core::api::{
     CallerInfo, CreateSession, ErrorCode, ReadRequest, ReviveSession, SendRequest, WaitRequest,
     CAPABILITY_SESSIONS_ALL,
@@ -54,7 +56,13 @@ pub fn list(api: &dyn SessionApi, query: &ListQuery) -> Result<Vec<Session>, Htt
         true => None,
         false => viewer_run(api, &views),
     };
-    Ok(views
+    // `Some(None)`: the sessions in none.
+    let in_workspace = match query.workspace.as_deref().map(Wanted::parse) {
+        None => None,
+        Some(Wanted::None) => Some(None),
+        Some(Wanted::Named(wanted)) => Some(Some(workspaces::resolve(api, &wanted)?.id)),
+    };
+    let mut sessions: Vec<Session> = views
         .into_iter()
         .filter(|view| every || view.listed_by_default(viewer_run.as_ref()))
         .filter(|view| query.name.as_deref().is_none_or(|name| view.name == name))
@@ -63,8 +71,15 @@ pub fn list(api: &dyn SessionApi, query: &ListQuery) -> Result<Vec<Session>, Htt
                 .as_deref()
                 .is_none_or(|needle| view.name.to_lowercase().contains(needle))
         })
+        .filter(|view| {
+            in_workspace.as_ref().is_none_or(|wanted| {
+                view.machine.is_none() && view.workspace.as_ref() == wanted.as_ref()
+            })
+        })
         .map(Session::from)
-        .collect())
+        .collect();
+    workspaces::name_sessions(api, &mut sessions);
+    Ok(sessions)
 }
 
 /// The heartbeat run a session caller is or belongs to, when `views` hold
@@ -154,7 +169,15 @@ fn union(
 
 /// `GET /v1/sessions/{id}`.
 pub fn get(api: &dyn SessionApi, id: &SessionId) -> Result<Session, HttpError> {
-    Ok(api.get(id)?.into())
+    Ok(named(api, api.get(id)?))
+}
+
+/// A session with its workspace's name.
+fn named(api: &dyn SessionApi, view: SessionView) -> Session {
+    let mut sessions = [Session::from(view)];
+    workspaces::name_sessions(api, &mut sessions);
+    let [session] = sessions;
+    session
 }
 
 /// `POST /v1/sessions`.
@@ -199,10 +222,30 @@ pub fn update(
     id: &SessionId,
     body: UpdateSessionBody,
 ) -> Result<Session, HttpError> {
-    let name = body
-        .name
-        .ok_or_else(|| HttpError::invalid("nothing to update: pass `name`"))?;
-    Ok(api.rename(id, &name)?.into())
+    if body.name.is_none() && body.workspace.is_none() {
+        return Err(HttpError::invalid(
+            "nothing to update: pass `name` or `workspace`",
+        ));
+    }
+    // The workspace is looked up before anything changes, so an unknown
+    // one renames nothing.
+    let workspace = match body.workspace {
+        None => None,
+        Some(None) => Some(None),
+        Some(Some(wanted)) => match Wanted::parse(&wanted) {
+            Wanted::None => Some(None),
+            Wanted::Named(wanted) => Some(Some(workspaces::resolve(api, &wanted)?.id)),
+        },
+    };
+    let mut view = None;
+    if let Some(name) = body.name {
+        view = Some(api.rename(id, &name)?);
+    }
+    if let Some(workspace) = workspace {
+        view = Some(api.set_workspace(id, workspace.as_ref())?);
+    }
+    let view = view.ok_or_else(|| HttpError::internal("nothing was updated"))?;
+    Ok(named(api, view))
 }
 
 /// `POST /v1/sessions/{id}/revive`: a new terminal for a dead or exited

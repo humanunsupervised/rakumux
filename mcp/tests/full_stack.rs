@@ -502,3 +502,337 @@ fn an_agent_sets_up_changes_and_runs_heartbeats_without_the_users_approval() {
     assert_eq!(refused.code, ErrorCode::PermissionDenied, "{refused:?}");
     assert_eq!(client.heartbeats(None).unwrap().len(), 3);
 }
+
+/// The environment every MCP server of these tests starts with.
+struct Stack {
+    _dir: tempfile::TempDir,
+    layout: Layout,
+    _cleanup: Cleanup,
+    api_bin: String,
+    ptyd_bin: String,
+    home: String,
+}
+
+impl Stack {
+    fn new() -> Self {
+        let api_bin = workspace_binary("rakumux-api", "rakumux-api");
+        let ptyd_bin = workspace_binary("rakumux-ptyd", "rakumux-ptyd");
+        let (dir, layout) = temp_home();
+        Self {
+            home: dir.path().display().to_string(),
+            _cleanup: Cleanup(layout.clone()),
+            layout,
+            _dir: dir,
+            api_bin: api_bin.display().to_string(),
+            ptyd_bin: ptyd_bin.display().to_string(),
+        }
+    }
+
+    fn folder(&self, name: &str) -> std::path::PathBuf {
+        let folder = self.layout.home.parent().unwrap().join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    fn base(&self) -> Vec<(&str, &str)> {
+        vec![
+            ("RAKUMUX_API_BIN", self.api_bin.as_str()),
+            ("RAKUMUX_PTYD_BIN", self.ptyd_bin.as_str()),
+            ("HOME", self.home.as_str()),
+            ("SHELL", "/bin/bash"),
+            ("PS1", "$ "),
+        ]
+    }
+
+    /// An MCP server outside any session: it acts as the user.
+    fn user(&self) -> Mcp {
+        Mcp::initialized(&self.layout, &self.base()).0
+    }
+
+    /// An MCP server as Rakumux starts one inside session `id`.
+    fn inside(&self, id: &str, token: &str) -> Mcp {
+        let mut env = self.base();
+        env.push(("RAKUMUX_SESSION_ID", id));
+        env.push(("RAKUMUX_SESSION_TOKEN", token));
+        Mcp::initialized(&self.layout, &env).0
+    }
+}
+
+/// A bash session made through `mcp`; its id.
+fn shell(mcp: &mut Mcp, folder: &std::path::Path, name: &str, startup: &[&str]) -> String {
+    let result = mcp.call(
+        "create_session",
+        json!({"folder": folder, "name": name, "command": ["bash", "--norc", "--noprofile"],
+               "startup_commands": startup}),
+    );
+    assert_eq!(result["isError"], false, "{result}");
+    result["structuredContent"]["session"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// The names of the sessions a `list_sessions` result holds, sorted.
+fn names(result: &serde_json::Value) -> Vec<String> {
+    let mut names: Vec<String> = result["structuredContent"]["sessions"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{result}"))
+        .iter()
+        .map(|s| s["name"].as_str().unwrap().to_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// Every workspace tool, called by `agent` (a session caller or an agent
+/// conversation bound to one) on sessions the user made in two folders and
+/// on its own: workspaces made, listed, filled across folders (one unknown
+/// session failing alone), listed by, renamed, emptied and deleted.
+fn organise_workspaces(
+    agent: &mut dyn FnMut(&str, serde_json::Value) -> serde_json::Value,
+    me: &str,
+    here_worker: &str,
+) {
+    let result = agent("list_workspaces", json!({}));
+    assert_eq!(result["isError"], false, "{result}");
+    assert_eq!(result["structuredContent"]["count"], 0, "{result}");
+    assert_eq!(
+        result["structuredContent"]["unassigned"]["sessions"], 3,
+        "{result}"
+    );
+
+    let result = agent("create_workspace", json!({"name": "Launch"}));
+    assert_eq!(result["isError"], false, "{result}");
+    let launch = result["structuredContent"]["workspace"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(launch.starts_with("ws_"), "{result}");
+    assert_eq!(result["structuredContent"]["workspace"]["sessions"], 0);
+    let result = agent("create_workspace", json!({"name": "launch"}));
+    assert_eq!(result["isError"], true, "{result}");
+    assert_eq!(
+        result["structuredContent"]["error"]["code"],
+        "invalid_argument"
+    );
+
+    // Three sessions of two folders, by id and by name, itself among them;
+    // an unknown one fails alone.
+    let result = agent(
+        "move_sessions_to_workspace",
+        json!({"sessions": [here_worker, "there-worker", me, "no-such-session"],
+               "workspace": "Launch"}),
+    );
+    assert_eq!(result["isError"], false, "{result}");
+    let moved = &result["structuredContent"];
+    assert_eq!(
+        (moved["moved"].as_u64(), moved["failed"].as_u64()),
+        (Some(3), Some(1))
+    );
+    assert_eq!(moved["workspace"]["id"], launch.as_str());
+    let results = moved["results"].as_array().unwrap();
+    assert!(results[..3].iter().all(|r| r["ok"] == true), "{result}");
+    assert_eq!(results[3]["ok"], false);
+    assert_eq!(results[3]["error"]["code"], "not_found");
+    assert_eq!(results[0]["moved"]["workspace"]["name"], "Launch");
+    assert!(text(&result).contains("Moved 3 of 4 sessions"), "{result}");
+
+    // Listed by workspace across folders, and named in every session.
+    let result = agent("list_sessions", json!({"workspace": "Launch"}));
+    assert_eq!(result["isError"], false, "{result}");
+    assert_eq!(names(&result), ["driver", "here-worker", "there-worker"]);
+    let result = agent("list_sessions", json!({"workspace": launch}));
+    assert_eq!(result["structuredContent"]["count"], 3, "{result}");
+    assert!(
+        text(&result).contains("in workspace \"Launch\""),
+        "{result}"
+    );
+    let result = agent("get_session", json!({"session": "there-worker"}));
+    assert_eq!(
+        result["structuredContent"]["sessions"][0]["workspace"],
+        json!({"id": launch, "name": "Launch"}),
+        "{result}"
+    );
+    let result = agent("list_workspaces", json!({}));
+    assert_eq!(
+        result["structuredContent"]["workspaces"][0]["sessions"], 3,
+        "{result}"
+    );
+    assert_eq!(result["structuredContent"]["unassigned"]["sessions"], 0);
+
+    // Renamed by name; its sessions stay in it.
+    let result = agent(
+        "rename_workspace",
+        json!({"workspace": "launch", "name": "Ship"}),
+    );
+    assert_eq!(result["isError"], false, "{result}");
+    assert_eq!(result["structuredContent"]["previous_name"], "Launch");
+    assert_eq!(result["structuredContent"]["workspace"]["name"], "Ship");
+    assert_eq!(result["structuredContent"]["workspace"]["sessions"], 3);
+
+    // Out of every workspace, and listed among those in none.
+    let result = agent(
+        "move_sessions_to_workspace",
+        json!({"sessions": [here_worker], "workspace": "none"}),
+    );
+    assert_eq!(result["isError"], false, "{result}");
+    assert_eq!(result["structuredContent"]["workspace"], json!(null));
+    let result = agent("list_sessions", json!({"workspace": "none"}));
+    assert_eq!(names(&result), ["here-worker"], "{result}");
+    // An unknown workspace moves nothing.
+    let result = agent(
+        "move_sessions_to_workspace",
+        json!({"sessions": [here_worker], "workspace": "Nowhere"}),
+    );
+    assert_eq!(result["isError"], true, "{result}");
+    assert_eq!(result["structuredContent"]["error"]["code"], "not_found");
+    let result = agent("list_sessions", json!({"workspace": "Nowhere"}));
+    assert_eq!(result["structuredContent"]["error"]["code"], "not_found");
+
+    // Deleted: its sessions are in none, and still there.
+    let result = agent("delete_workspace", json!({"workspace": "Ship"}));
+    assert_eq!(result["isError"], false, "{result}");
+    assert_eq!(result["structuredContent"]["sessions_moved_to_none"], 2);
+    assert!(text(&result).contains("now in no workspace"), "{result}");
+    let result = agent("list_sessions", json!({"workspace": "none"}));
+    assert_eq!(
+        names(&result),
+        ["driver", "here-worker", "there-worker"],
+        "{result}"
+    );
+    let result = agent("list_workspaces", json!({}));
+    assert_eq!(result["structuredContent"]["count"], 0, "{result}");
+    let result = agent("delete_workspace", json!({"workspace": "Ship"}));
+    assert_eq!(result["structuredContent"]["error"]["code"], "not_found");
+}
+
+#[test]
+fn an_agent_in_a_session_organises_any_sessions_into_workspaces() {
+    let stack = Stack::new();
+    let here = stack.folder("here");
+    let there = stack.folder("there");
+    let mut user = stack.user();
+    let driver = shell(
+        &mut user,
+        &here,
+        "driver",
+        &["echo TOKEN=$RAKUMUX_SESSION_TOKEN"],
+    );
+    let here_worker = shell(&mut user, &here, "here-worker", &[]);
+    shell(&mut user, &there, "there-worker", &[]);
+    let token = session_token(&mut user, &driver);
+
+    let mut agent = stack.inside(&driver, &token);
+    let init_tools = agent.request("tools/list", json!({}));
+    let listed: Vec<&str> = init_tools["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    for tool in [
+        "list_workspaces",
+        "create_workspace",
+        "rename_workspace",
+        "delete_workspace",
+        "move_sessions_to_workspace",
+    ] {
+        assert!(listed.contains(&tool), "{tool}: {listed:?}");
+    }
+    organise_workspaces(
+        &mut |tool, arguments| agent.call(tool, arguments),
+        &driver,
+        &here_worker,
+    );
+}
+
+#[test]
+fn an_agent_conversation_bound_to_a_session_organises_workspaces() {
+    let stack = Stack::new();
+    let here = stack.folder("here");
+    let there = stack.folder("there");
+    let mut user = stack.user();
+    let driver = shell(
+        &mut user,
+        &here,
+        "driver",
+        &["echo TOKEN=$RAKUMUX_SESSION_TOKEN"],
+    );
+    let here_worker = shell(&mut user, &here, "here-worker", &[]);
+    shell(&mut user, &there, "there-worker", &[]);
+    let token = session_token(&mut user, &driver);
+    // The OpenCode plugin in `driver` binds its conversation to it.
+    let session = Client::connect(ClientConfig {
+        layout: stack.layout.clone(),
+        client_name: "mcp-test".into(),
+        version: "test".into(),
+        auth: AuthMode::Session {
+            id: SessionId::from_string(driver.as_str()),
+            token,
+        },
+        spawn: false,
+        ptyd_path: None,
+    })
+    .unwrap();
+    session
+        .bind("opencode", &["ses_workspaces".into()])
+        .unwrap();
+
+    // OpenCode 2.x's shared MCP server: no session in its environment, the
+    // conversation in each call.
+    let mut shared = stack.user();
+    let meta = json!({"ai.opencode/sessionID": "ses_workspaces"});
+    let mut agent = |tool: &str, arguments: serde_json::Value| {
+        shared.call_with_meta(tool, arguments, Some(meta.clone()))
+    };
+    // It acts as `driver`: its own folder by default, and itself is self.
+    let result = agent("list_sessions", json!({}));
+    assert_eq!(names(&result), ["driver", "here-worker"], "{result}");
+    let me = result["structuredContent"]["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["name"] == "driver")
+        .unwrap()
+        .clone();
+    assert_eq!(me["is_self"], true, "{result}");
+    organise_workspaces(&mut agent, &driver, &here_worker);
+}
+
+#[test]
+fn an_agent_runs_more_sessions_at_once_than_the_old_limits_allowed() {
+    let stack = Stack::new();
+    let here = stack.folder("here");
+    let mut user = stack.user();
+    let driver = shell(
+        &mut user,
+        &here,
+        "driver",
+        &["echo TOKEN=$RAKUMUX_SESSION_TOKEN"],
+    );
+    let token = session_token(&mut user, &driver);
+    let mut agent = stack.inside(&driver, &token);
+    // Nine running sessions it started, in its own folder: more than the
+    // four per session and eight per folder releases up to 0.1.111 allowed.
+    for n in 0..9 {
+        let result = agent.call(
+            "create_session",
+            json!({"name": format!("helper-{n}"), "command": ["bash", "--norc", "--noprofile"]}),
+        );
+        assert_eq!(result["isError"], false, "helper-{n}: {result}");
+        assert_eq!(result["structuredContent"]["session"]["status"], "live");
+    }
+    let result = agent.call("list_sessions", json!({}));
+    let sessions = result["structuredContent"]["sessions"].as_array().unwrap();
+    let helpers = sessions
+        .iter()
+        .filter(|s| s["created_by"] == format!("session:{driver}") && s["status"] == "live")
+        .count();
+    assert_eq!(helpers, 9, "{result}");
+    // Nesting still stops at two levels below the user's session.
+    let info = agent.call("get_session", json!({"session": "helper-0"}));
+    assert_eq!(
+        info["structuredContent"]["sessions"][0]["depth"], 1,
+        "{info}"
+    );
+}

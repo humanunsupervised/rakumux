@@ -326,6 +326,13 @@ impl Api<'_> {
         parse(&bytes)
     }
 
+    /// A DELETE answered with no body (204).
+    pub async fn delete(&self, path: &str) -> Result<(), ToolError> {
+        self.exchange(Method::DELETE, path, &[], None, REQUEST_TIMEOUT)
+            .await
+            .map(drop)
+    }
+
     pub async fn patch<T: DeserializeOwned>(
         &self,
         path: &str,

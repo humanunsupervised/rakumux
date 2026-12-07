@@ -2,8 +2,8 @@
 //! machine's sessions. `ls` lists them with their sessions' count, `add`
 //! makes one, `rename` renames one, `rm` forgets one (its sessions are then in none), `move` puts a
 //! session in one (made when there's none of that name) or, with `--none`,
-//! in none. Inside a session `ls` works and `move` moves that session
-//! itself; making and forgetting workspaces are the user's.
+//! in none. Inside a session every one of them works too: a session makes,
+//! renames and forgets workspaces and moves any session of this machine.
 
 use std::io::Write;
 

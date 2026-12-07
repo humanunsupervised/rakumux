@@ -37,6 +37,7 @@ pub mod server;
 pub mod sessions;
 pub mod streams;
 pub mod time;
+pub mod workspaces;
 
 /// This build's version. Release builds set `RAKUMUX_VERSION` at compile
 /// time, like the daemon and the `rakumux` binary.

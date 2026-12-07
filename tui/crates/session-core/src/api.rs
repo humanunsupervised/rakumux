@@ -409,24 +409,27 @@ pub enum Request {
     /// Every workspace, oldest first (capability `workspaces`). Answered with
     /// `Workspaces`.
     WorkspaceList,
-    /// User only: a new workspace named `name` (trimmed; unique, else
-    /// `invalid_argument`). Answered with `Workspace`.
+    /// A new workspace named `name` (trimmed; unique, else
+    /// `invalid_argument`). Answered with `Workspace`. Users and sessions
+    /// (older daemons: users only).
     WorkspaceCreate {
         name: String,
     },
-    /// User only: forget a workspace; its sessions are then in none.
+    /// Forget a workspace; its sessions are then in none. Users and
+    /// sessions (older daemons: users only).
     WorkspaceDelete {
         id: WorkspaceId,
     },
-    /// User only (capability `workspaces.rename`): give a workspace another
-    /// name (trimmed; unique, else `invalid_argument`). Answered with
-    /// `Workspace`.
+    /// Capability `workspaces.rename`: give a workspace another name
+    /// (trimmed; unique, else `invalid_argument`). Answered with
+    /// `Workspace`. Users and sessions (older daemons: users only).
     WorkspaceRename {
         id: WorkspaceId,
         name: String,
     },
-    /// User only: put a session in a workspace, or in none. Answered with
-    /// `Session`.
+    /// Put a session of this machine in a workspace, or in none. Answered
+    /// with `Session`. Users, and sessions for any session of this machine
+    /// (older daemons: a session only itself).
     SessionWorkspace {
         id: SessionId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
