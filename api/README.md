@@ -75,8 +75,8 @@ X-Rakumux-Session-Token: $RAKUMUX_SESSION_TOKEN
 so the daemon's agent policy applies: the session reaches every folder, may read, list and wait
 on any session, **drive** any other session (`input`, `submit`, `kill`, `revive`), create
 sessions in any folder, rename only itself, and make, rename and delete workspaces and move any
-session of this machine between them; it never drives itself, may delete (`DELETE /v1/sessions/{id}`) only the
-sessions it created or theirs, and attaching and the session history stay the user's. Creates are limited against a runaway: nesting 2 deep and 10
+session of this machine between them; it never drives or deletes itself, may delete (`DELETE /v1/sessions/{id}`) any
+other session of this machine, and attaching and the session history stay the user's. Creates are limited against a runaway: nesting 2 deep and 10
 creates a minute (how many run at once isn't); beyond that the answer is 429 `limit_exceeded`,
 with the limit in `details`. Sending only one of the
 two headers is a 400.

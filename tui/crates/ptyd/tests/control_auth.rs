@@ -356,9 +356,6 @@ fn session_caller_permission_matrix() {
             id: my_id.clone(),
             tree: false,
         },
-        Request::SessionDelete {
-            id: other.id.clone(),
-        },
         Request::SessionDelete { id: my_id.clone() },
         Request::SessionRename {
             id: other.id.clone(),
@@ -423,6 +420,42 @@ fn session_caller_permission_matrix() {
         .submits
         .is_empty());
     assert_eq!(h.get(&my_id).name, "me renamed");
+    let err = error(h.handle(&me, Request::SessionDelete { id: my_id.clone() }));
+    assert!(
+        err.message.contains("doesn't delete itself"),
+        "{}",
+        err.message
+    );
+
+    // Deleting any other session: one the user started, into the history.
+    assert!(matches!(
+        h.handle(
+            &me,
+            Request::SessionDelete {
+                id: other.id.clone()
+            }
+        ),
+        session_core::api::Response::Ok
+    ));
+    assert_eq!(
+        error(h.handle(
+            &h.user,
+            Request::SessionGet {
+                id: other.id.clone()
+            }
+        ))
+        .code,
+        ErrorCode::NotFound
+    );
+    assert!(
+        session(h.handle(
+            &h.user,
+            Request::SessionRestore {
+                id: other.id.clone()
+            }
+        ))
+        .id == other.id
+    );
 
     // Report is self-only by construction; users have no self.
     let err = error(h.handle(&h.user, Request::SessionReport(Report::default())));
@@ -679,7 +712,7 @@ fn audit_records_mutations_and_denials_but_not_reads() {
     );
     h.handle(&h.user, Request::SessionGet { id: a.id.clone() });
     let agent = h.session_caller(&a.id);
-    error(h.handle(&agent, Request::SessionDelete { id: b.id.clone() }));
+    error(h.handle(&agent, Request::SessionDelete { id: a.id.clone() }));
     error(h.handle(
         &h.user,
         Request::SessionKill {
@@ -721,7 +754,8 @@ fn audit_records_mutations_and_denials_but_not_reads() {
         .detail
         .as_deref()
         .unwrap()
-        .contains("only the sessions it started"));
+        .contains("doesn't delete itself"));
+    assert_eq!(rows[4].target.as_deref(), Some(a.id.as_str()));
     assert_eq!(rows[5].target.as_deref(), Some("MISSING"));
 }
 

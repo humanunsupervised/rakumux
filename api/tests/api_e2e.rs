@@ -589,7 +589,12 @@ fn session_identity_applies_the_daemon_policy() {
         assert_eq!(reply.code(), "permission_denied");
         assert!(reply.message().contains("doesn't drive itself"), "{route}");
     }
-    // Deleting stays the user's.
+    // It deletes any other session (one the user started, in another
+    // folder), never itself.
+    let reply = api.call_as(&id, &token, "DELETE", &format!("/v1/sessions/{id}"), None);
+    assert_eq!(reply.status, 403, "{:?}", reply.body);
+    assert_eq!(reply.code(), "permission_denied");
+    assert!(reply.message().contains("doesn't delete itself"));
     let reply = api.call_as(
         &id,
         &token,
@@ -597,7 +602,9 @@ fn session_identity_applies_the_daemon_policy() {
         &format!("/v1/sessions/{elsewhere_id}"),
         None,
     );
-    assert_eq!(reply.status, 403, "{:?}", reply.body);
+    assert_eq!(reply.status, 204, "{:?}", reply.body);
+    let reply = api.call("GET", &format!("/v1/sessions/{elsewhere_id}"), None);
+    assert_eq!(reply.status, 404, "{:?}", reply.body);
 
     // A session may rename itself, not others.
     let reply = api.call_as(

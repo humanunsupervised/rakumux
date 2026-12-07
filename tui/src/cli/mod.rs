@@ -342,7 +342,7 @@ fn normalize(path: &Path) -> PathBuf {
 }
 
 /// Find `<name|id>` among the caller's sessions (dead ones included): an
-/// exact id first, then a unique name.
+/// exact id first, then a unique name, then an id in any other folder.
 pub(crate) fn resolve_target(
     api: &dyn SessionApi,
     scope: Option<&ScopeRoot>,
@@ -355,13 +355,12 @@ pub(crate) fn resolve_target(
     let mut named: Vec<SessionView> = sessions.into_iter().filter(|s| s.name == target).collect();
     match named.len() {
         1 => Ok(named.remove(0)),
-        0 => Err(CliError::Api(ApiError::new(
-            ErrorCode::NotFound,
-            match scope {
-                Some(scope) => format!("no session `{target}` in {}", scope.path().display()),
-                None => format!("no session `{target}`"),
-            },
-        ))),
+        0 if looks_like_id(target) => match api.get(&SessionId::from_string(target.to_owned())) {
+            Ok(session) => Ok(session),
+            Err(error) if error.code == ErrorCode::NotFound => Err(no_session(scope, target)),
+            Err(error) => Err(CliError::Api(error)),
+        },
+        0 => Err(no_session(scope, target)),
         n => {
             let ids: Vec<&str> = named.iter().map(|s| s.id.as_str()).collect();
             Err(CliError::invalid(format!(
@@ -370,6 +369,22 @@ pub(crate) fn resolve_target(
             )))
         }
     }
+}
+
+/// Whether `target` could be a session id (a ULID), worth asking for
+/// outside the folder listed.
+fn looks_like_id(target: &str) -> bool {
+    !target.is_empty() && target.chars().all(|c| c.is_ascii_alphanumeric())
+}
+
+fn no_session(scope: Option<&ScopeRoot>, target: &str) -> CliError {
+    CliError::Api(ApiError::new(
+        ErrorCode::NotFound,
+        match scope {
+            Some(scope) => format!("no session `{target}` in {}", scope.path().display()),
+            None => format!("no session `{target}`"),
+        },
+    ))
 }
 
 #[cfg(test)]

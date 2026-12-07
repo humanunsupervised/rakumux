@@ -130,8 +130,8 @@ pub enum Request {
     /// Terminate if running, then take the session out of the list. A
     /// daemon with capability `session.history` keeps its record and saved
     /// output in the session history for [`HISTORY_RETENTION_DAYS`]; an
-    /// older one removes them. A session caller may delete only the
-    /// sessions it created, or those they created, never itself.
+    /// older one removes them. A session caller may delete any other
+    /// session, never itself.
     SessionDelete {
         id: SessionId,
     },

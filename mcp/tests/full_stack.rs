@@ -838,9 +838,10 @@ fn an_agent_runs_more_sessions_at_once_than_the_old_limits_allowed() {
 }
 
 #[test]
-fn an_agent_deletes_the_sessions_it_started_and_theirs_only() {
+fn an_agent_deletes_any_session_but_its_own() {
     let stack = Stack::new();
     let here = stack.folder("here");
+    let elsewhere = stack.folder("elsewhere");
     let mut user = stack.user();
     let driver = shell(
         &mut user,
@@ -848,7 +849,22 @@ fn an_agent_deletes_the_sessions_it_started_and_theirs_only() {
         "driver",
         &["echo TOKEN=$RAKUMUX_SESSION_TOKEN"],
     );
+    // The user's sessions: one in the agent's folder, one in another.
     let users = shell(&mut user, &here, "users", &[]);
+    let away = shell(&mut user, &elsewhere, "away", &[]);
+    // A heartbeat run the user started.
+    let result = user.call(
+        "create_heartbeat",
+        json!({"folder": here, "name": "nightly", "prompt": "Run the tests.",
+               "schedule": {"kind": "daily", "at": "02:00"}, "command": "echo nightly"}),
+    );
+    assert_eq!(result["isError"], false, "{result}");
+    let result = user.call("run_heartbeat", json!({"heartbeat": "nightly"}));
+    assert_eq!(result["isError"], false, "{result}");
+    let run = result["structuredContent"]["session"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     let token = session_token(&mut user, &driver);
     let mut agent = stack.inside(&driver, &token);
 
@@ -871,30 +887,44 @@ fn an_agent_deletes_the_sessions_it_started_and_theirs_only() {
     );
     assert_eq!(result["isError"], false, "{result}");
 
-    // Never the user's sessions, nor itself.
-    for session in [users.as_str(), driver.as_str()] {
-        let result = agent.call("delete_session", json!({"session": session}));
-        assert_eq!(result["isError"], true, "{session}: {result}");
-        assert_eq!(
-            result["structuredContent"]["error"]["code"], "permission_denied",
-            "{session}: {result}"
-        );
-    }
-    // Nor the session that started it.
-    let result = nested.call("delete_session", json!({"session": driver}));
+    // Never itself.
+    let result = agent.call("delete_session", json!({"session": driver}));
+    assert_eq!(result["isError"], true, "{result}");
     assert_eq!(
         result["structuredContent"]["error"]["code"], "permission_denied",
         "{result}"
     );
 
-    // Its session's session, then its own: out of the list.
+    // The user's sessions, here and in another folder, and the run, by id;
+    // then its own session's session, by name, and its own.
+    for session in [users.as_str(), away.as_str(), run.as_str()] {
+        let result = agent.call("delete_session", json!({"session": session}));
+        assert_eq!(result["isError"], false, "{session}: {result}");
+        assert_eq!(result["structuredContent"]["deleted"], true, "{result}");
+        assert_eq!(result["structuredContent"]["session_id"], session);
+    }
     for name in ["grandchild", "helper"] {
         let result = agent.call("delete_session", json!({"session": name}));
         assert_eq!(result["isError"], false, "{name}: {result}");
-        assert_eq!(result["structuredContent"]["deleted"], true, "{result}");
     }
-    let result = user.call("list_sessions", json!({"folder": here}));
-    let mut left = names(&result);
-    left.sort();
-    assert_eq!(left, ["driver", "users"], "{result}");
+    let result = user.call(
+        "list_sessions",
+        json!({"all_folders": true, "run_sessions": true}),
+    );
+    assert_eq!(names(&result), ["driver"], "{result}");
+
+    // Into the session history: the user brings one back.
+    let client = Client::connect(ClientConfig {
+        layout: stack.layout.clone(),
+        client_name: "mcp-test".into(),
+        version: "test".into(),
+        auth: AuthMode::User,
+        spawn: false,
+        ptyd_path: None,
+    })
+    .unwrap();
+    let restored = client
+        .restore(&SessionId::from_string(away.clone()))
+        .unwrap();
+    assert_eq!(restored.name, "away");
 }

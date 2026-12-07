@@ -440,11 +440,10 @@ pub fn catalogue() -> Vec<ToolSpec> {
             title: "Delete a Rakumux session",
             description: "Delete a Rakumux session: its program ends and it leaves the session \
                 list, into the user's session history (90 days, where the user can restore it). \
-                Use it to clean up sessions you started once their work is done, instead of \
-                leaving them `exited`. Inside a session you may delete only the sessions you \
-                started, or those they started (else permission_denied), never your own; delete \
-                a session's own sessions before it, as they're no longer counted as yours once \
-                it's gone.",
+                Any session of this machine, in any folder, live or ended (the user's, a \
+                heartbeat run's, another agent's), but never your own (permission_denied). An id \
+                finds the session in every folder; a name without `folder` is looked up in every \
+                folder and must be unique.",
             input_schema: object(
                 json!({
                     "session": {"type": "string", "minLength": 1, "description": "Session id or name."},

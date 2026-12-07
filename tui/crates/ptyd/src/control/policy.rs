@@ -7,9 +7,10 @@
 //!   create sessions in any folder (within `Limits`, checked by the service),
 //!   bind their agent's conversations to themselves (for `Auth::Delegated`),
 //!   **drive** any other session (send keys, submit text, kill, revive), and
-//!   report/touch/rename/pin **themselves**. A session never drives itself
+//!   report/touch/rename/pin **themselves**, and delete any other session
+//!   (into the session history). A session never drives or deletes itself
 //!   (`PermissionDenied`): its own keys would go into the agent asking.
-//!   Deleting sessions, attaching, answering an agent's question dialog,
+//!   Attaching, answering an agent's question dialog,
 //!   reading an agent's conversation, the session history and managing
 //!   folders stay the user's. Other machines' sessions are the user's alone
 //!   (`Caller::reaches_machines`).
@@ -227,7 +228,7 @@ pub(crate) fn authorize(
             Err(denied(op, "folders are managed by the user"))
         }
         Op::ReplyCapture | Op::ReplyList => Err(denied(op, "agent replies are for user clients")),
-        // Only those it started, or theirs: the service checks.
+        // Any other session of this machine, into the session history.
         Op::Delete => match on_self {
             true => Err(denied(op, "a session doesn't delete itself")),
             false => Ok(()),
