@@ -66,6 +66,8 @@ fn routes_and_parameters_are_documented() {
         "/v1/heartbeats/{id}/run:",
         "/v1/heartbeats/{id}/enable:",
         "/v1/heartbeats/{id}/pause:",
+        "/v1/workspaces:",
+        "/v1/workspaces/{workspace}:",
     ] {
         assert!(SPEC.contains(path), "{path} missing");
     }
@@ -86,6 +88,10 @@ fn routes_and_parameters_are_documented() {
         "operationId: runHeartbeat",
         "operationId: enableHeartbeat",
         "operationId: pauseHeartbeat",
+        "operationId: listWorkspaces",
+        "operationId: createWorkspace",
+        "operationId: renameWorkspace",
+        "operationId: deleteWorkspace",
     ] {
         assert!(SPEC.contains(operation), "{operation} missing");
     }
@@ -97,6 +103,7 @@ fn routes_and_parameters_are_documented() {
         "include_dead",
         "all",
         "run_sessions",
+        "workspace",
         "source",
         "lines",
         "format",
@@ -185,6 +192,10 @@ fn every_json_field_is_documented() {
             id: "hb_1".into(),
             run: 2,
             session_id: "s0".into(),
+        }),
+        workspace: Some(SessionWorkspace {
+            id: "ws_1".into(),
+            name: Some("Launch".into()),
         }),
     };
     assert_documented(
@@ -295,8 +306,24 @@ fn every_json_field_is_documented() {
         "UpdateSession",
         UpdateSessionBody {
             name: Some("n".into()),
+            workspace: Some(Some("Launch".into())),
         },
     );
+    let workspace = Workspace {
+        id: "ws_1".into(),
+        name: "Launch".into(),
+        created_at: "c".into(),
+        sessions: 2,
+    };
+    assert_documented(
+        "WorkspaceList",
+        WorkspaceList {
+            workspaces: vec![workspace.clone()],
+            unassigned: Unassigned { sessions: 1 },
+        },
+    );
+    assert_documented("WorkspaceEnvelope", WorkspaceEnvelope { workspace });
+    assert_documented("WorkspaceName", WorkspaceBody { name: "n".into() });
     assert_documented(
         "Error",
         rakumux_api::error::HttpError::invalid("m")

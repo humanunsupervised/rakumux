@@ -26,8 +26,8 @@ A session's **folder** is the directory it was started in (a repository, a workt
 | Tool | Does | Hints |
 |---|---|---|
 | `list_folders` | Folders that hold sessions, with session counts and git branch | read-only |
-| `list_sessions` | Sessions, filtered by `folder`, exact `name`, name substring `query`, `include_dead`; `run_sessions` adds the sessions heartbeat runs started | read-only |
-| `get_session` | Sessions by id, or every session with a name (`folder` narrows) | read-only |
+| `list_sessions` | Sessions, filtered by `folder`, exact `name`, name substring `query`, `include_dead`, `workspace` (id or name, or `none`; every folder unless `folder` is given); `run_sessions` adds the sessions heartbeat runs started. Each says its `workspace` (`{id, name}`) | read-only |
+| `get_session` | Sessions by id, or every session with a name (`folder` narrows), with their workspace | read-only |
 | `create_session` | Start a session: `folder`, `name?`, `cwd?`, `command?` (argv), `startup_commands?` | creates |
 | `read_session` | A session's screen (`source: "screen"`) or scrollback (`"scrollback"`, `lines`, default 120), capped at `max_bytes` (default 16 KiB) | read-only |
 | `rename_session` | Rename a session (`session`, `name`) | idempotent |
@@ -40,6 +40,11 @@ A session's **folder** is the directory it was started in (a repository, a workt
 | `create_heartbeat` | Save a task to run on a schedule: `prompt`, `schedule` (`{"kind": "every", "minutes": 30}`, `{"kind": "daily", "at": "09:00"}`, `{"kind": "weekdays", "days": ["mon"], "at": "09:00"}`), `folder?`, `name?`, `agent?`, `command?`. It's on at once | creates |
 | `update_heartbeat` | Change one (`heartbeat`: id or name; `name?`, `prompt?`, `schedule?`, `agent?`, `command?`); one being set up turns on once it has its prompt and schedule; a change never pauses one, and one the user paused stays paused | idempotent |
 | `run_heartbeat` | Start a run now, whatever its schedule (`heartbeat`: id or name; `folder?`): the run's session; any heartbeat, paused or not | creates |
+| `list_workspaces` | Workspaces (named groups of this machine's sessions, across folders): id (`ws_…`), name, created time and session count; `unassigned` counts the sessions in none | read-only |
+| `create_workspace` | Make one (`name`: one line of 1–64 characters, unique ignoring case) | creates |
+| `rename_workspace` | Rename one (`workspace`: id or name; `name`); its sessions stay in it | idempotent |
+| `delete_workspace` | Delete one (`workspace`: id or name); its sessions aren't touched: they move to no workspace | destructive |
+| `move_sessions_to_workspace` | Put `sessions` (1–100 ids or names; `folder?` narrows names) in `workspace` (id or name), or out of every workspace with `"none"`; any session of this machine. One result per session (`ok`, the session moved or the error), so one bad id doesn't stop the others | idempotent |
 
 Driving an agent goes `send_prompt` → `wait_for_session` → `read_session`; a `blocked` agent asks
 something, which `read_session` shows and `send_keys` answers. No tool drives the session the
@@ -93,8 +98,9 @@ every session), the server sends them to the API as `X-Rakumux-Session-Id` /
 `X-Rakumux-Session-Token`, so the daemon treats the agent as that session: it reaches every
 folder, may read, list and wait on any session, drive any other session (`send_prompt`,
 `send_keys`, `kill_session`, `revive_session`) but never its own, create sessions in any folder
-(within limits: 4 running sessions it started, nesting 2 deep, 8 running agent-created sessions
-per folder, 10 creates a minute; beyond that `limit_exceeded`), and rename only itself. What it
+(nesting 2 deep and 10 creates a minute, against a runaway; how many run at once isn't limited;
+beyond that `limit_exceeded`), rename only itself, and make, rename and delete workspaces and
+move any session of this machine between them. What it
 does is audited as that session (`session:<id>` in the daemon's audit log). Without either it
 acts as the user. With only one of them it never does: every call that
 isn't for a bound agent conversation (below) is refused (`unauthenticated`), since the server runs
@@ -124,7 +130,8 @@ tagged call is sent with `X-Rakumux-Agent: opencode` and `X-Rakumux-Agent-Conver
 daemon acts as the session that bound the conversation (`Auth::Delegated`; any environment identity
 is ignored, since it may be another session's). When no session bound it (no plugin, or OpenCode
 running outside Rakumux), the call acts as the user; if an environment identity is set, changes
-(`create_session`, `rename_session`) are refused instead, and with half of one, every call is.
+(`create_session`, `rename_session`, the workspace changes, …) are refused instead, and with
+half of one, every call is.
 
 ## Finding the API
 

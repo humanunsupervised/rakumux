@@ -74,10 +74,11 @@ X-Rakumux-Session-Token: $RAKUMUX_SESSION_TOKEN
 (the variables Rakumux sets in every session) the API opens a daemon client **as that session**,
 so the daemon's agent policy applies: the session reaches every folder, may read, list and wait
 on any session, **drive** any other session (`input`, `submit`, `kill`, `revive`), create
-sessions in any folder, and rename only itself; it never drives itself, and deleting, attaching
-and the session history stay the user's. Creates are limited: at most 4 running sessions per creating
-session, nesting 2 deep, 8 running agent-created sessions per folder and 10 creates a minute;
-beyond that the answer is 429 `limit_exceeded`, with the limit in `details`. Sending only one of the
+sessions in any folder, rename only itself, and make, rename and delete workspaces and move any
+session of this machine between them; it never drives itself, and deleting, attaching and the
+session history stay the user's. Creates are limited against a runaway: nesting 2 deep and 10
+creates a minute (how many run at once isn't); beyond that the answer is 429 `limit_exceeded`,
+with the limit in `details`. Sending only one of the
 two headers is a 400.
 
 For agents whose tool calls arrive without the session's environment (OpenCode 2.x runs MCP servers
@@ -99,11 +100,11 @@ absolute directory (`~/` expanded) or the name of a known folder.
 |---|---|
 | `GET /v1/health` | API version, pid, whether the daemon answers and its capabilities. No auth; never starts the daemon. |
 | `GET /v1/folders` | Every folder: `{"folders": [...], "projects": [...]}`. A daemon without the `projects` capability answers 501 `unsupported`. |
-| `GET /v1/sessions?folder=&name=&q=&include_dead=&run_sessions=` | List sessions. `folder` (directory or folder name) may repeat; omitted → the caller's own folder (sessions) or every folder (users; a daemon without `projects` gets a 400 asking for `folder`, with `details.missing = "folder"`). `name` is exact, `q` a case-insensitive substring of the name. The sessions heartbeat runs started (`heartbeat_run`) are left out, but for a session caller of that same run (its session and those it started), unless `run_sessions=true` or an exact `name`. |
+| `GET /v1/sessions?folder=&name=&q=&include_dead=&run_sessions=&workspace=` | List sessions. `folder` (directory or folder name) may repeat; omitted → the caller's own folder (sessions) or every folder (users; a daemon without `projects` gets a 400 asking for `folder`, with `details.missing = "folder"`). `name` is exact, `q` a case-insensitive substring of the name. The sessions heartbeat runs started (`heartbeat_run`) are left out, but for a session caller of that same run (its session and those it started), unless `run_sessions=true` or an exact `name`. `workspace` keeps those in a workspace (its id or name; 404 when there's none) or, with `none`, those in no workspace. Each session says its `workspace` (`{id, name}`; absent for none). |
 | `GET /v1/sessions/{id}` | One session. |
 | `POST /v1/sessions` | Create: `{folder, name?, cwd?, command?: [argv], startup_commands?: [..], cols?, rows?}` → 201 + `Location`. A session caller's session belongs to its heartbeat run when the caller is one or belongs to one (`heartbeat_run`); such a caller naming no `folder` may give a `cwd` in a linked worktree of its folder's repository, which is then the new session's folder (anywhere else outside its folder: 403 `out_of_scope`). |
 | `GET /v1/sessions/{id}/content?source=screen\|scrollback&lines=&format=text\|ansi` | Read the terminal. `scrollback` defaults to the last 200 lines. Output is untrusted (`untrusted: true`). |
-| `PATCH /v1/sessions/{id}` | `{name}` → rename. |
+| `PATCH /v1/sessions/{id}` | `{name?, workspace?}`: rename, and/or move it into a workspace (its id or name) or out of all (`null` or `"none"`). An unknown workspace is a 404 and changes nothing. A session caller renames only itself, and moves any session of this machine. |
 | `GET /v1/sessions?all=true` | Every folder's sessions (the daemon's `sessions.all`, else the union of its folders), most recently active first, without the sessions heartbeat runs started unless `run_sessions=true`. Not with `folder`. |
 | `POST /v1/sessions/{id}/revive` | Revive a dead or exited session (its resume command runs) → 200 `{"session": {...}}`, the same envelope as the other session routes. Optional body `{cols?, rows?}`; a live session is a 400. |
 | `POST /v1/sessions/{id}/kill` | End its program (not the sessions it created) → 204; not live → 409 `session_not_live`. |
@@ -116,6 +117,9 @@ absolute directory (`~/` expanded) or the name of a known folder.
 | `GET /v1/heartbeats/{id}` / `PATCH` / `DELETE` | One heartbeat (`hb_…` or the bare id); change it (`{name?, agent?, command?, prompt?, schedule?, by_agent?}`; an agent's change never pauses it, and turns on one waiting for its agent once complete; one the user paused stays paused); forget it (user only; its runs, and the sessions they started, stay as plain sessions) → 204. |
 | `POST /v1/heartbeats/{id}/run` | Start a run now, whatever its schedule → 201 `{"session": {...}}`. Optional body `{by_agent?}` (kept for compatibility). Any caller runs any heartbeat, paused or not. |
 | `POST /v1/heartbeats/{id}/enable` / `pause` | User only: run it on its schedule / stop → 200 `{"heartbeat": {...}}`. |
+| `GET /v1/workspaces` | Workspaces (named groups of this machine's sessions), oldest first, each with how many sessions are in it, and how many are in none: `{"workspaces": [{id, name, created_at, sessions}], "unassigned": {"sessions"}}`. A daemon without `workspaces` answers 501. |
+| `POST /v1/workspaces` | Make one: `{name}` (one line of 1–64 characters, unique ignoring case) → 201 `{"workspace": {...}}`. |
+| `PATCH /v1/workspaces/{workspace}` / `DELETE` | A workspace by id (`ws_…`) or name (percent-encoded): rename it (`{name}`; its sessions stay in it) → 200 `{"workspace": {...}}`; delete it (its sessions are then in none) → 204. Users and sessions alike. |
 | `GET /v1/events` (WebSocket) | Session events of every folder. |
 | `GET /v1/sessions/{id}/attach?role=observer\|controller&cols=&rows=` (WebSocket) | The live terminal. `cols`/`rows` are required for a controller. |
 

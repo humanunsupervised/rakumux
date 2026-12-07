@@ -48,8 +48,10 @@ info:
     a Rakumux session) it acts as that session and the daemon applies its
     agent policy: it reaches every folder, reads, waits on and drives any
     other session (input, submit, kill, revive), creates sessions in any
-    folder within limits, and renames only itself; never drives itself, and
-    deleting, attaching and the session history stay the user's. With
+    folder (nesting at most 2 deep, 10 a minute), renames only itself, and
+    makes, renames and deletes workspaces and moves any session of this
+    machine between them; never drives itself, and deleting, attaching and
+    the session history stay the user's. With
     both `X-Rakumux-Agent` and `X-Rakumux-Agent-Conversation` instead
     (for agents whose tool calls don't carry the session's environment, such
     as OpenCode 2.x) it acts as the running session that bound that
@@ -106,6 +108,7 @@ tags:
   - name: sessions
   - name: streams
   - name: heartbeats
+  - name: workspaces
 paths:
   /v1/health:
     get:
@@ -192,7 +195,8 @@ paths:
         `folder`), most recently active first. The sessions heartbeat runs
         started (`heartbeat_run`) are left out, but for a session caller's own
         run's (the run's session and those it started see them), unless
-        `run_sessions=true` or an exact `name` asks for them.
+        `run_sessions=true` or an exact `name` asks for them. `workspace`
+        keeps those in one workspace, or in none.
       parameters:
         - name: all
           in: query
@@ -236,6 +240,13 @@ paths:
             Also the sessions heartbeat runs started (`heartbeat_run`), which the
             list otherwise leaves out.
           schema: { type: boolean, default: false }
+        - name: workspace
+          in: query
+          description: >
+            Only the sessions in this workspace (its id, `ws_…`, or its name;
+            404 when there's none), or `none` for those in no workspace. It
+            narrows the folders listed: with `all=true`, every folder's.
+          schema: { type: string }
       responses:
         "200":
           description: Matching sessions.
@@ -303,7 +314,12 @@ paths:
     patch:
       tags: [sessions]
       operationId: updateSession
-      summary: Change a session. v1 supports renaming.
+      summary: Rename a session, or move it to a workspace.
+      description: >
+        `name` renames it; `workspace` puts it in a workspace (id or name) or,
+        with `null` or `none`, in none. Session callers rename only
+        themselves, and move any session of this machine. An unknown
+        workspace is 404, and then nothing changes.
       requestBody:
         required: true
         content:
@@ -845,6 +861,94 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "503": { $ref: "#/components/responses/DaemonUnavailable" }
+  /v1/workspaces:
+    parameters:
+      - $ref: "#/components/parameters/SessionIdentityId"
+      - $ref: "#/components/parameters/SessionIdentityToken"
+      - $ref: "#/components/parameters/AgentIdentityKind"
+      - $ref: "#/components/parameters/AgentIdentityConversation"
+    get:
+      tags: [workspaces]
+      operationId: listWorkspaces
+      summary: Every workspace, with how many sessions are in each and in none.
+      description: >
+        Workspaces are named groups of this machine's sessions (the daemon's
+        `workspaces` capability; 501 without it). Users and sessions alike
+        list, make, rename and delete them, and move any session of this
+        machine between them (`PATCH /v1/sessions/{id}` with `workspace`).
+      responses:
+        "200":
+          description: The workspaces, oldest first.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceList" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "501": { $ref: "#/components/responses/Unsupported" }
+        "503": { $ref: "#/components/responses/DaemonUnavailable" }
+    post:
+      tags: [workspaces]
+      operationId: createWorkspace
+      summary: Make a workspace.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkspaceName" }
+            example: { name: Launch }
+      responses:
+        "201":
+          description: Made, with no sessions.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceEnvelope" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/LimitExceeded" }
+        "501": { $ref: "#/components/responses/Unsupported" }
+        "503": { $ref: "#/components/responses/DaemonUnavailable" }
+  /v1/workspaces/{workspace}:
+    parameters:
+      - name: workspace
+        in: path
+        required: true
+        description: The workspace's id (`ws_…`) or name (percent-encoded).
+        schema: { type: string }
+      - $ref: "#/components/parameters/SessionIdentityId"
+      - $ref: "#/components/parameters/SessionIdentityToken"
+      - $ref: "#/components/parameters/AgentIdentityKind"
+      - $ref: "#/components/parameters/AgentIdentityConversation"
+    patch:
+      tags: [workspaces]
+      operationId: renameWorkspace
+      summary: Give a workspace another name; its sessions stay in it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkspaceName" }
+      responses:
+        "200":
+          description: The renamed workspace.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceEnvelope" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/DaemonUnavailable" }
+    delete:
+      tags: [workspaces]
+      operationId: deleteWorkspace
+      summary: Delete a workspace; its sessions are then in none.
+      responses:
+        "204": { description: Deleted. }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/DaemonUnavailable" }
 components:
   securitySchemes:
     bearer:
@@ -932,9 +1036,9 @@ components:
     LimitExceeded:
       description: >
         `limit_exceeded`: a session creating sessions reached one of the
-        daemon's limits; `details.limit` names it (`max_children_per_parent`,
-        `max_depth`, `max_live_per_scope`, `max_creates_per_minute`, or
-        `max_heartbeats` for a fifty-first heartbeat) and
+        daemon's limits; `details.limit` names it (`max_depth`,
+        `max_creates_per_minute`, `max_heartbeats` for a fifty-first
+        heartbeat, or `workspaces` for a hundred-and-first workspace) and
         `details.max` gives its value.
       content:
         application/json:
@@ -1142,6 +1246,13 @@ components:
             id: { type: string, description: The heartbeat's id (`hb_…`). }
             run: { type: integer, description: The run's number. }
             session_id: { type: string, description: The run's own session. }
+        workspace:
+          type: object
+          description: The workspace the session is in; absent for none.
+          required: [id]
+          properties:
+            id: { type: string, description: The workspace's id (`ws_…`). }
+            name: { type: string, description: "Its name; absent when the daemon couldn't say." }
     Git:
       type: object
       required: [repo_root]
@@ -1275,9 +1386,48 @@ components:
     UpdateSession:
       type: object
       additionalProperties: false
+      minProperties: 1
+      properties:
+        name: { type: string, description: "New name, unique within the folder." }
+        workspace:
+          type: [string, "null"]
+          description: >
+            The workspace to put it in (its id or name), or `null` / `none` for
+            none. Absent leaves it where it is.
+    WorkspaceList:
+      type: object
+      required: [workspaces, unassigned]
+      properties:
+        workspaces:
+          type: array
+          description: Oldest first.
+          items: { $ref: "#/components/schemas/Workspace" }
+        unassigned:
+          type: object
+          description: The sessions in no workspace.
+          required: [sessions]
+          properties:
+            sessions: { type: integer }
+    WorkspaceEnvelope:
+      type: object
+      required: [workspace]
+      properties:
+        workspace: { $ref: "#/components/schemas/Workspace" }
+    Workspace:
+      type: object
+      description: A named group of this machine's sessions. A session is in one or in none.
+      required: [id, name, created_at, sessions]
+      properties:
+        id: { type: string, description: "`ws_` and an opaque id." }
+        name: { type: string, description: "One line of 1 to 64 characters, unique on the machine ignoring case." }
+        created_at: { type: string, format: date-time }
+        sessions: { type: integer, description: "Sessions in it, ended ones too (not other machines')." }
+    WorkspaceName:
+      type: object
+      additionalProperties: false
       required: [name]
       properties:
-        name: { type: string, description: New name, unique within the folder. }
+        name: { type: string, description: "One line of 1 to 64 characters, unique on the machine ignoring case." }
     Content:
       type: object
       required: [session_id, source, format, text, rows, cols, cursor, truncated, untrusted]

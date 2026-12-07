@@ -16,9 +16,9 @@
 //! - Heartbeats: session callers list, read, create and change them in any
 //!   folder and run any one now (the service decides when one an agent
 //!   made turns on); enabling, pausing and deleting one are the user's.
-//! - Workspaces: session callers list them and move themselves between them
-//!   (the sessions they create start in theirs); making and forgetting one
-//!   are the user's.
+//! - Workspaces: session callers list, make, rename and forget them, and
+//!   move any session of this machine into one or out of all of them (the
+//!   sessions they create start in theirs).
 
 use crate::control_api::Caller;
 use session_core::api::{ApiError, CallerInfo, ErrorCode};
@@ -195,11 +195,13 @@ pub(crate) fn authorize(
         Op::Create => Ok(()),
         // Binds conversations to the caller itself (the service checks).
         Op::Bind => Ok(()),
-        Op::WorkspaceList => Ok(()),
-        Op::WorkspaceCreate | Op::WorkspaceDelete | Op::WorkspaceRename => {
-            Err(denied(op, "workspaces are made and forgotten by the user"))
-        }
-        Op::Report | Op::Touch | Op::Rename | Op::Pin | Op::SessionWorkspace => match on_self {
+        // Any session of this machine; other machines' never reach here.
+        Op::WorkspaceList
+        | Op::WorkspaceCreate
+        | Op::WorkspaceDelete
+        | Op::WorkspaceRename
+        | Op::SessionWorkspace => Ok(()),
+        Op::Report | Op::Touch | Op::Rename | Op::Pin => match on_self {
             true => Ok(()),
             false => Err(denied(op, "a session may only do this to itself")),
         },
@@ -256,7 +258,7 @@ mod tests {
         }
     }
 
-    const ALL: [Op; 37] = [
+    const ALL: [Op; 42] = [
         Op::TerminalOpen,
         Op::TerminalAttach,
         Op::Get,
@@ -294,6 +296,11 @@ mod tests {
         Op::HeartbeatEnable,
         Op::HeartbeatDelete,
         Op::HeartbeatRun,
+        Op::WorkspaceList,
+        Op::WorkspaceCreate,
+        Op::WorkspaceDelete,
+        Op::WorkspaceRename,
+        Op::SessionWorkspace,
     ];
 
     #[test]
@@ -335,6 +342,11 @@ mod tests {
                     | Op::HeartbeatCreate
                     | Op::HeartbeatUpdate
                     | Op::HeartbeatRun
+                    | Op::WorkspaceList
+                    | Op::WorkspaceCreate
+                    | Op::WorkspaceDelete
+                    | Op::WorkspaceRename
+                    | Op::SessionWorkspace
             );
             let self_only = matches!(op, Op::Report | Op::Touch | Op::Rename | Op::Pin);
             let drives = matches!(op, Op::Send | Op::Submit | Op::Kill | Op::Revive);

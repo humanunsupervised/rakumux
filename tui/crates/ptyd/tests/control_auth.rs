@@ -1,6 +1,6 @@
 //! Identity, what sessions reach (every folder), the stage-B permission
 //! matrix (agents drive other sessions), sessions creating sessions (and its
-//! limits) and audit.
+//! limits), workspaces and audit.
 
 mod control_common;
 
@@ -493,13 +493,14 @@ fn limit_of(h: &Harness, caller: &ptyd::control_api::Caller, name: &str) -> Stri
 }
 
 #[test]
-fn sessions_that_sessions_create_are_limited() {
+fn sessions_run_as_many_sessions_as_they_create_but_nest_two_deep() {
     let h = Harness::new();
     let first = h.create(Some("first"));
     let a = h.session_caller(&first.id);
 
-    // Four running children per parent; one ending makes room again.
-    let children: Vec<_> = (0..4)
+    // Nine running at once, from one session, in one folder: more than the
+    // four per session and eight per folder earlier releases allowed.
+    let children: Vec<_> = (0..9)
         .map(|i| {
             session(h.handle(
                 &a,
@@ -507,10 +508,13 @@ fn sessions_that_sessions_create_are_limited() {
             ))
         })
         .collect();
-    assert_eq!(limit_of(&h, &a, "a4"), "max_children_per_parent");
-    h.host.exit(&children[0].id, Some(0));
-    h.wait_recorded_exit(&children[0].id);
-    session(h.handle(&a, Request::SessionCreate(agent_create(&h, "a4"))));
+    let running = h
+        .list(false)
+        .into_iter()
+        .filter(|view| view.parent_id.as_ref() == Some(&first.id))
+        .count();
+    assert_eq!(running, 9);
+    assert!(children.iter().all(|child| child.scope == h.scope));
 
     // Two levels deep: a child may create, a grandchild may not.
     let b = h.session_caller(&children[1].id);
@@ -518,17 +522,6 @@ fn sessions_that_sessions_create_are_limited() {
     assert_eq!(grandchild.depth, 2);
     let c = h.session_caller(&grandchild.id);
     assert_eq!(limit_of(&h, &c, "c0"), "max_depth");
-
-    // Eight running sessions created by sessions per project: 5 so far.
-    let second = h.create(Some("second"));
-    let d = h.session_caller(&second.id);
-    for i in 0..3 {
-        session(h.handle(
-            &d,
-            Request::SessionCreate(agent_create(&h, &format!("d{i}"))),
-        ));
-    }
-    assert_eq!(limit_of(&h, &d, "d3"), "max_live_per_scope");
     // The user isn't limited.
     h.create(Some("by the user"));
 
@@ -539,7 +532,7 @@ fn sessions_that_sessions_create_are_limited() {
         ("session.create", "allowed")
     );
     let refused = &rows[rows.len() - 2];
-    assert_eq!(refused.caller, format!("session:{}", second.id));
+    assert_eq!(refused.caller, format!("session:{}", grandchild.id));
     assert_eq!(refused.decision, "denied");
 }
 
@@ -772,4 +765,133 @@ fn activity_only_reports_do_not_fill_the_audit_log() {
     let denied = h.handle(&h.user, Request::SessionReport(Default::default()));
     error(denied);
     assert_eq!(h.audit().len(), before + 2);
+}
+
+fn workspace(response: session_core::api::Response) -> session_core::workspace::Workspace {
+    match response {
+        session_core::api::Response::Workspace { workspace } => workspace,
+        other => panic!("expected a workspace, got {other:?}"),
+    }
+}
+
+fn move_to(id: &SessionId, workspace: Option<&session_core::ids::WorkspaceId>) -> Request {
+    Request::SessionWorkspace {
+        id: id.clone(),
+        workspace: workspace.cloned(),
+    }
+}
+
+#[test]
+fn sessions_make_workspaces_and_move_any_session_of_this_machine() {
+    let mut h = Harness::new();
+    // A session listed from another machine, as a daemon saves it.
+    let template = h.create(Some("template"));
+    let mut there = template.clone();
+    there.id = SessionId::from_string("01J00000000000000000THERE0");
+    there.name = "there".into();
+    let machine = "01J0000000000000000MACHINE";
+    let saved = serde_json::json!({
+        "machines": [{"id": machine, "name": "box", "url": "http://127.0.0.1:9",
+                      "token": "t", "added_at": 0}],
+        "sessions": [{"machine": machine, "local_scope": h.scope, "view": there}],
+    });
+    std::fs::write(h.layout.home.join("machines.json"), saved.to_string()).unwrap();
+    h.restart();
+
+    let lead = h.create(Some("lead"));
+    let other = h.create(Some("other"));
+    let me = h.session_caller(&lead.id);
+
+    // Made, renamed and moved into by a session.
+    let launch = workspace(h.handle(
+        &me,
+        Request::WorkspaceCreate {
+            name: "Launch".into(),
+        },
+    ));
+    let renamed = workspace(h.handle(
+        &me,
+        Request::WorkspaceRename {
+            id: launch.id.clone(),
+            name: "Ship".into(),
+        },
+    ));
+    assert_eq!(renamed.name, "Ship");
+    let moved = session(h.handle(&me, move_to(&other.id, Some(&launch.id))));
+    assert_eq!(moved.workspace.as_ref(), Some(&launch.id));
+    assert_eq!(h.get(&other.id).workspace.as_ref(), Some(&launch.id));
+    session(h.handle(&me, move_to(&lead.id, Some(&launch.id))));
+    let out = session(h.handle(&me, move_to(&other.id, None)));
+    assert_eq!(out.workspace, None);
+
+    // A delegated caller is the session that bound its conversation.
+    let bound = h.handle(
+        &me,
+        Request::SessionBind {
+            agent: "opencode".into(),
+            conversations: vec!["ses_ws".into()],
+        },
+    );
+    assert!(
+        matches!(bound, session_core::api::Response::Ok),
+        "{bound:?}"
+    );
+    let delegated = h
+        .control
+        .authenticate(&hello(Auth::Delegated {
+            token: h.user_token.as_str().into(),
+            agent: "opencode".into(),
+            conversation: "ses_ws".into(),
+        }))
+        .unwrap();
+    let research = workspace(h.handle(
+        &delegated,
+        Request::WorkspaceCreate {
+            name: "Research".into(),
+        },
+    ));
+    session(h.handle(&delegated, move_to(&other.id, Some(&research.id))));
+    assert_eq!(h.get(&other.id).workspace.as_ref(), Some(&research.id));
+
+    // Forgotten by a session: its sessions are in none.
+    let forgotten = h.handle(
+        &me,
+        Request::WorkspaceDelete {
+            id: research.id.clone(),
+        },
+    );
+    assert!(
+        matches!(forgotten, session_core::api::Response::Ok),
+        "{forgotten:?}"
+    );
+    assert_eq!(h.get(&other.id).workspace, None);
+    assert_eq!(h.get(&lead.id).workspace.as_ref(), Some(&launch.id));
+
+    // Another machine's session stays the user's: a session doesn't reach
+    // it, and even the user can't put it in this machine's workspaces.
+    assert_eq!(
+        error(h.handle(&me, move_to(&there.id, Some(&launch.id)))).code,
+        ErrorCode::NotFound
+    );
+    assert_eq!(
+        error(h.handle(&h.user, move_to(&there.id, Some(&launch.id)))).code,
+        ErrorCode::InvalidArgument
+    );
+
+    // Audited as the sessions that did it.
+    let rows = h.audit();
+    let by_lead = format!("session:{}", lead.id);
+    for method in [
+        "workspace.create",
+        "workspace.rename",
+        "workspace.delete",
+        "session.workspace",
+    ] {
+        assert!(
+            rows.iter().any(|row| row.caller == by_lead
+                && row.method == method
+                && row.decision == "allowed"),
+            "{method} by {by_lead}: {rows:?}"
+        );
+    }
 }

@@ -94,6 +94,19 @@ pub struct Session {
     /// unless asked (`run_sessions=true`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub heartbeat_run: Option<SessionHeartbeatRun>,
+    /// The workspace the session is in; absent for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<SessionWorkspace>,
+}
+
+/// The workspace a session is in (`Session::workspace`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionWorkspace {
+    /// The workspace's id (`ws_…`).
+    pub id: String,
+    /// Its name; absent when the daemon couldn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// Which heartbeat a session is a run of, and which run.
@@ -215,6 +228,10 @@ impl From<SessionView> for Session {
                 id: format!("hb_{}", parent.heartbeat),
                 run: parent.run,
                 session_id: parent.session.as_str().to_owned(),
+            }),
+            workspace: view.workspace.map(|id| SessionWorkspace {
+                id: format!("ws_{id}"),
+                name: None,
             }),
         }
     }
@@ -475,12 +492,74 @@ pub struct CreateSessionBody {
     pub rows: Option<u16>,
 }
 
-/// `PATCH /v1/sessions/{id}`: fields to change. Only `name` in v1.
+/// `PATCH /v1/sessions/{id}`: fields to change: `name`, `workspace`, or
+/// both.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateSessionBody {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// The workspace to put the session in (its id or name), or `null` for
+    /// none; absent leaves it where it is.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub workspace: Option<Option<String>>,
+}
+
+/// A field that may be `null`: present (`Some`), `null` included
+/// (`Some(None)`); absent is the `default`, `None`.
+fn present<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
+/// A workspace: a named group of this machine's sessions (`Workspace` in
+/// the OpenAPI document).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Workspace {
+    /// `ws_` and an opaque id.
+    pub id: String,
+    /// Unique on this machine, ignoring case.
+    pub name: String,
+    pub created_at: String,
+    /// How many sessions are in it (ended ones too; not other machines').
+    #[serde(default)]
+    pub sessions: u32,
+}
+
+/// `GET /v1/workspaces`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceList {
+    /// Oldest first.
+    pub workspaces: Vec<Workspace>,
+    /// The sessions in none.
+    #[serde(default)]
+    pub unassigned: Unassigned,
+}
+
+/// The sessions in no workspace (`WorkspaceList::unassigned`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unassigned {
+    pub sessions: u32,
+}
+
+/// `{"workspace": {...}}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceEnvelope {
+    pub workspace: Workspace,
+}
+
+/// `POST /v1/workspaces` and `PATCH /v1/workspaces/{id}`: its name.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceBody {
+    pub name: String,
 }
 
 /// `POST /v1/sessions/{id}/revive`: an optional body. The new terminal's

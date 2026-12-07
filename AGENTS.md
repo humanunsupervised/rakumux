@@ -123,7 +123,10 @@ secret/history audit. See `PUBLISHING.md` for that release boundary.
    (`GET|POST /v1/heartbeats`, `GET|PATCH|DELETE /v1/heartbeats/{id}`, `POST
    /v1/heartbeats/{id}/run|enable|pause`; `api/src/heartbeats.rs`; ids `hb_…`; a body's
    `by_agent` makes it an agent's: on at once when complete and enabled, else waiting for that
-   agent's update to complete it), and the WebSockets `GET /v1/events` (session events) and `GET /v1/sessions/{id}/attach` (the
+   agent's update to complete it), the workspaces (`GET|POST /v1/workspaces` with each one's
+   session count, `PATCH|DELETE /v1/workspaces/{id or name}`; `api/src/workspaces.rs`; ids
+   `ws_…`; a session's `workspace {id, name}`, `GET /v1/sessions?workspace=<id, name or none>`,
+   `PATCH /v1/sessions/{id}` with `workspace` (or `null`) moves it), and the WebSockets `GET /v1/events` (session events) and `GET /v1/sessions/{id}/attach` (the
    live terminal: checkpoint, then output as binary frames; input and resize/promote/demote/fit
    back; `api/src/streams.rs`, tokio-tungstenite over a hyper upgrade). It says `folder` (a
    session's folder: the daemon's `scope`) and still accepts the deprecated `/v1/projects` and
@@ -147,7 +150,11 @@ secret/history audit. See `PUBLISHING.md` for that release boundary.
    `update_heartbeat` and `run_heartbeat` (always `by_agent`, and `create_heartbeat` `enabled`:
    what an agent makes is on at once, its changes never pause one, one the user paused stays
    paused, and it runs any one, whoever the API caller is), `list_folders`, `list_sessions`
-   (`all_folders`, `run_sessions`), `get_session`, `create_session`, `read_session`, `rename_session`, and to
+   (`all_folders`, `run_sessions`, `workspace`: one's, or `none`), `get_session` (both show each
+   session's workspace), `create_session`, `read_session`, `rename_session`, the workspaces
+   (`list_workspaces`, `create_workspace`, `rename_workspace`, `delete_workspace`: its sessions
+   go to none, `move_sessions_to_workspace`: up to 100 sessions, any of this machine's, into one
+   or `none`, each with its own result), and to
    **drive** a session: `send_prompt` (`POST …/submit`: a paste, then Enter; refused, typing
    nothing, while its agent asks something or isn't at its prompt yet, `refuse_if_blocked`, or
    while the user typed there in the last 5 s), `send_keys` (`…/input`: keys, then text),
@@ -756,8 +763,8 @@ api/                         # rakumux-api (external HTTP API), see api/README.m
   src/                       # main, server, instance (flock), discovery (api.json), remote
                              # (remote.json, Tailscale addresses), routes, guard (Host/Origin/
                              # bearer, identity, remote rules), query, sessions, streams (WebSocket
-                             # attach and events), folders, daemon (clients per identity), dto,
-                             # error, detach, probe, log, time
+                             # attach and events), folders, workspaces, daemon (clients per
+                             # identity), dto, error, detach, probe, log, time
   tests/                     # api_e2e (real binary + real daemon, remote listener on loopback,
                              # WebSocket clients), openapi_sync
 mcp/                         # rakumux-mcp (MCP server for agents), see mcp/README.md
@@ -1318,11 +1325,12 @@ Defined in `session-core/src/{api.rs, frame.rs}`.
   `control/registry/workspaces.rs`): named groups of this machine's sessions. A workspace is
   `{id (ws_…), name, created_at}`, its name one trimmed line of 1–64 characters, unique on the
   machine ignoring case, at most 100. A session is in one or in none (`SessionView::workspace`).
-  Requests: `workspace_list` (anyone), and, user only, `workspace_create {name}`,
-  `workspace_rename {id, name}` (capability `workspaces.rename`; its sessions stay in it),
-  `workspace_delete {id}` (its sessions are then in none, each published `updated`);
-  `session_workspace {id, workspace?}` puts a session in one or in none (a session caller only
-  itself). `CreateSession::workspace` starts a session in one; a session caller's sessions start
+  Requests, for user and session callers alike (audited): `workspace_list`,
+  `workspace_create {name}`, `workspace_rename {id, name}` (capability `workspaces.rename`; its
+  sessions stay in it), `workspace_delete {id}` (its sessions are then in none, each published
+  `updated`); `session_workspace {id, workspace?}` puts any session of this machine in one or in
+  none (a session caller too, since agents organise the user's list through `rakumux-mcp`; daemons
+  before this allowed a session caller only itself and no `workspace_create|rename|delete`). `CreateSession::workspace` starts a session in one; a session caller's sessions start
   in its own. A deleted session keeps its workspace in the history, so restoring it puts it back.
   Another machine's sessions are in none here (their view's `workspace` cleared, a move refused).
 - Resource use (user only, capability `resources`; `resources.rs`, `procinfo/`):
@@ -1350,12 +1358,12 @@ Defined in `session-core/src/{api.rs, frame.rs}`.
 | Caller | How it authenticates | May |
 |---|---|---|
 | User (TUI, CLI outside any session) | token from `service.json` | everything |
-| Session (any process inside a session, e.g. an agent) | `RAKUMUX_SESSION_ID` + `RAKUMUX_SESSION_TOKEN` | every folder of this machine: list/get/read/wait/subscribe any session (its own folder when it names none; `all` too) and list folders; create sessions in any folder, within `control::Limits` (→ `limit_exceeded`; naming none, in its own, a heartbeat run's session also in a linked worktree of its folder's repository); **drive** any other session: send keys, submit, kill, revive (never itself: `permission_denied`); report, touch, rename and pin **itself**; bind its agent's conversations to itself (`session_bind`); delete, attach, answer a question dialog, read an agent's turn or chat, the session history, terminal panes, replies and managing folders → `permission_denied`; heartbeats: list, get, create (any folder, its own when it names none; complete and `enabled`, on at once, else waiting for its update) and update (never pausing one; completing one it's setting up turns it on); run any one now (paused or not); enable, pause and delete → `permission_denied`; workspaces: list them and move **itself** (its sessions start in its workspace), make and forget one → `permission_denied`; other machines' sessions are the user's alone |
+| Session (any process inside a session, e.g. an agent) | `RAKUMUX_SESSION_ID` + `RAKUMUX_SESSION_TOKEN` | every folder of this machine: list/get/read/wait/subscribe any session (its own folder when it names none; `all` too) and list folders; create sessions in any folder, within `control::Limits` (→ `limit_exceeded`; naming none, in its own, a heartbeat run's session also in a linked worktree of its folder's repository); **drive** any other session: send keys, submit, kill, revive (never itself: `permission_denied`); report, touch, rename and pin **itself**; bind its agent's conversations to itself (`session_bind`); delete, attach, answer a question dialog, read an agent's turn or chat, the session history, terminal panes, replies and managing folders → `permission_denied`; heartbeats: list, get, create (any folder, its own when it names none; complete and `enabled`, on at once, else waiting for its update) and update (never pausing one; completing one it's setting up turns it on); run any one now (paused or not); enable, pause and delete → `permission_denied`; workspaces: list, make, rename and forget them, and move **any** session of this machine into one or out of all (its own sessions start in its workspace); other machines' sessions are the user's alone |
 | Delegated (the API for an agent conversation, e.g. OpenCode 2.x via `rakumux-mcp`) | user token + agent kind + conversation id | exactly what the session that bound the conversation may do; `unauthenticated` when no running session bound it |
 
-`control::Limits` apply only to sessions created by sessions: at most 4 running per creating session,
-depth 2 (a session the user created is depth 0), 8 running per folder and 10 creates per creating
-session per minute. `rakumux new` inside a session needs `--detach`, since sessions can't attach.
+`control::Limits` apply only to sessions created by sessions, against a runaway: depth 2 (a session
+the user created is depth 0) and 10 creates per creating session per minute. How many run at once
+isn't limited. `rakumux new` inside a session needs `--detach`, since sessions can't attach.
 
 Conversation bindings (`session_bind`) live in daemon memory: the newest binding of a conversation
 wins, and a session's bindings end when it exits. OpenCode 2.x runs MCP servers in a service shared by
@@ -1829,7 +1837,7 @@ and offers a restart: in place when the daemon has `daemon.restart` (sessions ke
 | `rakumux pin <name\|id>` / `rakumux unpin <name\|id>` | Pin (into the list's Pinned tab) / unpin |
 | `rakumux kill <name\|id> [--tree]` / `rakumux rm <name\|id>` | Terminate / delete (into the session history, 90 days) |
 | `rakumux heartbeat ls [--json] [--folder DIR \| --all] \| show <name\|id> \| runs <name\|id> [-n N] [--json] \| add [NAME] (--every 30m \| --daily HH:MM \| --days mon,fri --at HH:MM) [--agent A] [--command C] [--prompt P \| -- PROMPT] [--paused] \| update <name\|id> … \| enable \| pause \| run \| rm <name\|id>` | Heartbeats: tasks run on a clock (`add` enables one that has a prompt and a schedule; `enable` turns a paused one on; `run` starts a run now; `runs` lists every run, newest first, with where its session is, and under it the sessions it started (`--json`: each run's `sessions`)). Inside a session `add`, `update` and `run` work without the user's approval, so an agent needs no MCP (`$RAKUMUX_BIN heartbeat update hb_… --prompt … --every …`): one it adds complete is on at once, one it adds without its prompt or schedule turns on once its `update` saves them |
-| `rakumux workspace ls [--json] \| add NAME \| rename <name\|id> NAME \| rm <name\|id> \| move <session> (<workspace> \| --none)` | Workspaces: list them with their sessions' count (and how many are in none), make one, rename one, forget one (its sessions are then in none), move a session into one (made when there's none of that name) or out of any. Inside a session `ls` works and `move` moves that session itself |
+| `rakumux workspace ls [--json] \| add NAME \| rename <name\|id> NAME \| rm <name\|id> \| move <session> (<workspace> \| --none)` | Workspaces: list them with their sessions' count (and how many are in none), make one, rename one, forget one (its sessions are then in none), move a session into one (made when there's none of that name) or out of any. Inside a session every one works the same: an agent organises any session of this machine |
 | `rakumux history [QUERY] [--json]` / `rakumux restore <id\|name>` | Deleted sessions, most recently deleted first / bring one back into its folder, dead (`attach` or Enter revives it); a name only when one deleted session has it |
 | `rakumux folders [--json]` / `rakumux folders add\|rm <dir>` | List folders / add one / forget one without sessions (`projects` is a hidden alias; `--json` prints `{"folders": [...], "projects": [...]}`, the same list twice) |
 | `rakumux --new-server` | Replace the running daemon with this Rakumux's (in place: sessions keep running), or start one; then the TUI |

@@ -109,7 +109,12 @@ fn handshake_lists_tools_with_schemas_and_instructions() {
             "list_heartbeats",
             "create_heartbeat",
             "update_heartbeat",
-            "run_heartbeat"
+            "run_heartbeat",
+            "list_workspaces",
+            "create_workspace",
+            "rename_workspace",
+            "delete_workspace",
+            "move_sessions_to_workspace"
         ]
     );
     for tool in &tools {
@@ -483,7 +488,7 @@ fn api_errors_become_error_results_with_hints() {
             429,
             error(
                 "limit_exceeded",
-                "this session already has 4 running sessions it created",
+                "this session created 10 sessions in the past minute; try again shortly",
             ),
         ),
         "/v1/sessions" => (

@@ -29,6 +29,9 @@ pub struct ListQuery {
     /// list leaves out but for the caller's own run's, and for an exact
     /// `name`.
     pub run_sessions: bool,
+    /// Only the sessions in this workspace (its id or name), or in none
+    /// (`none`).
+    pub workspace: Option<String>,
 }
 
 /// `GET /v1/sessions/{id}/attach` parameters.
@@ -84,10 +87,14 @@ pub fn parse_list(query: Option<&str>) -> Result<ListQuery, HttpError> {
             "include_dead" => parsed.include_dead = parse_bool("include_dead", &value)?,
             "all" => parsed.all = parse_bool("all", &value)?,
             "run_sessions" => parsed.run_sessions = parse_bool("run_sessions", &value)?,
+            "workspace" if value.trim().is_empty() => {
+                return Err(HttpError::invalid("workspace must not be empty"))
+            }
+            "workspace" => set_once(&mut parsed.workspace, "workspace", value)?,
             other => {
                 return Err(unknown(
                     other,
-                    "folder, name, q, include_dead, all, run_sessions",
+                    "folder, name, q, include_dead, all, run_sessions, workspace",
                 ))
             }
         }

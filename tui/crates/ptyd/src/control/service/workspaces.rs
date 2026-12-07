@@ -2,8 +2,8 @@
 //! `session_workspace`. A workspace is a name the user gives a group of this
 //! machine's sessions; a session is in one or in none. The registry holds
 //! them (`registry/workspaces.rs`) and the state keeps a copy, so building a
-//! view reads no database. Session callers list workspaces and move
-//! themselves; the user makes and forgets them and moves any session.
+//! view reads no database. Users and session callers alike make, rename and
+//! forget them and move any session of this machine.
 
 use super::{audit, invalid, limit_exceeded, registry, Caller, Inner};
 use crate::control::policy::{self, Op};

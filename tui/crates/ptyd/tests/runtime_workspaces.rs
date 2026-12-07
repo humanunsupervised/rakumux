@@ -1,7 +1,8 @@
 //! Workspaces end to end: the real daemon binary in a temp home, its
 //! registry on disk, and clients over its socket. A workspace is made, a
 //! session starts in it and another in none, sessions move between them,
-//! a session's own sessions start in its workspace while it can't make one,
+//! a session's own sessions start in its workspace and it makes, renames,
+//! forgets workspaces and moves other sessions too,
 //! everything survives the daemon starting again, and forgetting a workspace
 //! leaves its sessions in none.
 #![cfg(target_os = "linux")]
@@ -174,7 +175,8 @@ fn sessions_live_in_workspaces_move_between_them_and_keep_them_across_a_restart(
     );
 
     // Inside `lead`: it lists workspaces, its own sessions start in its
-    // workspace, it moves itself but nobody else, and makes none.
+    // workspace, it makes, renames and forgets one, and moves itself and
+    // any other session.
     assert!(wait_until(SLOW, || std::fs::read_to_string(&token_file)
         .is_ok_and(|token| !token.is_empty())));
     let token = std::fs::read_to_string(&token_file).unwrap();
@@ -190,21 +192,23 @@ fn sessions_live_in_workspaces_move_between_them_and_keep_them_across_a_restart(
         .create(create(&scope, "helper", Some(&research.id), &[]))
         .unwrap();
     assert_eq!(child.workspace.as_ref(), Some(&launch.id));
-    assert_eq!(
-        inside.workspace_create("Mine").unwrap_err().code,
-        ErrorCode::PermissionDenied
-    );
+    let mine = inside.workspace_create("Mine").unwrap();
     assert_eq!(
         inside
-            .workspace_rename(&launch.id, "Mine")
+            .workspace_rename(&mine.id, "Launch")
             .unwrap_err()
             .code,
-        ErrorCode::PermissionDenied
+        ErrorCode::InvalidArgument
     );
     assert_eq!(
-        inside.set_workspace(&loose.id, None).unwrap_err().code,
-        ErrorCode::PermissionDenied
+        inside.workspace_rename(&mine.id, "Ours").unwrap().name,
+        "Ours"
     );
+    inside.set_workspace(&loose.id, Some(&mine.id)).unwrap();
+    assert_eq!(workspace_of(&client, &loose.id).as_deref(), Some("Ours"));
+    inside.workspace_delete(&mine.id).unwrap();
+    assert_eq!(workspace_of(&client, &loose.id), None);
+    inside.set_workspace(&loose.id, Some(&research.id)).unwrap();
     inside.set_workspace(&lead.id, Some(&research.id)).unwrap();
     assert_eq!(workspace_of(&client, &lead.id).as_deref(), Some("Research"));
     drop(inside);

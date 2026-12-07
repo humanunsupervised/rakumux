@@ -5,7 +5,7 @@
 //! and are quoted in text.
 
 use crate::untrusted::{inline, sanitize};
-use rakumux_api::dto::{Folder, Session};
+use rakumux_api::dto::{Folder, Session, SessionWorkspace, Workspace};
 use serde_json::{json, Map, Value};
 use session_core::model::{Creator, Lifecycle, SessionStatus};
 use std::path::Path;
@@ -58,6 +58,9 @@ pub fn session(session: &Session, detail: bool) -> Value {
             json!({"heartbeat": run.id, "run": run.run, "session_id": run.session_id}),
         );
     }
+    if let Some(workspace) = &session.workspace {
+        out.insert("workspace".into(), workspace_ref(workspace));
+    }
     if let Some(code) = session.exit_code {
         out.insert("exit_code".into(), json!(code));
     }
@@ -91,6 +94,37 @@ pub fn session(session: &Session, detail: bool) -> Value {
         }
     }
     Value::Object(out)
+}
+
+/// A session's workspace: `{id, name}`.
+fn workspace_ref(workspace: &SessionWorkspace) -> Value {
+    let mut out = Map::new();
+    out.insert("id".into(), json!(workspace.id));
+    if let Some(name) = &workspace.name {
+        out.insert("name".into(), json!(inline(name, NAME_CHARS)));
+    }
+    Value::Object(out)
+}
+
+/// A workspace for tool results.
+pub fn workspace(workspace: &Workspace) -> Value {
+    json!({
+        "id": workspace.id,
+        "name": inline(&workspace.name, NAME_CHARS),
+        "created_at": workspace.created_at,
+        "sessions": workspace.sessions,
+    })
+}
+
+/// A workspace as one line of text.
+pub fn workspace_line(workspace: &Workspace) -> String {
+    format!(
+        "- {} ({}): {} session{}",
+        quote(&inline(&workspace.name, NAME_CHARS)),
+        workspace.id,
+        workspace.sessions,
+        if workspace.sessions == 1 { "" } else { "s" }
+    )
 }
 
 /// What the session's program wrote about itself.
@@ -179,6 +213,10 @@ pub fn session_line(session: &Session) -> String {
     }
     if let Some(run) = &session.heartbeat_run {
         facts.push(format!("of {} run #{}", inline(&run.id, 64), run.run));
+    }
+    if let Some(workspace) = &session.workspace {
+        let name = workspace.name.as_deref().unwrap_or(&workspace.id);
+        facts.push(format!("in workspace {}", quote(&inline(name, NAME_CHARS))));
     }
     if session.pinned {
         facts.push("pinned".into());
@@ -311,6 +349,7 @@ mod tests {
             terminal: None,
             heartbeat: None,
             heartbeat_run: None,
+            workspace: None,
         }
     }
 
