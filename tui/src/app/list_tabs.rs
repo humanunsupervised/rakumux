@@ -1,4 +1,4 @@
-//! The tabs on the session list's top row (Workspaces, Status, Agent and Pinned;
+//! The tabs on the session list's top row (Workspaces, Status and Agent;
 //! `grouping`) and the Workspaces, App and Status modals. ←/→, or a click, switch tabs;
 //! Enter on the top row, or a click on the active tab, opens the active
 //! tab's modal (the Folders modal for Folders, `folders.rs`). Choosing
@@ -18,14 +18,14 @@ impl App {
     /// What a tab of the top row says. The active one names its filter:
     /// Workspaces, `Launch` or `2 workspaces`; Agent, `claude` or `2 agents`; Status,
     /// `working` or `2 statuses`. The others say what the list shows of them
-    /// while they're inactive: Workspaces, Status, Agent, Pinned.
+    /// while they're inactive: Workspaces, Status, Agent.
     pub fn tab_label(&self, grouping: Grouping) -> String {
         if self.list.grouping() != grouping {
             return grouping.name().into();
         }
         match grouping {
             Grouping::Folder => self.folder_label(),
-            Grouping::Workspace | Grouping::App | Grouping::Status | Grouping::Pinned => {
+            Grouping::Workspace | Grouping::App | Grouping::Status => {
                 match self.list.section_filter(grouping).as_slice() {
                     [] => grouping.name().into(),
                     [only] => only.label().into(),
@@ -63,7 +63,6 @@ impl App {
                 Grouping::App => Some(crate::usage::Feature::AppTab),
                 Grouping::Status => Some(crate::usage::Feature::StatusTab),
                 Grouping::Workspace => Some(crate::usage::Feature::WorkspaceTab),
-                Grouping::Pinned => Some(crate::usage::Feature::PinnedTab),
                 Grouping::Folder => None,
             };
             if let Some(feature) = feature {
@@ -72,15 +71,6 @@ impl App {
             self.list.set_grouping(grouping);
             self.reconcile_detail();
         }
-    }
-
-    /// `*` (or Settings' action): the Pinned tab, showing the list if it
-    /// was hidden.
-    pub fn show_pinned(&mut self) {
-        if self.list_hidden {
-            self.toggle_list();
-        }
-        self.show_tab(Grouping::Pinned);
     }
 
     /// Enter on the top row, or a click on the active tab: its modal.
@@ -96,7 +86,7 @@ impl App {
     pub fn open_section_picker(&mut self, grouping: Grouping, focus: Option<Section>) {
         match grouping {
             Grouping::Folder => return self.open_folder_picker(),
-            Grouping::Workspace | Grouping::App | Grouping::Status | Grouping::Pinned => {}
+            Grouping::Workspace | Grouping::App | Grouping::Status => {}
         }
         let filter = self.list.section_filter(grouping);
         let focus = match focus.or_else(|| filter.first().cloned()) {
@@ -119,7 +109,7 @@ impl App {
                 .copied()
                 .map(Section::Status)
                 .collect(),
-            Grouping::Folder | Grouping::Workspace | Grouping::App | Grouping::Pinned => Vec::new(),
+            Grouping::Folder | Grouping::Workspace | Grouping::App => Vec::new(),
         };
         let listed = self
             .list

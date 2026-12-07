@@ -3159,22 +3159,19 @@ async fn shift_j_and_k_move_the_selected_session_and_the_order_survives_a_restar
     shift(&mut h, 'J').await;
     assert_eq!(visible_ids(&h), ["A", "C", "B"]);
     assert_eq!(h.selected().as_deref(), Some("C"));
-    // A pinned session moves in its folder like any other.
+    // A pinned session moves to the Pin section at the top and cannot move
+    // out of Pin into the unpinned workspace section below.
     h.press(KeyCode::Char('k')).await;
     h.press(KeyCode::Char('p')).await;
     assert_eq!(visible_ids(&h), ["A", "C", "B"]);
     shift(&mut h, 'J').await;
-    assert_eq!(visible_ids(&h), ["C", "A", "B"]);
-    shift(&mut h, 'K').await;
     assert_eq!(visible_ids(&h), ["A", "C", "B"]);
     assert_eq!(h.selected().as_deref(), Some("A"));
     // On the folder filter there's nothing to move.
     h.press(KeyCode::Home).await;
     shift(&mut h, 'J').await;
     assert_eq!(h.app.status(), Some("Select a session to move."));
-    // Inside a session J is the program's (past the repository's bar and
-    // its status's row).
-    h.press(KeyCode::Char('j')).await;
+    // Inside a session J is the program's (past the Pin header to A).
     h.press(KeyCode::Char('j')).await;
     h.press(KeyCode::Char('j')).await;
     h.press(KeyCode::Enter).await;
@@ -3883,7 +3880,7 @@ async fn typing_a_path_offers_the_folders_that_complete_it() {
 }
 
 #[tokio::test]
-async fn p_pins_and_unpins_and_pinned_sessions_keep_their_place() {
+async fn p_pins_and_unpins_and_pinned_sessions_move_to_pin_section() {
     let mut h = harness(vec![
         view("A", "newest", 30),
         view("B", "middle", 20),
@@ -3897,18 +3894,17 @@ async fn p_pins_and_unpins_and_pinned_sessions_keep_their_place() {
     h.press(KeyCode::Char('p')).await;
     assert!(h.fake.calls().contains(&"pin A true".to_string()));
     assert!(h.app.list.get(&id("A")).unwrap().pinned);
-    assert_eq!(visible_ids(&h), ["C", "B", "A"]);
+    assert_eq!(visible_ids(&h), ["A", "C", "B"]);
     assert_eq!(h.selected().as_deref(), Some("A"));
     assert_eq!(h.app.status(), Some("Pinned newest"));
     h.press(KeyCode::Char('p')).await;
     assert!(h.fake.calls().contains(&"pin A false".to_string()));
     assert_eq!(visible_ids(&h), ["C", "B", "A"]);
-    // A pin made elsewhere arrives as an update.
+    // A pin made elsewhere arrives as an update and moves B to the Pin section.
     let mut pinned = view("B", "middle", 20);
     pinned.pinned = true;
     h.event("B", SessionEvent::Updated { session: pinned });
-    assert_eq!(visible_ids(&h), ["C", "B", "A"]);
-    // The drawer's Pinned tab lists it alone.
+    assert_eq!(visible_ids(&h), ["B", "C", "A"]);
     let pinned: Vec<_> = h.app.list.pinned().iter().map(|s| s.id.clone()).collect();
     assert_eq!(pinned, [id("B")]);
     // "+ New session" selected: nothing to pin.
@@ -4387,7 +4383,7 @@ async fn arrows_on_the_top_row_switch_tabs_and_enter_opens_the_active_ones_modal
     assert_eq!(h.app.list.grouping(), Grouping::Workspace);
     h.press(KeyCode::Home).await;
     assert_eq!(h.app.list.selection(), &session_list::Selection::Folders);
-    // → and l go along the tabs (Workspaces, Status, Agent, Pinned) and stop
+    // → and l go along the tabs (Workspaces, Status, Agent) and stop
     // at the last; the top row stays selected; ← and h come back.
     h.press(KeyCode::Right).await;
     assert_eq!(h.app.list.grouping(), Grouping::Status);
@@ -4396,13 +4392,10 @@ async fn arrows_on_the_top_row_switch_tabs_and_enter_opens_the_active_ones_modal
     h.press(KeyCode::Char('l')).await;
     assert_eq!(h.app.list.grouping(), Grouping::App);
     assert_eq!(h.app.list.selection(), &session_list::Selection::Folders);
+    // Agent comes last; there they stop (no Pinned tab, and the feed is no tab).
     h.press(KeyCode::Right).await;
-    assert_eq!(h.app.list.grouping(), Grouping::Pinned);
-    // Pinned comes last; there they stop (the feed is no tab).
-    h.press(KeyCode::Right).await;
-    assert_eq!(h.app.list.grouping(), Grouping::Pinned);
+    assert_eq!(h.app.list.grouping(), Grouping::App);
     assert!(!h.app.drawer_open());
-    h.press(KeyCode::Left).await;
     h.press(KeyCode::Left).await;
     h.press(KeyCode::Char('h')).await;
     assert_eq!(h.app.list.grouping(), Grouping::Workspace);
@@ -5623,7 +5616,7 @@ async fn hovering_a_session_shows_a_pin_that_a_click_toggles() {
     mouse(&mut h, MouseEventKind::Moved, over);
     let screen = screen_rows(&mut h, 160, 48);
     let pin = target(&h, Hit::PinToggle(row)).expect("the pin");
-    assert!(screen[usize::from(pin.1)].starts_with("  ★ b "));
+    assert!(screen[usize::from(pin.1)].starts_with(" ★ b "));
     mouse(&mut h, MouseEventKind::Down(MouseButton::Left), pin);
     assert!(h.fake.calls().contains(&"pin B false".to_string()));
     // Off the list, no pin shows.
@@ -5632,9 +5625,9 @@ async fn hovering_a_session_shows_a_pin_that_a_click_toggles() {
     screen_rows(&mut h, 160, 48);
     assert_eq!(target(&h, Hit::PinToggle(row)), None);
 
-    // A pinned session stays in its group, ready's period here, and shows
-    // its gold pin without the pointer; the others' pins still show under
-    // the pointer.
+    // A pinned session moves to the Pin section at the top and shows its gold
+    // pin without the pointer; unpinned ready sessions stay in their read
+    // period and show their pin toggle under the pointer.
     let now = crate::components::format::now_secs();
     let done = |id: &str, pinned: bool| {
         let mut session = view(id, &id.to_lowercase(), now - 30);
@@ -5657,18 +5650,17 @@ async fn hovering_a_session_shows_a_pin_that_a_click_toggles() {
     mouse(&mut h, MouseEventKind::Moved, over);
     let screen = screen_rows(&mut h, 160, 48);
     let pin = target(&h, Hit::PinToggle(b)).expect("the pin");
-    // Both are under ready's sub-header, a column in from ready's: their
-    // pins where the sub-header's clock is, their names where its words are.
+    // B is under ready's sub-header, a column in from ready's.
     assert!(
         screen[usize::from(pin.1)].starts_with("  ☆ b "),
         "{}",
         screen.join("\n")
     );
-    // A's gold pin shows without the pointer, but only the pointer makes it
-    // a target: a phone's tap there (no hover) opens the session.
+    // A's gold pin shows in the Pin section without the pointer, but only the
+    // pointer makes it a target: a phone's tap there (no hover) opens the session.
     assert_eq!(target(&h, Hit::PinToggle(a)), None);
     assert!(
-        screen.iter().any(|line| line.starts_with("  ★ a ")),
+        screen.iter().any(|line| line.starts_with(" ★ a ")),
         "{}",
         screen.join("\n")
     );
@@ -6875,7 +6867,7 @@ fn pinned_in(
 }
 
 #[tokio::test]
-async fn star_shows_the_pinned_tab_by_status_whose_rows_order_and_unpin() {
+async fn pinned_sessions_appear_in_pin_section_at_top_of_every_tab_and_can_reorder_and_unpin() {
     use grouping::Grouping;
     use session_core::model::Lifecycle;
     let mut h = harness(vec![
@@ -6884,47 +6876,47 @@ async fn star_shows_the_pinned_tab_by_status_whose_rows_order_and_unpin() {
         pinned_in("R", 25, Lifecycle::Idle),
         view("C", "c", 30),
     ]);
-    h.press(KeyCode::Char('*')).await;
-    assert_eq!(h.app.list.grouping(), Grouping::Pinned);
-    assert!(!h.app.drawer_open(), "the drawer stays out of it");
-    // Only the pinned sessions, working before ready.
-    assert_eq!(visible_ids(&h), ["A", "B", "R"]);
-    let headers: Vec<String> = h
-        .app
-        .list
-        .rows()
-        .iter()
-        .filter_map(|row| match row {
-            ListRow::SectionHeader(section) => Some(section.label().to_string()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(headers, ["working", "ready"]);
+    // Every tab shows Pin at the very top with A, B, R and without repeating them below.
+    for grouping in Grouping::ALL {
+        h.app.show_tab(grouping);
+        assert_eq!(visible_ids(&h), ["A", "B", "R", "C"], "{grouping:?}");
+        let headers: Vec<String> = h
+            .app
+            .list
+            .rows()
+            .iter()
+            .filter_map(|row| match row {
+                ListRow::SectionHeader(section) => Some(section.label().to_string()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(headers[0], "Pin", "{grouping:?}: {headers:?}");
+        assert_eq!(headers.len(), 2, "{grouping:?}: {headers:?}");
+    }
 
-    // J moves a row among its status; saved as the pinned sessions' order,
-    // keeping the others'.
+    // J moves a pinned row within the Pin section (across statuses too); saved
+    // under `pinned`, shared by every tab.
+    h.app.show_tab(Grouping::Status);
     h.app.list.select(Selection::Session(id("A")));
     shift(&mut h, 'J').await;
-    assert_eq!(visible_ids(&h), ["B", "A", "R"]);
+    assert_eq!(visible_ids(&h), ["B", "A", "R", "C"]);
     let saved: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(h.home.path().join("config.json")).unwrap())
             .unwrap();
     let order = saved["sessions"]["section_order"]["pinned"].clone();
     let order: Vec<String> = serde_json::from_value(order).unwrap();
-    assert_eq!(order.len(), 3, "{order:?}");
-    assert!(
-        order.iter().position(|s| s == "B") < order.iter().position(|s| s == "A"),
-        "{order:?}"
-    );
-    // It can't leave its status.
+    assert_eq!(order, vec!["B", "A", "R"]);
+    // Can move past R inside Pin, but cannot leave Pin into the regular sections.
     shift(&mut h, 'J').await;
-    assert_eq!(visible_ids(&h), ["B", "A", "R"]);
+    assert_eq!(visible_ids(&h), ["B", "R", "A", "C"]);
+    shift(&mut h, 'J').await;
+    assert_eq!(visible_ids(&h), ["B", "R", "A", "C"]);
 
-    // p unpins the row, which leaves the tab.
+    // p unpins the row: it leaves Pin and moves to its regular section below.
     h.fake.clear_calls();
     h.press(KeyCode::Char('p')).await;
     assert!(h.fake.calls().contains(&"pin A false".to_string()));
-    assert_eq!(visible_ids(&h), ["B", "R"]);
+    assert_eq!(visible_ids(&h), ["B", "R", "A", "C"]);
 
     // Enter goes in.
     h.app.list.select(Selection::Session(id("B")));

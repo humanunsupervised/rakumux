@@ -1,11 +1,10 @@
 //! What the session list is grouped and filtered by: the tabs on its top
-//! row. Pinned (the pinned sessions alone, a section per state), Status (a
-//! section per state, as the user reads it), All folders (a
-//! section per folder, the folder filter of `folders.rs`) and App (a section
-//! per agent or program). One tab is active at a time: it decides the
-//! section headers and the only filter that applies. Each tab keeps its own
-//! filter while another one is active; none is saved. (The feed and rtop
-//! aren't among them: they have their own, `Pinned`.)
+//! row. Workspaces (a section per workspace), Status (a section per state, as
+//! the user reads it), and Agent (a section per agent or program). Pinned
+//! sessions always appear at the top of each tab in a Pin section instead of
+//! their regular group. One tab is active at a time: it decides the section
+//! headers and the only filter that applies. Each tab keeps its own filter
+//! while another one is active; none is saved.
 //!
 //! Everything here is derived from a `SessionView` alone; nothing draws.
 
@@ -34,18 +33,11 @@ pub enum Grouping {
     /// starts.
     #[default]
     Status,
-    /// The pinned sessions alone, a section per status.
-    Pinned,
 }
 
 impl Grouping {
-    /// The tabs, left to right: Workspaces, Status, Agent, Pinned.
-    pub const ALL: [Grouping; 4] = [
-        Grouping::Workspace,
-        Grouping::Status,
-        Grouping::App,
-        Grouping::Pinned,
-    ];
+    /// The tabs, left to right: Workspaces, Status, Agent.
+    pub const ALL: [Grouping; 3] = [Grouping::Workspace, Grouping::Status, Grouping::App];
 
     /// The tab `delta` places along, stopping at either end.
     pub fn step(self, delta: isize) -> Grouping {
@@ -61,7 +53,6 @@ impl Grouping {
             Grouping::Workspace => "Workspaces",
             Grouping::App => "Agent",
             Grouping::Status => "Status",
-            Grouping::Pinned => "Pinned",
         }
     }
 
@@ -71,7 +62,7 @@ impl Grouping {
             Grouping::Folder => "folders",
             Grouping::Workspace => "workspaces",
             Grouping::App => "agents",
-            Grouping::Status | Grouping::Pinned => "statuses",
+            Grouping::Status => "statuses",
         }
     }
 }
@@ -349,14 +340,16 @@ impl ReadPeriod {
     }
 }
 
-/// A section of the list under the Workspaces, App, Status or Pinned tab.
+/// A section of the list under the Workspaces, Agent, or Status tab: the Pin
+/// section at the top when any shown session is pinned, then each workspace,
+/// agent, or status section.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Section {
+    /// Pinned sessions, shown at the top of every tab.
+    Pin,
     Workspace(WorkspaceKey),
     App(AppKey),
     Status(StatusGroup),
-    /// A status's pinned sessions, under the Pinned tab.
-    Pinned(StatusGroup),
 }
 
 impl Section {
@@ -373,19 +366,19 @@ impl Section {
     }
 
     /// How the order of its sessions is saved (`sessions.section_order`):
-    /// `workspace:Launch`, `workspace:`, `app:claude`, `status:working`.
+    /// `pinned`, `workspace:Launch`, `workspace:`, `app:claude`, `status:working`.
     pub fn key(&self) -> String {
         match self {
+            Section::Pin => PINNED_ORDER.to_owned(),
             Section::Workspace(ws) => format!("workspace:{}", ws.name().unwrap_or("")),
             Section::App(app) => format!("app:{}", app.as_str()),
             Section::Status(status) => format!("status:{}", status.saved_name()),
-            // One order for every pinned session, whatever its status.
-            Section::Pinned(_) => PINNED_ORDER.to_owned(),
         }
     }
 
-    /// The section `session` is in under `grouping`; `None` under Folders,
-    /// whose sections are folders.
+    /// The underlying section `session` belongs to under `grouping` (ignoring
+    /// whether it is pinned, so filters and modals keep working); `None` under
+    /// Folders, whose sections are folders.
     pub fn of(
         grouping: Grouping,
         session: &SessionView,
@@ -396,37 +389,36 @@ impl Section {
             Grouping::Workspace => Some(Section::Workspace(WorkspaceKey::of(session, workspaces))),
             Grouping::App => Some(Section::App(AppKey::of(session))),
             Grouping::Status => Some(Section::Status(StatusGroup::of(session))),
-            Grouping::Pinned => session
-                .pinned
-                .then(|| Section::Pinned(StatusGroup::of(session))),
         }
     }
 
-    /// The tab it belongs to.
-    pub fn grouping(&self) -> Grouping {
+    /// The tab it belongs to; `None` for [`Section::Pin`], which appears at
+    /// the top of every tab.
+    pub fn grouping(&self) -> Option<Grouping> {
         match self {
-            Section::Workspace(_) => Grouping::Workspace,
-            Section::App(_) => Grouping::App,
-            Section::Status(_) => Grouping::Status,
-            Section::Pinned(_) => Grouping::Pinned,
+            Section::Pin => None,
+            Section::Workspace(_) => Some(Grouping::Workspace),
+            Section::App(_) => Some(Grouping::App),
+            Section::Status(_) => Some(Grouping::Status),
         }
     }
 
-    /// Its name in the header, the modal and the tab: `Launch`, `No workspace`,
-    /// `claude`, `working`.
+    /// Its name in the header, the modal and the tab: `Pin`, `Launch`,
+    /// `No workspace`, `claude`, `working`.
     pub fn label(&self) -> &str {
         match self {
+            Section::Pin => "Pin",
             Section::Workspace(ws) => ws.label(),
             Section::App(app) => app.as_str(),
-            Section::Status(status) | Section::Pinned(status) => status.label(),
+            Section::Status(status) => status.label(),
         }
     }
 }
 
-/// Put sections in display order, which activity never changes: statuses
-/// in [`StatusGroup`]'s order; workspaces by name (ignoring case) with
-/// `No workspace` last; apps that are agents (some session's `agent.kind`)
-/// first, then other programs, then the shell, each by name.
+/// Put sections in display order, which activity never changes: `Pin` always
+/// first; statuses in [`StatusGroup`]'s order; workspaces by name (ignoring
+/// case) with `No workspace` last; apps that are agents (some session's
+/// `agent.kind`) first, then other programs, then the shell, each by name.
 pub fn sort_sections(sections: &mut [Section], sessions: &[SessionView]) {
     let is_agent = |app: &AppKey| {
         sessions.iter().any(|s| {
@@ -436,19 +428,20 @@ pub fn sort_sections(sections: &mut [Section], sessions: &[SessionView]) {
         })
     };
     let rank = |section: &Section| match section {
-        Section::Workspace(ws) if ws.name().is_none() => 1,
-        Section::Workspace(_) => 0,
-        Section::App(app) if app.as_str() == AppKey::SHELL => 2,
-        Section::App(app) if is_agent(app) => 0,
-        Section::App(_) => 1,
-        Section::Status(_) | Section::Pinned(_) => 0,
+        Section::Pin => 0,
+        Section::Workspace(ws) if ws.name().is_none() => 2,
+        Section::Workspace(_) => 1,
+        Section::App(app) if app.as_str() == AppKey::SHELL => 3,
+        Section::App(app) if is_agent(app) => 1,
+        Section::App(_) => 2,
+        Section::Status(_) => 1,
     };
-    // Sections of different kinds never share a list: by kind, for a total order.
+    // Sections of different kinds never share a list (apart from Pin first): by kind, for a total order.
     let kind = |section: &Section| match section {
-        Section::Workspace(_) => 0,
-        Section::App(_) => 1,
-        Section::Status(_) => 2,
-        Section::Pinned(_) => 3,
+        Section::Pin => 0,
+        Section::Workspace(_) => 1,
+        Section::App(_) => 2,
+        Section::Status(_) => 3,
     };
     sections.sort_by(|a, b| {
         rank(a).cmp(&rank(b)).then_with(|| match (a, b) {
@@ -458,9 +451,7 @@ pub fn sort_sections(sections: &mut [Section], sessions: &[SessionView]) {
                 .cmp(&b.label().to_lowercase())
                 .then_with(|| a.cmp(b)),
             (Section::App(a), Section::App(b)) => a.cmp(b),
-            (Section::Status(a), Section::Status(b)) | (Section::Pinned(a), Section::Pinned(b)) => {
-                a.cmp(b)
-            }
+            (Section::Status(a), Section::Status(b)) => a.cmp(b),
             (a, b) => kind(a).cmp(&kind(b)),
         })
     });
@@ -490,16 +481,14 @@ mod tests {
 
     #[test]
     fn tabs_step_without_wrapping() {
-        // Status is the grouping the list starts with; Pinned is the first tab.
+        // Status is the grouping the list starts with; Workspaces is the first tab.
         assert_eq!(Grouping::default(), Grouping::Status);
         let names: Vec<&str> = Grouping::ALL.iter().map(|g| g.name()).collect();
-        assert_eq!(names, ["Workspaces", "Status", "Agent", "Pinned"]);
+        assert_eq!(names, ["Workspaces", "Status", "Agent"]);
         assert_eq!(Grouping::Workspace.step(-1), Grouping::Workspace);
         assert_eq!(Grouping::Workspace.step(1), Grouping::Status);
         assert_eq!(Grouping::Status.step(1), Grouping::App);
-        assert_eq!(Grouping::App.step(1), Grouping::Pinned);
-        assert_eq!(Grouping::Pinned.step(1), Grouping::Pinned);
-        assert_eq!(Grouping::Pinned.step(-1), Grouping::App);
+        assert_eq!(Grouping::App.step(1), Grouping::App);
         assert_eq!(Grouping::App.step(-1), Grouping::Status);
         assert_eq!(Grouping::Status.step(-1), Grouping::Workspace);
     }

@@ -88,7 +88,7 @@ new-session flow, and code boundaries.
   rows (`PickerRow::Suggestion`): `↑`/`↓` choose, Tab or `→` completes, Enter adds, a click
   completes.
 - `grouping.rs`: the list tabs, pure derivations over `SessionView` (no drawing). `Grouping`
-  (Workspaces, Status, Agent, Pinned: `ALL` is the top row's order; `Folder`, the folders' grouping,
+  (Workspaces, Status, Agent: `ALL` is the top row's order; `Folder`, the folders' grouping,
   is no tab, only the session tab bar's order; `step` for ←/→, no wrap; the
   default, where every start opens, is Status), `AppKey::of` (agent kind, else a
   non-shell foreground program while live, else a non-shell `launch.argv[0]`, else `shell`;
@@ -164,9 +164,11 @@ new-session flow, and code boundaries.
   folder's first, then by name; only the folder filter's folders' sessions), or under Agent
   and Status per agent or status when more than one is shown (`Selection::SectionHeader`; Enter
   opens that tab's modal; a click, or Space, collapses it: `toggle_collapsed`, `collapsed`,
-  this window's; a text filter shows every section open), and ends with "+ New session". Pinned sessions are listed like any other (the row draws
-  their `★`). The Pinned tab (`Grouping::Pinned`, `Section::Pinned(status)`) lists them alone, a bar per status even when lone, in one
-  order (`pinned()`, `section_order["pinned"]`, `PINNED_ORDER`); with none, `components/session_list.rs` draws `no pinned items`. Under Repos and
+  this window's; a text filter shows every section open), and ends with "+ New session". Pinned
+  sessions always appear at the top of every tab in a collapsible `Pin` section (`Section::Pin`,
+  `★ Pin`), in one order of their own (`pinned()`, `section_order["pinned"]`, `PINNED_ORDER`), and
+  are omitted from their workspace, status, or agent section below (dropping empty regular
+  sections). Under Workspaces and
   Agent `in_section_order` sorts a section's sessions by status and `push_sessions` adds a selectable `ListRow::StatusHeader` (`Selection::StatusHeader`) before each status; `J`/`K` and drags stay inside it.
   The order never changes by itself: sessions follow the user's order
   (`sessions.session_order`), and sessions without a place go last, oldest first; inside an app
@@ -283,7 +285,7 @@ new-session flow, and code boundaries.
 - `handlers/`: key handling by target (`Focus::List` = Rakumux mode, `Focus::Session` = main
   session, `Focus::Terminal` = utility shell):
   - Rakumux mode (`handlers/list.rs`): arrows and Vim keys (`j`/`k`, `gg`/`G`, `Ctrl-d`/`u`,
-    `{`/`}` groups; ←/→, `h`/`l` on the tabs row switch tabs; `*` the Pinned tab; `f` the left column's Inbox and `B` its
+    `{`/`}` groups; ←/→, `h`/`l` on the tabs row switch tabs; `f` the left column's Inbox and `B` its
     Heartbeats, `t` the drawer, rtop; `panel_key` while one has the keys),
     `gg` via `App::pending_key`,
     `d`/`dd` opens delete confirmation, `b` hides or shows the list, Enter/`i`

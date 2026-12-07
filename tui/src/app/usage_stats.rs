@@ -508,8 +508,6 @@ mod tests {
         assert_eq!(derive_screen(&h.app), Some(Screen::ListWorkspaces));
         h.app.show_tab(Grouping::App);
         assert_eq!(derive_screen(&h.app), Some(Screen::ListAgent));
-        h.app.show_tab(Grouping::Pinned);
-        assert_eq!(derive_screen(&h.app), Some(Screen::ListPinned));
         h.app.set_layout(SessionLayout::Tabs);
         assert_eq!(derive_screen(&h.app), Some(Screen::Tabs));
         h.app.set_layout(SessionLayout::Sidebar);

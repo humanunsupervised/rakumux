@@ -1724,11 +1724,13 @@ and offers a restart: in place when the daemon has `daemon.restart` (sessions ke
   own unless they name another.
 - **Folder filter**: the Repos tab's filter (`▤ Repos ▾`, `▤ web ▾`, `▤ 3 folders ▾`)
   and the Folders modal it opens; local to one window and not saved.
-- **List tabs** (`app/grouping.rs`, `Grouping`): the session list's top row, Pinned, Status, Repos,
-  and Agent: four ways of showing the sessions. They decide
-  the list's sections (per status, per repository, per agent or app) and the
+- **List tabs** (`app/grouping.rs`, `Grouping`): the session list's top row, Workspaces, Status,
+  and Agent: three ways of showing the sessions. They decide
+  the list's sections (per workspace, per status, per agent or app) and the
   one filter that applies; each keeps its own filter while another is active;
-  none is saved, and every start (a restart or a UI reload) opens Status. (The Folders grouping
+  none is saved, and every start (a restart or a UI reload) opens Status. Pinned sessions always
+  appear at the top of every tab in a collapsible `Pin` section (`Section::Pin`) and are omitted
+  from their regular section below. (The Folders grouping
   of 0.1.48 and earlier, `Grouping::Folder`, is no tab now; its order is the session tab bar's.)
 - **Section bar**: a section's header in the list (a status's, a repository's, an agent's): a
   bar on a background of its own; a click or tap on it, or Space on it, collapses its sessions
@@ -1743,8 +1745,8 @@ and offers a restart: in place when the daemon has `daemon.restart` (sessions ke
 - **Inbox** (`app/feed`, `f`; the feed in code, contracts and on the wire): what agents said,
   across sessions and machines: the left column's Inbox tab.
 - **Heartbeats** (`app/heartbeats.rs`, `B`; Beats in code): the left column's Heartbeats tab.
-- **Pin**: a user mark that lists a session in the list's Pinned tab (and shows `★` before its
-  name in the list).
+- **Pin**: a user mark that places a session in the `Pin` section at the top of every tab (and
+  shows `★` before its name in the list).
 - **Workspace**: a named group of this machine's sessions (`workspace_*`); the list shows every
   session (All workspaces), one workspace's, or those in none (No workspace), picked in the menu of
   the left column's Workspaces tab.
@@ -1826,7 +1828,7 @@ and offers a restart: in place when the daemon has `daemon.restart` (sessions ke
 | `rakumux ls [--json] [--dead] [--folder DIR]... \| --all` | Sessions of this folder, of the given folders, or of every folder (`--dead` includes dead ones; `--project` is a hidden alias of `--folder`; `--json` gives each session `folder` next to `scope`). The sessions heartbeat runs started are left out, but for the caller's own run's; `--all` lists them, its RUN column naming each one's heartbeat and run |
 | `rakumux attach <name\|id>` | Full-screen attach (prefix `Ctrl-\`: `d` detaches, `>`/`<` switch session, `n` new session) |
 | `rakumux rename [<name\|id>] <new name>` | Rename (defaults to the current session) |
-| `rakumux pin <name\|id>` / `rakumux unpin <name\|id>` | Pin (into the list's Pinned tab) / unpin |
+| `rakumux pin <name\|id>` / `rakumux unpin <name\|id>` | Pin (to the Pin section at the top of every tab) / unpin |
 | `rakumux kill <name\|id> [--tree]` / `rakumux rm <name\|id>` | Terminate / delete (into the session history, 90 days) |
 | `rakumux heartbeat ls [--json] [--folder DIR \| --all] \| show <name\|id> \| runs <name\|id> [-n N] [--json] \| add [NAME] (--every 30m \| --daily HH:MM \| --days mon,fri --at HH:MM) [--agent A] [--command C] [--prompt P \| -- PROMPT] [--paused] \| update <name\|id> … \| enable \| pause \| run \| rm <name\|id>` | Heartbeats: tasks run on a clock (`add` enables one that has a prompt and a schedule; `enable` turns a paused one on; `run` starts a run now; `runs` lists every run, newest first, with where its session is, and under it the sessions it started (`--json`: each run's `sessions`)). Inside a session `add`, `update` and `run` work without the user's approval, so an agent needs no MCP (`$RAKUMUX_BIN heartbeat update hb_… --prompt … --every …`): one it adds complete is on at once, one it adds without its prompt or schedule turns on once its `update` saves them |
 | `rakumux workspace ls [--json] \| add NAME \| rename <name\|id> NAME \| rm <name\|id> \| move <session> (<workspace> \| --none)` | Workspaces: list them with their sessions' count (and how many are in none), make one, rename one, forget one (its sessions are then in none), move a session into one (made when there's none of that name) or out of any. Inside a session `ls` works and `move` moves that session itself |
@@ -1849,8 +1851,8 @@ which switches to **Rakumux mode** (and `Option`/`Alt`+`↑/↓` when `cycle_key
 on). Rakumux mode (also where the TUI starts): `↑/↓`, `j/k`, `Option`/`Alt`+`↑/↓` select (the
 session preview fades by 30% in Rakumux mode and 45% under a dialog or for saved output,
 while the list never fades; the tabs, a header and + New session keep the last session in view,
-one the filters show), `←`/`→` switch between the tabs, Pinned, Status, Repos and Agent,
-wherever the selection is (`h`/`l` on the tabs row), `*` the Pinned tab, `f` the Inbox and `B` Heartbeats, the left column's tabs (again: back to the sessions), and `t` rtop, the
+one the filters show), `←`/`→` switch between the tabs, Workspaces, Status and Agent,
+wherever the selection is (`h`/`l` on the tabs row), `f` the Inbox and `B` Heartbeats, the left column's tabs (again: back to the sessions), and `t` rtop, the
 drawer (shows it with the keys, gives it the keys, hides it; below),
 `gg`/`G`, `Ctrl-d`/`Ctrl-u`, `{`/`}` (previous/next folder, app or status) (a Ctrl or Alt
 that no shortcut uses is ignored, so Ctrl-↑ from a phone's key bar moves and Alt-q quits), `Enter`/`i`/`l` go in (revive/restart; on a
@@ -1875,9 +1877,9 @@ tab keeps room for the active one's `▾`, so switching tabs moves nothing): the
 active one is bold, underlined and names its filter (`▤ web ▾`, `◇ claude ▾`,
 `◔ 2 statuses ▾`); short
 rows narrow the gaps, then drop the `▾` and its room from every tab
-(`★ Pinned ◔ Status ▤ Repos ◇ Agent`: names from 28 columns of list, the `▾` from 34), then show the
+(`⊞ Workspaces ◔ Status ◇ Agent`: names from 28 columns of list, the `▾` from 34), then show the
 inactive tabs as their marks. The tab bar (Tabs) shows the active tab's mark
-and filter at the left (`◔ Status ▾`); only Master detail shows the four tabs.
+and filter at the left (`◔ Status ▾`); only Master detail shows the three tabs.
 The session tab bar (Tabs, and a session under tabs on a phone) holds the sessions
 the active tab's filters show, in the folders' order (folder by folder in the order the
 user set) whatever the active tab
@@ -2088,12 +2090,13 @@ columns after it: a spinner while a new title is being made, else the ↻ under 
 message. Ready's read-period headers (mark and words) and their rows (text, gutter and places) start one
 column further in than ready's header and a row directly under any header (`READ_NEST`). A
 dragged row's bar is just left of its gutter.
-**Pinned sessions** have the list's first tab (`Grouping::Pinned`, `*` or Settings): the pinned
-sessions alone, a section bar per status (`Section::Pinned`, a lone status too), in one order of
-their own (`SessionList::pinned`, `sessions.section_order` under `pinned`): the order the user gave
-them, then the rest folder by folder. `J`/`K` or a drag move a row within its status. With none
-pinned the list says `no pinned items`. In the list a pinned session is
-listed in its repository, agent and status like any other, with the gold `★` in its gutter just left of its name, always;
+**Pinned sessions** always appear at the top of every tab (Workspaces, Status, and Agent) in a
+collapsible `Pin` section (`Section::Pin`, `★ Pin`), in one order of their own
+(`SessionList::pinned`, `sessions.section_order` under `pinned`: the order the user gave them,
+then the rest folder by folder), and are not repeated in their workspace, status, or agent section
+below (empty regular sections are dropped). `J`/`K` or a drag reorder pinned sessions within `Pin`
+across all tabs (even when `ready`). In the list a pinned session shows the gold `★` in its gutter
+just left of its name, always;
 the tab bar shows ★ after their name (`layout::PIN_MARK`). In terminals that report
 pointer movement (desktop terminals, also over SSH; not phones), the session row under the
 pointer shows its pin toggle there: `☆` to pin it, the gold `★` to unpin it; a click on it (`Hit::PinToggle`, only under the
@@ -2126,7 +2129,7 @@ another header, and never change the folders' order. Ready is the exception
 under a sub-header per period (`grouping::ReadPeriod`, `ListRow::ReadPeriodHeader`: `◷ last hour`,
 last 2, 4, 8, 12 and 24 hours, older; each holds those read since the one before), the clock from `Icons::clock`, tinted like its sessions' marks; with a session
 count; selectable, Enter opens the Status modal on ready; it and its rows a column in from
-ready's), so reading one moves it to the top; a pinned one too.
+ready's), so reading one moves it to the top (pinned sessions stay in `Pin` at the top).
 The periods are measured from
 the list's clock (`SessionList::set_clock`, every tick), so sessions move down them as time
 passes. Nothing there can be moved (`J`/`K` say so). Sub-group headers, ready's periods and the statuses inside a repository or an app (below), are a bar quieter than a section's (`components/session_list.rs::subgroup_bar_line`, `Palette::subgroup_bar`, no fill in 256 or 16 colours). A ready session's mark (`○`, wherever it's

@@ -1199,11 +1199,6 @@ impl App {
                     disabled: !available,
                 };
             }
-            SettingsItem::Pinned => (
-                "Pinned",
-                "Your pinned sessions · *".into(),
-                "The sessions you pinned (p), the list's first tab, by status. J/K or a drag orders them, Enter goes in.",
-            ),
             SettingsItem::Rtop => (
                 "rtop",
                 "CPU, memory, network · t".into(),

@@ -13,12 +13,14 @@
 //! or `J`/`K`; `sessions.session_order`), and sessions without a place go
 //! after the others, oldest first, so a new session appears at the bottom
 //! of its folder. Each app and status has an order of its own
-//! (`sessions.section_order`), set the same ways under the App and Status
-//! tabs: that order, then the rest folder by folder, so a drag there never
-//! changes the folders' order. The Pinned tab lists the pinned sessions
-//! alone, by status, in one order of their own (under [`PINNED_ORDER`],
-//! [`SessionList::pinned`]). Under Repos and Agent each section's sessions
-//! are listed by status, under a sub-header per status. The list uses the active tab's
+//! (`sessions.section_order`), set the same ways under the Workspaces, Agent,
+//! and Status tabs: that order, then the rest folder by folder, so a drag
+//! there never changes the folders' order. Pinned sessions always appear at
+//! the top of each tab in a Pin section (`Section::Pin`), in one order of
+//! their own (under [`PINNED_ORDER`], [`SessionList::pinned`]), and are not
+//! repeated in their workspace, status, or agent section below. Under Workspaces
+//! and Agent each regular section's sessions are listed by status, under a
+//! sub-header per status. The list uses the active tab's
 //! order; a row of tabs ([`ShownAs::Tabs`]) shows the same sessions in the
 //! Folders tab's order, so a tab keeps its place
 //! (and number) as statuses change and sessions are read. Selection is
@@ -185,8 +187,6 @@ pub struct SessionList {
     apps: Vec<AppKey>,
     /// The Status tab's filter: the statuses shown, or every one when empty.
     statuses: Vec<StatusGroup>,
-    /// The Pinned tab's filter: the statuses shown, or every one when empty.
-    pinned_statuses: Vec<StatusGroup>,
     /// Known workspaces by id, for grouping sessions under `Grouping::Workspace`.
     workspaces: HashMap<WorkspaceId, String>,
     /// Sections whose sessions are hidden under their header (a click on
@@ -253,7 +253,6 @@ impl SessionList {
             workspace_filter: Vec::new(),
             apps: Vec::new(),
             statuses: Vec::new(),
-            pinned_statuses: Vec::new(),
             workspaces: HashMap::new(),
             collapsed: HashSet::new(),
             groups: Vec::new(),
@@ -333,9 +332,37 @@ impl SessionList {
         self.ensure_selection_visible();
     }
 
-    /// The section `session` belongs to under `grouping`.
+    /// The underlying section `session` belongs to under `grouping` (ignoring
+    /// whether it is pinned, so filters and modals keep working).
     pub fn section_of(&self, grouping: Grouping, session: &SessionView) -> Option<Section> {
         Section::of(grouping, session, &self.workspaces)
+    }
+
+    /// The section `session` is displayed under in `grouping`: [`Section::Pin`]
+    /// when pinned (under Workspaces, Status, and Agent), else its regular
+    /// section.
+    pub fn display_section_of(&self, grouping: Grouping, session: &SessionView) -> Option<Section> {
+        if grouping == Grouping::Folder {
+            return None;
+        }
+        if session.pinned {
+            Some(Section::Pin)
+        } else {
+            self.section_of(grouping, session)
+        }
+    }
+
+    /// Whether `session` passes the active tab's filter (or is `kept`).
+    fn tab_shows(&self, session: &SessionView, kept: Option<&SessionId>) -> bool {
+        if kept == Some(&session.id) {
+            return true;
+        }
+        match self.grouping {
+            Grouping::Folder => self.groups.contains(&session.scope),
+            Grouping::Workspace | Grouping::App | Grouping::Status => self
+                .section_of(self.grouping, session)
+                .is_some_and(|section| self.section_shown(&section)),
+        }
     }
 
     /// Show `view`'s sessions. The selection stays while its session is
@@ -436,6 +463,7 @@ impl SessionList {
             && self
                 .sessions
                 .iter()
+                .filter(|s| !s.pinned)
                 .any(|s| ReadPeriod::of_done(before, s) != ReadPeriod::of_done(now, s));
         if moved {
             self.ensure_selection_visible();
@@ -449,9 +477,9 @@ impl SessionList {
     }
 
     /// The ready sub-section `session` is listed under: under Status, when
-    /// it's ready; `None` otherwise.
+    /// it's unpinned and ready; `None` otherwise (pinned sessions sit in Pin).
     fn read_period(&self, session: &SessionView) -> Option<ReadPeriod> {
-        if self.grouping == Grouping::Status {
+        if self.grouping == Grouping::Status && !session.pinned {
             ReadPeriod::of_done(self.now, session)
         } else {
             None
@@ -471,7 +499,8 @@ impl SessionList {
         self.visible()
             .into_iter()
             .filter(|s| {
-                StatusGroup::of(s) == status
+                !s.pinned
+                    && StatusGroup::of(s) == status
                     && self.section_of(self.grouping, s).as_ref() == Some(section)
             })
             .count()
@@ -496,7 +525,7 @@ impl SessionList {
     fn active_folder_filter(&self) -> &[ScopeRoot] {
         match self.grouping {
             Grouping::Folder => &self.folders,
-            Grouping::Workspace | Grouping::App | Grouping::Status | Grouping::Pinned => &[],
+            Grouping::Workspace | Grouping::App | Grouping::Status => &[],
         }
     }
 
@@ -516,7 +545,7 @@ impl SessionList {
         }
     }
 
-    /// The Workspaces, App, Status or Pinned tab's filter, as sections (none:
+    /// The Workspaces, Agent, or Status tab's filter, as sections (none:
     /// all of them; always none for Folders, whose filter is `folder_filter`).
     pub fn section_filter(&self, grouping: Grouping) -> Vec<Section> {
         match grouping {
@@ -529,12 +558,6 @@ impl SessionList {
                 .collect(),
             Grouping::App => self.apps.iter().cloned().map(Section::App).collect(),
             Grouping::Status => self.statuses.iter().copied().map(Section::Status).collect(),
-            Grouping::Pinned => self
-                .pinned_statuses
-                .iter()
-                .copied()
-                .map(Section::Pinned)
-                .collect(),
         }
     }
 
@@ -572,15 +595,6 @@ impl SessionList {
                     })
                     .collect();
             }
-            Grouping::Pinned => {
-                self.pinned_statuses = sections
-                    .into_iter()
-                    .filter_map(|section| match section {
-                        Section::Pinned(status) => Some(status),
-                        _ => None,
-                    })
-                    .collect();
-            }
         }
         self.refilter(grouping == self.grouping);
     }
@@ -611,17 +625,18 @@ impl SessionList {
         }
     }
 
-    /// The sessions are shown under header rows: under Folders, Workspaces and
-    /// Pinned always (a lone workspace's header names it), under App or Status
-    /// when several apps or statuses are shown.
+    /// The sessions are shown under header rows: under Folders and Workspaces
+    /// always (a lone workspace's header names it), under Agent or Status when
+    /// several sections are shown or when the Pin section is shown.
     pub fn is_grouped(&self) -> bool {
         match self.grouping {
             // A lone folder still gets its header: its name and branch.
             Grouping::Folder => !self.groups.is_empty(),
-            // A lone workspace still gets its bar: its name (or No workspace).
-            // So does a lone status under Pinned.
-            Grouping::Workspace | Grouping::Pinned => !self.sections.is_empty(),
-            Grouping::App | Grouping::Status => self.sections.len() > 1,
+            // A lone workspace (or lone Pin) still gets its bar.
+            Grouping::Workspace => !self.sections.is_empty(),
+            Grouping::App | Grouping::Status => {
+                self.sections.len() > 1 || self.sections.contains(&Section::Pin)
+            }
         }
     }
 
@@ -763,7 +778,7 @@ impl SessionList {
             ShownAs::List => self.grouping,
             ShownAs::Tabs => Grouping::Folder,
         };
-        let section = self.section_of(grouping, moving);
+        let section = self.display_section_of(grouping, moving);
         if section.as_ref().is_some_and(Section::by_last_read) {
             return false;
         }
@@ -772,7 +787,7 @@ impl SessionList {
         let in_part = |s: &&SessionView| {
             (section.is_some()
                 || (s.scope == moving.scope && linked_worktree(s) == linked_worktree(moving)))
-                && self.section_of(grouping, s) == section
+                && self.display_section_of(grouping, s) == section
                 && (!by_status || StatusGroup::of(s) == StatusGroup::of(moving))
         };
         // A part is contiguous in the list.
@@ -784,10 +799,9 @@ impl SessionList {
         }
         let target = visible[to].id.clone();
         if let Some(section) = section {
-            // Every session of the app or status, in its order now; every
-            // pinned one under Pinned, whose statuses share an order.
+            // Every session of the workspace, app, status, or Pin section, in its order now.
             let sessions = match section {
-                Section::Pinned(_) => self.pinned(),
+                Section::Pin => self.pinned(),
                 _ => self.in_section_order(&section),
             };
             let mut order: Vec<SessionId> = sessions.iter().map(|s| s.id.clone()).collect();
@@ -992,16 +1006,44 @@ impl SessionList {
             .find_map(|s| s.git.as_ref()?.branch.as_deref())
     }
 
-    /// `(live, total)` sessions of a workspace, app or status, whatever the
-    /// filters.
+    /// `(live, total)` sessions of a workspace, app or status (pinned included),
+    /// for filter modals; for [`Section::Pin`], the pinned sessions shown under
+    /// the active tab's filter.
     pub fn section_counts(&self, section: &Section) -> (usize, usize) {
         let mut counts = (0, 0);
-        let grouping = section.grouping();
+        let Some(grouping) = section.grouping() else {
+            return self.header_section_counts(section);
+        };
         for session in self
             .sessions
             .iter()
             .filter(|s| self.section_of(grouping, s).as_ref() == Some(section))
         {
+            counts.1 += 1;
+            if session.status == SessionStatus::Live {
+                counts.0 += 1;
+            }
+        }
+        counts
+    }
+
+    /// `(live, total)` sessions displayed under `section`'s header bar in the
+    /// list: pinned sessions matching the active tab's filter for [`Section::Pin`],
+    /// and unpinned sessions in `section` for regular sections.
+    pub fn header_section_counts(&self, section: &Section) -> (usize, usize) {
+        let mut counts = (0, 0);
+        let kept = self.kept();
+        for session in self.sessions.iter().filter(|s| match section {
+            Section::Pin => s.pinned && self.tab_shows(s, kept),
+            _ => {
+                !s.pinned
+                    && section
+                        .grouping()
+                        .and_then(|g| self.section_of(g, s))
+                        .as_ref()
+                        == Some(section)
+            }
+        }) {
             counts.1 += 1;
             if session.status == SessionStatus::Live {
                 counts.0 += 1;
@@ -1052,15 +1094,25 @@ impl SessionList {
                     visible.extend(self.in_folder_order(group).into_iter().filter(matching));
                 }
             }
-            Grouping::Workspace | Grouping::App | Grouping::Status | Grouping::Pinned => {
+            Grouping::Workspace | Grouping::App | Grouping::Status => {
                 for section in &self.sections {
-                    let shown = self.section_shown(section);
-                    visible.extend(
-                        self.in_section_order(section)
-                            .into_iter()
-                            .filter(|s| shown || kept == Some(&s.id))
-                            .filter(matching),
-                    );
+                    if section == &Section::Pin {
+                        visible.extend(
+                            self.pinned()
+                                .into_iter()
+                                .filter(|s| self.tab_shows(s, kept))
+                                .filter(matching),
+                        );
+                    } else {
+                        let shown = self.section_shown(section);
+                        visible.extend(
+                            self.in_section_order(section)
+                                .into_iter()
+                                .filter(|s| !s.pinned)
+                                .filter(|s| shown || kept == Some(&s.id))
+                                .filter(matching),
+                        );
+                    }
                 }
             }
         }
@@ -1157,10 +1209,10 @@ impl SessionList {
     }
 
     /// Whether `id` is in a section listed by when each session was last
-    /// read (ready, under Status), where sessions can't be moved.
+    /// read (ready, under Status, unpinned), where sessions can't be moved.
     pub fn listed_by_last_read(&self, id: &SessionId) -> bool {
         self.get(id)
-            .and_then(|session| self.section_of(self.grouping, session))
+            .and_then(|session| self.display_section_of(self.grouping, session))
             .is_some_and(|section| section.by_last_read())
     }
 
@@ -1168,14 +1220,12 @@ impl SessionList {
     /// one shows every workspace, app or status).
     fn section_shown(&self, section: &Section) -> bool {
         match section {
+            Section::Pin => true,
             Section::Workspace(ws) => {
                 self.workspace_filter.is_empty() || self.workspace_filter.contains(ws)
             }
             Section::App(app) => self.apps.is_empty() || self.apps.contains(app),
             Section::Status(status) => self.statuses.is_empty() || self.statuses.contains(status),
-            Section::Pinned(status) => {
-                self.pinned_statuses.is_empty() || self.pinned_statuses.contains(status)
-            }
         }
     }
 
@@ -1194,7 +1244,7 @@ impl SessionList {
         let hidden = match &self.selection {
             Selection::Session(id) => self
                 .get(id)
-                .and_then(|s| self.section_of(self.grouping, s))
+                .and_then(|s| self.display_section_of(self.grouping, s))
                 .is_some_and(|of| &of == section),
             Selection::ReadPeriodHeader(_) => section == &Section::Status(StatusGroup::Ready),
             Selection::StatusHeader(of, _) => of == section,
@@ -1256,7 +1306,7 @@ impl SessionList {
                 visible
                     .iter()
                     .copied()
-                    .filter(|s| self.section_of(grouping, s).as_ref() == Some(section)),
+                    .filter(|s| self.display_section_of(grouping, s).as_ref() == Some(section)),
             );
             if filtering && rows.len() == start + 1 {
                 rows.pop();
@@ -1478,7 +1528,10 @@ impl SessionList {
         // A session selected (by its tab, the feed, a new one) shows: its
         // section opens.
         if let Selection::Session(id) = &selection {
-            if let Some(section) = self.get(id).and_then(|s| self.section_of(self.grouping, s)) {
+            if let Some(section) = self
+                .get(id)
+                .and_then(|s| self.display_section_of(self.grouping, s))
+            {
                 self.collapsed.remove(&section);
             }
         }
@@ -1657,27 +1710,58 @@ impl SessionList {
         self.sections = self.shown_sections();
     }
 
-    /// The workspaces, apps or statuses the active tab shows, in display
-    /// order: the filter's (empty ones included) and the selected session's,
-    /// or with no filter every one that has sessions. None under Folders.
+    /// The sections the active tab shows, in display order: `Pin` first when
+    /// any matching session is pinned, then every workspace, agent, or status
+    /// section that has unpinned sessions matching the filter (or the kept
+    /// selected session). None under Folders.
     fn shown_sections(&self) -> Vec<Section> {
         let grouping = self.grouping;
         if grouping == Grouping::Folder {
             return Vec::new();
         }
+        let kept = self.kept();
         let filter = self.section_filter(grouping);
-        let candidates: Vec<Section> = if filter.is_empty() {
-            self.sessions
-                .iter()
-                .filter_map(|s| self.section_of(grouping, s))
-                .collect()
+        let mut candidates: Vec<Section> = Vec::new();
+        if self
+            .sessions
+            .iter()
+            .any(|s| s.pinned && self.tab_shows(s, kept))
+        {
+            candidates.push(Section::Pin);
+        }
+        if filter.is_empty() {
+            candidates.extend(
+                self.sessions
+                    .iter()
+                    .filter(|s| !s.pinned)
+                    .filter_map(|s| self.section_of(grouping, s)),
+            );
         } else {
-            let kept = self
-                .kept()
+            let pinned_sections: HashSet<Section> = self
+                .sessions
+                .iter()
+                .filter(|s| s.pinned && self.tab_shows(s, kept))
+                .filter_map(|s| self.section_of(grouping, s))
+                .collect();
+            let unpinned_sections: HashSet<Section> = self
+                .sessions
+                .iter()
+                .filter(|s| !s.pinned && self.tab_shows(s, kept))
+                .filter_map(|s| self.section_of(grouping, s))
+                .collect();
+            for section in filter {
+                if unpinned_sections.contains(&section) || !pinned_sections.contains(&section) {
+                    candidates.push(section);
+                }
+            }
+            if let Some(kept_section) = kept
                 .and_then(|id| self.get(id))
-                .and_then(|s| self.section_of(grouping, s));
-            filter.into_iter().chain(kept).collect()
-        };
+                .filter(|s| !s.pinned)
+                .and_then(|s| self.section_of(grouping, s))
+            {
+                candidates.push(kept_section);
+            }
+        }
         let mut sections = unique(candidates);
         sort_sections(&mut sections, &self.sessions);
         sections
@@ -1823,13 +1907,13 @@ mod tests {
         assert!(!list.listed_by_last_read(&id("W")));
         assert!(!list.move_session(&id("A"), 1));
         assert!(!list.move_session(&id("C"), 0));
-        // A pinned session stays where it was read, and can't move there
-        // either.
+        // A pinned ready session moves to the Pin section at the top and is no
+        // longer listed by last read.
         let mut pinned = read("C", "c", 3, 20);
         pinned.pinned = true;
         list.apply(&envelope("C", SessionEvent::Updated { session: pinned }));
-        assert_eq!(names(&list), ["working", "b", "a", "c"]);
-        assert!(list.listed_by_last_read(&id("C")));
+        assert_eq!(names(&list), ["c", "working", "b", "a"]);
+        assert!(!list.listed_by_last_read(&id("C")));
         // Under Folders the same sessions move as usual.
         list.set_grouping(Grouping::Folder);
         assert!(!list.listed_by_last_read(&id("A")));
@@ -1837,7 +1921,7 @@ mod tests {
     }
 
     #[test]
-    fn pinned_ready_sessions_stay_in_their_read_period() {
+    fn pinned_ready_sessions_appear_in_pin_section_above_ready() {
         let now = 1_000_000;
         let read = |id: &str, ago: i64, pinned: bool| {
             let mut session = aged(id, &id.to_lowercase(), 1, now - ago);
@@ -1855,26 +1939,41 @@ mod tests {
             ],
             Listed::All,
         );
-        // Pinned or not, each in the period it was read in.
-        let periods = [
-            "^",
-            "  · last hour",
-            "b",
-            "  · last 2 hours",
-            "c",
-            "  · older",
-            "a",
-            "+",
-        ];
-        assert_eq!(row_names(&list), periods);
-        // Unpinning moves nothing.
+        // Pinned ready sessions sit in Pin at the top; unpinned stay in ready's read periods.
+        assert_eq!(
+            row_names(&list),
+            [
+                "^",
+                "## Pin",
+                "a",
+                "c",
+                "## ready",
+                "  · last hour",
+                "b",
+                "+"
+            ]
+        );
+        // Unpinning returns A to its read period under ready.
         list.apply(&envelope(
             "A",
             SessionEvent::Updated {
                 session: read("A", 10 * 86_400, false),
             },
         ));
-        assert_eq!(row_names(&list), periods);
+        assert_eq!(
+            row_names(&list),
+            [
+                "^",
+                "## Pin",
+                "c",
+                "## ready",
+                "  · last hour",
+                "b",
+                "  · older",
+                "a",
+                "+"
+            ]
+        );
     }
 
     #[test]
@@ -2667,9 +2766,9 @@ mod tests {
         // Folder by folder, the launch folder's first, until the user moves
         // one.
         assert_eq!(pinned(&list), ["repo-pinned", "web-pinned"]);
-        // Moved among themselves, whatever their folders; saved as the
-        // pinned order, and the folders' order doesn't change.
-        list.set_grouping(Grouping::Pinned);
+        // Moved among themselves in the Pin section, whatever their folders;
+        // saved as the pinned order, and the folders' order doesn't change.
+        list.set_grouping(Grouping::Status);
         assert!(list.move_session(&id("W1"), 0));
         assert_eq!(pinned(&list), ["web-pinned", "repo-pinned"]);
         // Past the end is the last place, which R1 has already.
@@ -2686,7 +2785,7 @@ mod tests {
             vec![id("W1"), id("R1")],
         )]));
         assert_eq!(pinned(&fresh), ["web-pinned", "repo-pinned"]);
-        // The list's filters don't apply.
+        // The list's filters don't apply to `pinned()`.
         list.set_grouping(Grouping::Folder);
         list.set_folder_filter(vec![folder("/repo")]);
         list.filter.set("repo");
@@ -2705,43 +2804,59 @@ mod tests {
     }
 
     #[test]
-    fn other_tabs_list_pinned_sessions_in_their_groups() {
+    fn tabs_list_pinned_sessions_in_a_pin_section_at_the_top_without_repeating_them() {
         let mut list = with_pins();
-        list.set_grouping(Grouping::Folder);
+        // Workspaces tab: Pin at the top, unpinned in their workspace below.
+        list.set_grouping(Grouping::Workspace);
+        assert!(list.is_grouped());
         assert_eq!(
             row_names(&list),
             [
                 "^",
-                "# /repo",
+                "## Pin",
                 "repo-pinned",
-                "repo",
-                "# /web",
                 "web-pinned",
-                "web",
-                "+"
-            ]
-        );
-        // One app: no section bar, pinned or not; its status row stays.
-        list.set_grouping(Grouping::App);
-        assert!(!list.is_grouped());
-        assert_eq!(
-            row_names(&list),
-            [
-                "^",
+                "## No workspace",
                 "  - running",
-                "repo-pinned",
                 "repo",
-                "web-pinned",
                 "web",
                 "+"
             ]
         );
-        list.set_grouping(Grouping::Status);
+        // Agent tab: Pin at the top, unpinned in their agent below (even with one agent).
+        list.set_grouping(Grouping::App);
+        assert!(list.is_grouped());
         assert_eq!(
             row_names(&list),
-            ["^", "repo-pinned", "repo", "web-pinned", "web", "+"]
+            [
+                "^",
+                "## Pin",
+                "repo-pinned",
+                "web-pinned",
+                "## shell",
+                "  - running",
+                "repo",
+                "web",
+                "+"
+            ]
         );
-        // A move under Folders stays in the folder, pinned or not.
+        // Status tab: Pin at the top, unpinned in their status below.
+        list.set_grouping(Grouping::Status);
+        assert!(list.is_grouped());
+        assert_eq!(
+            row_names(&list),
+            [
+                "^",
+                "## Pin",
+                "repo-pinned",
+                "web-pinned",
+                "## running",
+                "repo",
+                "web",
+                "+"
+            ]
+        );
+        // Folders view (used by tab bar): stays grouped by folder.
         list.set_grouping(Grouping::Folder);
         let id = SessionId::from_string;
         assert!(list.move_session(&id("R2"), 0));

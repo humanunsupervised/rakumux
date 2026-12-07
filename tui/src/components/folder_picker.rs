@@ -56,7 +56,6 @@ pub fn tab_icon(app: &App, grouping: Grouping) -> &'static str {
         Grouping::Workspace => app.icons().workspace(),
         Grouping::App => app.icons().app(),
         Grouping::Status => app.icons().status(),
-        Grouping::Pinned => crate::layout::PIN_MARK,
     }
 }
 

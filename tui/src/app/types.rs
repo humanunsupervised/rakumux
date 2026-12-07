@@ -412,8 +412,6 @@ pub enum SettingsItem {
     TerminalPlacement,
     /// The workspace shown, and the workspaces modal.
     Workspace,
-    /// The pinned sessions: the list's Pinned tab.
-    Pinned,
     /// rtop: what this machine, Rakumux and every session's processes use
     /// now, in the drawer.
     Rtop,
@@ -429,7 +427,7 @@ pub enum SettingsItem {
 
 impl SettingsItem {
     /// In Settings' order: signing in first, then the rest.
-    pub const ALL: [SettingsItem; 17] = [
+    pub const ALL: [SettingsItem; 16] = [
         SettingsItem::Account,
         SettingsItem::Devices,
         SettingsItem::Layout,
@@ -442,7 +440,6 @@ impl SettingsItem {
         SettingsItem::RestartUi,
         SettingsItem::RestartServer,
         SettingsItem::Workspace,
-        SettingsItem::Pinned,
         SettingsItem::Rtop,
         SettingsItem::SessionHistory,
         SettingsItem::TerminalPanel,
@@ -460,7 +457,6 @@ impl SettingsItem {
             | SettingsItem::RestartUi
             | SettingsItem::RestartServer
             | SettingsItem::Workspace
-            | SettingsItem::Pinned
             | SettingsItem::Rtop
             | SettingsItem::SessionHistory
             | SettingsItem::TerminalPanel

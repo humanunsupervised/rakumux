@@ -573,15 +573,26 @@ impl App {
     pub fn activate_selected(&mut self) {
         match self.list.selection().clone() {
             Selection::Folders => return self.open_tab_picker(),
+            Selection::SectionHeader(Section::Pin) => {
+                self.list.toggle_collapsed(&Section::Pin);
+                self.reconcile_detail();
+                return;
+            }
             Selection::SectionHeader(section) => {
-                return self.open_section_picker(section.grouping(), Some(section))
+                if let Some(grouping) = section.grouping() {
+                    return self.open_section_picker(grouping, Some(section));
+                }
+                return;
             }
             Selection::ReadPeriodHeader(_) => {
                 let done = Section::Status(StatusGroup::Ready);
                 return self.open_section_picker(Grouping::Status, Some(done));
             }
             Selection::StatusHeader(section, _) => {
-                return self.open_section_picker(section.grouping(), Some(section))
+                if let Some(grouping) = section.grouping() {
+                    return self.open_section_picker(grouping, Some(section));
+                }
+                return;
             }
             Selection::FolderHeader(_)
             | Selection::WorktreeHeader(..)

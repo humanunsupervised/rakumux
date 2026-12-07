@@ -35,7 +35,7 @@ use super::format::{
     activity_badge_at, branch_label, last_activity, place_label, read_period_style, relative_time,
     repo_label, status_glyph, status_group_glyph, truncate, truncate_start, PIN_MARK,
 };
-use super::section_picker::{section_count, sessions_label};
+use super::section_picker::{header_section_count, sessions_label};
 use super::utils::get_spinner_char;
 use crate::app::grouping::{Grouping, ReadPeriod, Section, StatusGroup};
 use crate::app::places::PlaceRef;
@@ -432,7 +432,7 @@ pub fn section_header_line(
     selected: bool,
 ) -> Line<'static> {
     let p = theme::palette();
-    let count = section_count(app, section);
+    let count = header_section_count(app, section);
     let collapsed = app.list.is_collapsed(section);
     let toggle = if collapsed {
         SECTION_CLOSED
@@ -442,7 +442,8 @@ pub fn section_header_line(
     let bar = if selected { p.selection } else { p.surface };
     let on_bar = |style: Style| style.bg(bar);
     let (mark, mark_style) = match section {
-        Section::Status(status) | Section::Pinned(status) => {
+        Section::Pin => (format!("{PIN_MARK} "), Style::default().fg(p.accent_gold)),
+        Section::Status(status) => {
             let (glyph, style) = status_group_glyph(*status);
             (format!("{glyph} "), style)
         }
@@ -722,9 +723,10 @@ fn place_content(
     let current = crate::app::places::current_place(session);
     // Ending where the right column starts, as the app line under it does.
     let summary_room = width.saturating_sub(GUTTER + RIGHT_COLUMN);
-    // Under the Workspaces tab its status (its section names the workspace),
-    // else its workspace.
-    let summary_label = if app.list.grouping() == Grouping::Workspace {
+    // Under the Workspaces tab, unpinned rows show their status (their section
+    // names the workspace); pinned rows (under Pin) and other tabs show their
+    // workspace.
+    let summary_label = if app.list.grouping() == Grouping::Workspace && !session.pinned {
         status_label(session, summary_room)
     } else {
         workspace_label(app, session, summary_room, label_style)
@@ -941,8 +943,8 @@ fn lay_out_tabs(tabs: &[(Grouping, &str, String)], active: Grouping, room: usize
     }
 }
 
-/// The grouping tabs under the left column's header: Pinned, Status, Repos,
-/// Agent. The active one is bold, names its filter (`▤ web  ⎇ main`, `◇ claude`),
+/// The grouping tabs under the left column's header: Workspaces, Status, Agent.
+/// The active one is bold, names its filter (`⊞ Launch`, `◇ claude`),
 /// ends in `▾` (it opens its modal) and is underlined; the text filter shows at
 /// the right end while there is one. White and blue when selected, muted otherwise.
 /// Records a click target per tab.
@@ -1126,35 +1128,13 @@ pub fn draw_session_list(f: &mut Frame, app: &App, area: Rect, hits: &mut Vec<(R
     };
     draw_tabs(f, app, item, selected == 0, hits);
     hits.push((item, Hit::FolderSelector));
-    let mut inner = Rect {
+    let inner = Rect {
         y: item.bottom(),
         height: area.height - item.height,
         ..area
     };
     if inner.height == 0 {
         return;
-    }
-    // The Pinned tab with nothing in it says so, above "+ New session".
-    if app.list.grouping() == Grouping::Pinned && app.list.pinned().is_empty() {
-        let note = Rect {
-            y: inner.y + inner.height.min(1),
-            height: 1,
-            ..inner
-        }
-        .intersection(inner);
-        f.render_widget(
-            Paragraph::new(Span::styled(
-                format!("{}no pinned items", " ".repeat(INDENT)),
-                Style::default().fg(p.text_muted),
-            )),
-            note,
-        );
-        let used = (note.bottom() - inner.y).min(inner.height);
-        inner.y += used;
-        inner.height -= used;
-        if inner.height == 0 {
-            return;
-        }
     }
 
     // A row's content width: its gutter and text, right of its indent, less

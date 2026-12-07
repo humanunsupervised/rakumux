@@ -227,10 +227,6 @@ pub fn handle_list_key(app: &mut App, key: KeyEvent) -> AppResult {
             app.record_action(KeyAction::Feed, ActionVia::Key);
             app.toggle_feed();
         }
-        KeyCode::Char('*') => {
-            app.record_action(KeyAction::Pinned, ActionVia::Key);
-            app.show_pinned();
-        }
         KeyCode::Char('v') => {
             app.record_action(KeyAction::CycleLayout, ActionVia::Key);
             app.set_layout(app.next_layout());

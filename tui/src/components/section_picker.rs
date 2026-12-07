@@ -33,13 +33,23 @@ pub fn sessions_label(total: usize) -> String {
     }
 }
 
-/// How many sessions a workspace, an app or a status has, as its header and the
-/// modal say it: `2/3 live` for a workspace or app, `3 sessions` for a status.
+/// How many sessions a workspace, an app or a status has, as the modal says
+/// it: `2/3 live` for a workspace or app, `3 sessions` for a status or Pin.
 pub fn section_count(app: &App, section: &Section) -> String {
     let (live, total) = app.list.section_counts(section);
     match section {
         Section::Workspace(_) | Section::App(_) => count_label(live, total),
-        Section::Status(_) | Section::Pinned(_) => sessions_label(total),
+        Section::Pin | Section::Status(_) => sessions_label(total),
+    }
+}
+
+/// How many sessions a section header in the list shows: pinned sessions in
+/// `Pin`, and unpinned sessions in each workspace, agent, or status section.
+pub fn header_section_count(app: &App, section: &Section) -> String {
+    let (live, total) = app.list.header_section_counts(section);
+    match section {
+        Section::Workspace(_) | Section::App(_) => count_label(live, total),
+        Section::Pin | Section::Status(_) => sessions_label(total),
     }
 }
 
@@ -81,7 +91,7 @@ pub fn draw_section_picker(
     };
     f.render_widget(Clear, popup);
     let (title, noun, one) = match picker.grouping {
-        Grouping::Status | Grouping::Pinned => (" Statuses ", "statuses", "status"),
+        Grouping::Status => (" Statuses ", "statuses", "status"),
         Grouping::Workspace => (" Workspaces ", "workspaces", "workspace"),
         Grouping::Folder | Grouping::App => (" Agents ", "agents", "agent"),
     };
@@ -159,9 +169,8 @@ pub fn draw_section_picker(
         SectionRow::All => str_width("All ") + str_width(noun),
         SectionRow::Section(Section::Workspace(ws)) => str_width(ws.label()),
         SectionRow::Section(Section::App(app)) => str_width(app.as_str()),
-        SectionRow::Section(Section::Status(status) | Section::Pinned(status)) => {
-            2 + str_width(status.label())
-        }
+        SectionRow::Section(Section::Pin) => 2 + str_width("Pin"),
+        SectionRow::Section(Section::Status(status)) => 2 + str_width(status.label()),
     };
     let count_of = |row: &SectionRow| match row {
         SectionRow::All => {
@@ -171,7 +180,7 @@ pub fn draw_section_picker(
                 .filter(|s| s.status == SessionStatus::Live)
                 .count();
             match picker.grouping {
-                Grouping::Status | Grouping::Pinned => sessions_label(sessions.len()),
+                Grouping::Status => sessions_label(sessions.len()),
                 Grouping::Folder | Grouping::Workspace | Grouping::App => {
                     count_label(live, sessions.len())
                 }
@@ -249,7 +258,12 @@ pub fn draw_section_picker(
                 truncate(ws.label(), name_w),
                 name_style.add_modifier(Modifier::BOLD),
             )],
-            SectionRow::Section(Section::Status(status) | Section::Pinned(status)) => {
+            SectionRow::Section(Section::Pin) => vec![
+                Span::styled(crate::layout::PIN_MARK, Style::default().fg(p.accent_gold)),
+                Span::raw(" "),
+                Span::styled(truncate("Pin", name_w.saturating_sub(2)), name_style),
+            ],
+            SectionRow::Section(Section::Status(status)) => {
                 let (glyph, glyph_style) = status_group_glyph(*status);
                 vec![
                     Span::styled(glyph, glyph_style),

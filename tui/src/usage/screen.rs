@@ -14,7 +14,6 @@ use crate::layout::SessionLayout;
 /// Fixed allow-listed screen identifiers (`snake_case`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Screen {
-    ListPinned,
     ListStatus,
     ListWorkspaces,
     ListAgent,
@@ -57,7 +56,6 @@ pub enum Screen {
 impl Screen {
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::ListPinned => "list_pinned",
             Self::ListStatus => "list_status",
             Self::ListWorkspaces => "list_workspaces",
             Self::ListAgent => "list_agent",
@@ -112,7 +110,6 @@ pub fn derive_screen(app: &App) -> Option<Screen> {
                 None => match app.session_layout() {
                     SessionLayout::Tabs => Some(Screen::Tabs),
                     SessionLayout::Sidebar => Some(match app.list.grouping() {
-                        Grouping::Pinned => Screen::ListPinned,
                         Grouping::Status => Screen::ListStatus,
                         Grouping::Workspace => Screen::ListWorkspaces,
                         Grouping::App => Screen::ListAgent,
@@ -124,7 +121,7 @@ pub fn derive_screen(app: &App) -> Option<Screen> {
         AppMode::Folders(_) => Some(Screen::FoldersModal),
         AppMode::Sections(picker) => Some(match picker.grouping {
             Grouping::App => Screen::AgentModal,
-            Grouping::Status | Grouping::Pinned => Screen::StatusModal,
+            Grouping::Status => Screen::StatusModal,
             Grouping::Workspace => Screen::WorkspacesModal,
             Grouping::Folder => Screen::FoldersModal,
         }),

@@ -235,7 +235,7 @@ mod tests {
         assert!(wide.contains("Press n to start one in repo"), "{wide}");
         // The tabs head the list, Status active: where it starts.
         assert!(
-            wide.contains("\n   ⊞ Workspaces  ◔ Status  ◇ Agent  ★ Pinned"),
+            wide.contains("\n   ⊞ Workspaces    ◔ Status ▾  ◇ Agent"),
             "{wide}"
         );
         assert!(wide.lines().last().unwrap().contains(" All "), "{wide}");
@@ -1258,7 +1258,7 @@ mod tests {
         let wide = render(&mut h.app, 160, 80);
         let list = list_column(&wide, width);
         assert!(
-            list[4].starts_with("   ⊞ Workspaces  ◔ Status  ◇ Agent  ★ Pinned"),
+            list[4].starts_with("   ⊞ Workspaces    ◔ Status    ◇ Agent ▾"),
             "{wide}"
         );
         let at = |list: &[String], needle: &str| {
@@ -1274,34 +1274,49 @@ mod tests {
                 })
                 .unwrap_or_else(|| panic!("{name}'s bar missing: {wide}"))
         };
-        // Agents by name, then other programs, then the shell, where docs,
-        // pinned, stays with its gold pin; each bar ends in live/total.
-        let headers: Vec<usize> = ["claude", "codex", "opencode", "cargo", "shell"]
+        // Pin first (holding docs, the only shell session, so no empty shell
+        // section below), then agents by name, then other programs; each bar
+        // ends in its count.
+        let headers: Vec<usize> = ["Pin", "claude", "codex", "opencode", "cargo"]
             .iter()
             .map(|header| bar(&list, header))
             .collect();
         assert!(headers.windows(2).all(|w| w[0] < w[1]), "{wide}");
-        assert!(list[headers[0]].ends_with(" 3/3 live ▾"), "{wide}");
-        assert!(list[headers[1]].ends_with(" 1/2 live ▾"), "{wide}");
+        assert!(list[headers[0]].ends_with(" 1 session ▾"), "{wide}");
+        assert!(list[headers[1]].ends_with(" 3/3 live ▾"), "{wide}");
+        assert!(list[headers[2]].ends_with(" 1/2 live ▾"), "{wide}");
         // Inside an app, by status; the dead Codex session stays under
         // codex.
         assert!(at(&list, "release-notes") < at(&list, "api-refactor"));
         assert!(at(&list, "api-refactor") < at(&list, "styles"));
-        assert!(headers[1] < at(&list, "storybook") && at(&list, "storybook") < headers[2]);
-        assert!(headers[4] < at(&list, " docs "), "{wide}");
-        assert!(list[at(&list, " docs ")].starts_with("  ★ docs "), "{wide}");
+        assert!(headers[2] < at(&list, "storybook") && at(&list, "storybook") < headers[3]);
+        assert!(
+            headers[0] < at(&list, " docs ") && at(&list, " docs ") < headers[1],
+            "{wide}"
+        );
+        assert!(list[at(&list, " docs ")].starts_with(" ★ docs "), "{wide}");
+        assert!(
+            !list
+                .iter()
+                .any(|l| l.contains(" shell ") && l.trim_end().ends_with('▾')),
+            "shell has only pinned docs, so no shell header below: {wide}"
+        );
 
         // Tall enough for every status: each session has a place line too.
         h.app.show_tab(Grouping::Status);
         let wide = render(&mut h.app, 160, 80);
         let list = list_column(&wide, width);
-        assert!(list[4].starts_with("   ⊞ Workspaces  ◔ Status"), "{wide}");
+        assert!(
+            list[4].starts_with("   ⊞ Workspaces    ◔ Status ▾  ◇ Agent"),
+            "{wide}"
+        );
         let bar = |list: &[String], name: &str| {
             list.iter()
                 .position(|l| l.trim_end().ends_with(['▾', '▸']) && l.contains(name))
                 .unwrap_or_else(|| panic!("{name}'s bar missing: {wide}"))
         };
         let headers: Vec<usize> = [
+            " ★ Pin ",
             " ? waiting for you ",
             " ● unread ",
             " working ",
@@ -1314,10 +1329,11 @@ mod tests {
         .map(|header| bar(&list, header))
         .collect();
         assert!(headers.windows(2).all(|w| w[0] < w[1]), "{wide}");
-        assert!(list[headers[4]].ends_with(" 2 sessions ▾"), "{wide}");
         assert!(list[headers[0]].ends_with(" 1 session ▾"), "{wide}");
-        assert!(headers[0] < at(&list, "review-pr-412") && at(&list, "review-pr-412") < headers[1]);
-        assert!(headers[3] < at(&list, "frontend") && at(&list, "frontend") < headers[4]);
+        assert!(list[headers[5]].ends_with(" 1 session ▾"), "{wide}");
+        assert!(list[headers[1]].ends_with(" 1 session ▾"), "{wide}");
+        assert!(headers[1] < at(&list, "review-pr-412") && at(&list, "review-pr-412") < headers[2]);
+        assert!(headers[4] < at(&list, "frontend") && at(&list, "frontend") < headers[5]);
         assert!(
             !list
                 .iter()
@@ -1344,29 +1360,17 @@ mod tests {
                 let body = crate::layout::left_split(h.app.left_pane().unwrap()).0;
                 let tabs_row = usize::from(body.y + 1);
                 // Every tab, the active one with its label, and its ▾ where
-                // the list has room: four names and their arrows' room take
-                // 50 columns (with 1-column gaps, 47).
+                // the list has room: three names and their arrows' room take
+                // 40 columns.
                 let active_label = h.app.tab_label(grouping);
                 if list_width >= 40 {
-                    let expected: Vec<&str> = if list_width >= 44 {
-                        vec!["★ Pinned", "⊞ Workspaces", "◇ Agent", "◔ Status"]
-                    } else {
-                        vec![active_label.as_str()]
-                    };
-                    for mark in expected {
+                    for mark in ["⊞ Workspaces", "◔ Status", "◇ Agent"] {
                         assert!(list[tabs_row].contains(mark), "{width}x{height}: {screen}");
                     }
                 }
                 let active = format!("{active_label} ▾");
-                let arrow = list_width >= 50 || list_width < 44;
-                assert_eq!(
+                assert!(
                     list[tabs_row].contains(&active),
-                    arrow,
-                    "{width}x{height}: {screen}"
-                );
-                assert_eq!(
-                    list[tabs_row].contains('▾'),
-                    arrow,
                     "{width}x{height}: {screen}"
                 );
                 // Sub-group bars end in their count: nothing is cut off.
@@ -1401,24 +1405,23 @@ mod tests {
         let screen = render(&mut h.app, 40, 30);
         let tabs = screen.lines().nth(4).unwrap();
         assert!(
-            tabs.starts_with("   ⊞ ◔ waiting for respo… ▾ ◇ ★"),
+            tabs.starts_with("   ⊞ ◔ waiting for response ▾ ◇"),
             "{tabs:?}"
         );
         assert!(tabs.ends_with("/front "), "{tabs:?}");
     }
 
     #[test]
-    fn four_tabs_show_marks_and_the_active_name_in_a_28_column_list() {
+    fn three_tabs_show_marks_and_the_active_name_in_a_28_column_list() {
         use crate::app::grouping::Grouping;
         let mut h = harness_with_folders(agents_and_statuses(), &known(), SessionLayout::Sidebar);
         h.app.settings.sessions.sidebar_width = Some(28);
-        // Too short for four names: the active tab's name and arrow, the
+        // Too short for three names: the active tab's name and arrow, the
         // others' marks alone.
         for (grouping, row) in [
-            (Grouping::Workspace, "   ⊞ Workspaces ▾  ◔  ◇  ★"),
-            (Grouping::Status, "   ⊞  ◔ Status ▾  ◇  ★"),
-            (Grouping::App, "   ⊞  ◔  ◇ Agent ▾  ★"),
-            (Grouping::Pinned, "   ⊞  ◔  ◇  ★ Pinned ▾"),
+            (Grouping::Workspace, "   ⊞ Workspaces ▾  ◔  ◇"),
+            (Grouping::Status, "   ⊞  ◔ Status ▾  ◇"),
+            (Grouping::App, "   ⊞  ◔  ◇ Agent ▾"),
         ] {
             h.app.show_tab(grouping);
             let screen = render(&mut h.app, 160, 48);
@@ -1430,14 +1433,15 @@ mod tests {
         let screen = render(&mut h.app, 160, 48);
         let under = list_column(&screen, 28)[5].clone();
         assert_eq!(under, format!("   {}", "▁".repeat(14)));
-        // A list of 52 columns has every name and the arrow.
+        // A list of 52 columns has every name and the arrow, and no Pinned tab.
         h.app.settings.sessions.sidebar_width = Some(52);
         h.app.show_tab(Grouping::Workspace);
         let screen = render(&mut h.app, 160, 48);
         let tabs = list_column(&screen, 52)[4].clone();
-        for name in ["⊞ Workspaces ▾", "◔ Status", "◇ Agent", "★ Pinned"] {
+        for name in ["⊞ Workspaces ▾", "◔ Status", "◇ Agent"] {
             assert!(tabs.contains(name), "{screen}");
         }
+        assert!(!tabs.contains("Pinned"), "{screen}");
     }
 
     #[tokio::test]
@@ -1552,42 +1556,57 @@ mod tests {
     }
 
     #[test]
-    fn the_lists_first_tab_shows_the_pinned_sessions_by_status_or_says_none() {
+    fn every_tab_starts_with_a_pin_section_for_pinned_sessions_and_hides_it_when_none() {
         use crate::app::grouping::Grouping;
-        for (width, height) in [(40, 40), (100, 40), (160, 48)] {
+        for (width, _height) in [(40, 40), (100, 40), (160, 48)] {
             let mut h = two_pinned(SessionLayout::Sidebar);
-            h.app.show_pinned();
-            let screen = render(&mut h.app, width, height);
             let list_width = if width < 100 {
                 usize::from(width)
             } else {
                 usize::from(crate::layout::sidebar_width(width))
             };
-            let list = list_column(&screen, list_width);
-            assert!(list[4].contains("★ Pinned"), "{width}: {screen}");
-            let at = |name: &str| list[4].find(name).unwrap_or(usize::MAX);
-            assert!(
-                at("⊞") < at("◔") && at("◔") < at("◇") && at("◇") < at("★"),
-                "{width}: {:?}",
-                list[4]
-            );
-            // The two, under their statuses; nothing else.
-            for name in [" dev-server ", " docs "] {
-                assert!(list.iter().any(|l| l.contains(name)), "{width}: {screen}");
-            }
-            assert!(!list.iter().any(|l| l.contains("frontend")), "{screen}");
-            // The other tabs still mark them.
-            for grouping in [Grouping::Status, Grouping::App] {
+            for grouping in Grouping::ALL {
                 h.app.show_tab(grouping);
                 let screen = render(&mut h.app, width, 80);
                 let list = list_column(&screen, list_width);
+                // Only three tabs: Workspaces, Status, Agent (no Pinned tab).
                 assert!(
-                    list.iter().any(|l| l.contains("★ docs ")),
+                    !list[4].contains("Pinned"),
+                    "{width} {grouping:?}: {screen}"
+                );
+                let at = |name: &str| list[4].find(name).unwrap_or(usize::MAX);
+                assert!(
+                    at("⊞") < at("◔") && at("◔") < at("◇"),
+                    "{width} {grouping:?}: {:?}",
+                    list[4]
+                );
+                // Pin section bar comes first, holding dev-server then docs (saved order),
+                // and neither is repeated in the rest of the list.
+                let pin_bar = list
+                    .iter()
+                    .position(|l| l.contains("★ Pin") && l.ends_with('▾'))
+                    .unwrap_or_else(|| panic!("Pin bar missing ({width} {grouping:?}): {screen}"));
+                let dev_rows: Vec<usize> = list
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, l)| l.contains(" dev-server "))
+                    .map(|(i, _)| i)
+                    .collect();
+                let docs_rows: Vec<usize> = list
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, l)| l.contains(" docs "))
+                    .map(|(i, _)| i)
+                    .collect();
+                assert_eq!(dev_rows.len(), 1, "{width} {grouping:?}: {screen}");
+                assert_eq!(docs_rows.len(), 1, "{width} {grouping:?}: {screen}");
+                assert!(
+                    pin_bar < dev_rows[0] && dev_rows[0] < docs_rows[0],
                     "{width} {grouping:?}: {screen}"
                 );
             }
         }
-        // Nothing pinned: a short line, and the drawer has no Pinned.
+        // Nothing pinned: no Pin section bar appears.
         let mut h = harness_with_folders(three_folders(), &known(), SessionLayout::Sidebar);
         for session in h.app.list.sessions().to_vec() {
             if session.pinned {
@@ -1596,13 +1615,15 @@ mod tests {
                 h.app.list.upsert(unpinned);
             }
         }
-        h.app.show_pinned();
-        let screen = render(&mut h.app, 160, 48);
-        assert!(screen.contains("   no pinned items"), "{screen}");
+        for grouping in Grouping::ALL {
+            h.app.show_tab(grouping);
+            let screen = render(&mut h.app, 160, 48);
+            assert!(!screen.contains("★ Pin"), "{grouping:?}: {screen}");
+        }
     }
 
     #[test]
-    fn the_four_tabs_fit_a_22_28_and_40_column_list() {
+    fn the_three_tabs_fit_a_22_28_and_40_column_list() {
         use crate::app::grouping::Grouping;
         for (width, list_width) in [(160, 22), (160, 28), (40, 40)] {
             let mut h =
@@ -1622,9 +1643,10 @@ mod tests {
                     .collect();
                 // Each tab's mark, the active one's name, and a column
                 // left before the divider.
-                for mark in ["★", "◔", "⊞", "◇"] {
+                for mark in ["⊞", "◔", "◇"] {
                     assert!(row.contains(mark), "{list_width} {grouping:?}: {row:?}");
                 }
+                assert!(!row.contains("★"), "{list_width} {grouping:?}: {row:?}");
                 if list_width >= 28 {
                     assert!(
                         row.contains(&h.app.tab_label(grouping)),
@@ -1707,35 +1729,39 @@ mod tests {
         // The grouping tabs: a padded band under the top header, the active tab
         // underlined on its last row.
         assert!(list[3].is_empty(), "{wide}");
-        // `⊞ Workspaces` comes first, underlined across its 12 columns.
-        let under = format!("   {}", "▁".repeat(12));
+        // `⊞ Workspaces ▾` comes first, underlined across its 14 columns.
+        let under = format!("   {}", "▁".repeat(14));
         assert_eq!(list[5], under, "{wide}");
         assert!(
-            list[4].starts_with("   ⊞ Workspaces  ◔ Status  ◇ Agent  ★ Pinned"),
+            list[4].starts_with("   ⊞ Workspaces ▾  ◔ Status    ◇ Agent"),
             "{wide}"
         );
-        // A pinned session in its place among its status's, its gold pin
-        // in the gutter; under its name its status (its bar names the
-        // workspace), and no line for its app.
+        assert!(!list[4].contains("Pinned"), "{wide}");
+        // The pinned session (`docs`) sits at the top in the Pin section,
+        // above the unpinned session (`api-refactor`) in its workspace.
+        let pin_bar = list
+            .iter()
+            .position(|l| l.contains("★ Pin") && l.ends_with('▾'))
+            .unwrap();
         let docs = list.iter().position(|l| l.contains("docs")).unwrap();
         let refactor = list
             .iter()
             .position(|l| l.contains("api-refactor"))
             .unwrap();
-        assert!(refactor < docs, "working comes before running: {wide}");
+        assert!(pin_bar < docs && docs < refactor, "{wide}");
         assert!(list[docs].contains(" docs "), "{wide}");
-        assert!(list[docs].starts_with("  ★ docs "), "{wide}");
-        // Its status, the toggle in the gutter; no folder or branch.
-        assert!(list[docs + 1].starts_with("  ▸ running"), "{wide}");
+        assert!(list[docs].starts_with(" ★ docs "), "{wide}");
+        // Under Pin its workspace shows; under its workspace section its status shows.
+        assert!(list[docs + 1].starts_with(" ▸ No workspace"), "{wide}");
         assert!(list[refactor + 1].starts_with("  ▸ working"), "{wide}");
         assert!(!list[refactor + 2].contains("claude"), "{wide}");
         // No branch while the places are closed.
         assert!(!wide.contains("⎇ sessions-refactor"), "{wide}");
         assert!(!wide.contains("worktree"), "{wide}");
-        // The lone workspace still has its bar, with its name.
+        // The lone workspace still has its bar, with its name and unpinned count.
         assert!(
             list.iter()
-                .any(|l| l.starts_with("   No workspace ") && l.ends_with(" 2/2 live ▾")),
+                .any(|l| l.starts_with("   No workspace ") && l.ends_with(" 1/1 live ▾")),
             "the workspace's bar: {wide}"
         );
         // No header above the list.
@@ -1906,9 +1932,10 @@ mod tests {
         let wide = render(&mut h.app, 160, 48);
         let list = list_column(&wide, crate::layout::sidebar_width(160).into());
         assert!(
-            list[4].starts_with("   ⊞ Workspaces  ◔ Status  ◇ Agent  ★ Pinned"),
+            list[4].starts_with("   ⊞ Workspaces ▾  ◔ Status    ◇ Agent"),
             "{wide}"
         );
+        assert!(!list[4].contains("Pinned"), "{wide}");
         let at = |needle: &str| {
             list.iter()
                 .position(|l| l.contains(needle))
@@ -1919,16 +1946,24 @@ mod tests {
                 .position(|l| l.starts_with(&format!("   {name} ")) && l.ends_with('▾'))
                 .unwrap_or_else(|| panic!("{name}'s bar missing: {wide}"))
         };
-        // Named workspaces sorted by name, then No workspace last.
+        // Pin first, then named workspaces sorted by name, then No workspace last.
+        let pin_bar = list
+            .iter()
+            .position(|l| l.contains("★ Pin") && l.ends_with('▾'))
+            .unwrap();
         let (launch_bar, ops_bar, none_bar) = (bar("Launch"), bar("Ops"), bar("No workspace"));
-        assert!(launch_bar < ops_bar && ops_bar < none_bar, "{wide}");
-        assert!(list[launch_bar].ends_with(" 2/2 live ▾"), "{wide}");
+        assert!(
+            pin_bar < launch_bar && launch_bar < ops_bar && ops_bar < none_bar,
+            "{wide}"
+        );
+        assert!(list[pin_bar].ends_with(" 1 session ▾"), "{wide}");
+        assert!(list[launch_bar].ends_with(" 1/1 live ▾"), "{wide}");
         assert!(list[ops_bar].ends_with(" 1/1 live ▾"), "{wide}");
         assert!(list[none_bar].ends_with(" 1/2 live ▾"), "{wide}");
-        // Pinned session stays in its workspace with its gold pin.
-        assert!(list[at(" docs ")].starts_with("  ★ docs "), "{wide}");
+        // Pinned session sits in the Pin section at the top with its gold pin.
+        assert!(list[at(" docs ")].starts_with(" ★ docs "), "{wide}");
         assert!(
-            launch_bar < at(" docs ") && at(" docs ") < ops_bar,
+            pin_bar < at(" docs ") && at(" docs ") < launch_bar,
             "{wide}"
         );
         assert_eq!(wide.matches('★').count(), 2, "{wide}");
@@ -1989,7 +2024,7 @@ mod tests {
         let wide = render(&mut h.app, 160, 48);
         let lines: Vec<&str> = wide.lines().collect();
         assert!(
-            lines[4].starts_with("   ⊞ Workspaces  ◔ Status  ◇ Agent"),
+            lines[4].starts_with("   ⊞ Workspaces    ◔ Status    ◇ Agent"),
             "{wide}"
         );
         assert!(wide.contains("┌ Folders ─"), "{wide}");

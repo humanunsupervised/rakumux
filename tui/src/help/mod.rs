@@ -200,7 +200,7 @@ pub enum KeyAction {
     PreviousSession,
     /// `f`: show the left column's Inbox, or go back to the sessions.
     Feed,
-    /// `→`: the list's next tab (Workspaces, Status, Agent, Pinned).
+    /// `→`: the list's next tab (Workspaces, Status, Agent).
     NextTab,
     /// `←`: the previous tab.
     PreviousTab,
@@ -248,8 +248,6 @@ pub enum KeyAction {
     TerminalPanelBeside,
     /// `-`: the terminal panel below the session.
     TerminalPanelBelow,
-    /// `*`: the list's Pinned tab, the pinned sessions.
-    Pinned,
     /// `t`: rtop, what this machine, Rakumux and every session's processes
     /// use now.
     Rtop,
@@ -284,7 +282,7 @@ pub enum KeyAction {
 
 impl KeyAction {
     /// The actions as Settings lists them, in order.
-    pub const ALL: [KeyAction; 56] = [
+    pub const ALL: [KeyAction; 55] = [
         KeyAction::RakumuxMode,
         KeyAction::BackToSession,
         KeyAction::GoIn,
@@ -326,7 +324,6 @@ impl KeyAction {
         KeyAction::TerminalPanelBelow,
         KeyAction::Workspaces,
         KeyAction::MoveToWorkspace,
-        KeyAction::Pinned,
         KeyAction::Rtop,
         KeyAction::Beats,
         KeyAction::SessionHistory,
@@ -387,7 +384,6 @@ impl KeyAction {
             | KeyAction::TerminalPanelBelow
             | KeyAction::Workspaces
             | KeyAction::MoveToWorkspace
-            | KeyAction::Pinned
             | KeyAction::Rtop
             | KeyAction::Beats
             | KeyAction::SessionHistory => "Sessions and folders",
@@ -446,7 +442,6 @@ impl KeyAction {
             KeyAction::TerminalPanel => "terminal_panel",
             KeyAction::TerminalPanelBeside => "terminal_panel_beside",
             KeyAction::TerminalPanelBelow => "terminal_panel_below",
-            KeyAction::Pinned => "pinned",
             KeyAction::Rtop => "rtop",
             KeyAction::SessionHistory => "session_history",
             KeyAction::Workspaces => "workspaces",
@@ -484,7 +479,7 @@ impl KeyAction {
             KeyAction::NextSession => "Next session",
             KeyAction::PreviousSession => "Previous session",
             KeyAction::Feed => "Catchup (show, or back to the sessions)",
-            KeyAction::NextTab => "Next tab (Workspaces, Status, Agent, Pinned)",
+            KeyAction::NextTab => "Next tab (Workspaces, Status, Agent)",
             KeyAction::PreviousTab => "Previous tab",
             KeyAction::Top => "Top of the list",
             KeyAction::Bottom => "Bottom of the list",
@@ -516,7 +511,6 @@ impl KeyAction {
             KeyAction::TerminalPanelBelow => "Terminal panel below the session",
             KeyAction::Workspaces => "Workspaces",
             KeyAction::MoveToWorkspace => "Move to workspace",
-            KeyAction::Pinned => "Pinned sessions",
             KeyAction::Rtop => "rtop (show, focus or hide)",
             KeyAction::Beats => "Heartbeats (show, or back to the sessions)",
             KeyAction::SessionHistory => "Session history",
@@ -595,7 +589,6 @@ impl KeyAction {
             KeyAction::TerminalPanelBelow => plain(&["-"]),
             KeyAction::Workspaces => plain(&["w"]),
             KeyAction::MoveToWorkspace => plain(&["W"]),
-            KeyAction::Pinned => plain(&["*"]),
             KeyAction::Rtop => plain(&["t"]),
             KeyAction::Beats => plain(&["B"]),
             KeyAction::SessionHistory => plain(&["H"]),
@@ -651,8 +644,7 @@ impl KeyAction {
                 None => "Option/Alt+↑/↓ are turned off in your settings; ↑/↓ and j/k move.".into(),
             },
             KeyAction::Top => {
-                "The tabs (Workspaces, Status, Agent, Pinned) are the first row; ←/→ switch them."
-                    .into()
+                "The tabs (Workspaces, Status, Agent) are the first row; ←/→ switch them.".into()
             }
             KeyAction::Feed => "Catchup: the newest agent turn per session across your machines, \
                  split into Unread and Read cards (Tab switches). ←/→ (or h/l) step through cards, \
@@ -673,7 +665,7 @@ impl KeyAction {
                 "Scrolls the history of the session shown on the right.".into()
             }
             KeyAction::MoveDown | KeyAction::MoveUp => {
-                "Within its repository and status, its agent and status, its status, or its status under Pinned. \
+                "Within its workspace and status, its agent and status, its status, or the Pin section. \
                  Dragging it with the mouse does the same. The order is kept until you change \
                  it."
                     .into()
@@ -739,9 +731,6 @@ impl KeyAction {
                  narrower, it shows below. Phones show it below."
                     .into()
             }
-            KeyAction::Pinned => "The sessions you pinned, the list's first tab, under a bar \
-                 per status. Enter goes in, p unpins, J/K or a drag orders them."
-                .into(),
             KeyAction::Rtop => "This window, the Rakumux server, its other clients and \
                  every running session, each session's processes under it: CPU (100% is one \
                  CPU), memory and network, about every second, in the drawer on the \
@@ -1987,15 +1976,11 @@ fn moving_around(doc: &mut Doc, k: &KeyNames) {
         row(
             "↑, ↓, j, k",
             "Select a session or a header; the right side shows the session (the tabs, \
-             Workspaces, Status, Agent and Pinned, are above the first)",
+             Workspaces, Status and Agent, are above the first)",
         ),
         row(
             "←, →",
-            "Switch between the tabs, Workspaces, Status, Agent and Pinned (h, l on the tabs too)",
-        ),
-        row(
-            "*",
-            "Your pinned sessions, the list's last tab, under a bar per status",
+            "Switch between the tabs, Workspaces, Status and Agent (h, l on the tabs too)",
         ),
         row(
             "f",
@@ -2057,7 +2042,7 @@ fn mouse(doc: &mut Doc) {
     doc.heading("Mouse");
     doc.bullet("Click a session in the list to show it; click the session to work in it.");
     doc.bullet(
-        "Click a tab at the top of the list (Workspaces, Status, Agent, Pinned) to group the list \
+        "Click a tab at the top of the list (Workspaces, Status, Agent) to group the list \
          by it; click the active one (▾) to open its modal; click a row there to show it alone, All \
          to show everything, or outside it to close it.",
     );
@@ -2209,19 +2194,19 @@ fn sessions(doc: &mut Doc, k: &KeyNames) {
          it and `Enter` adds it.",
     );
     doc.text(
-        "The list's top row has four tabs: Pinned, the pinned sessions alone under a bar per \
-         status (with none, it says so), Status (where the list starts), a header per \
+        "The list's top row has three tabs: Workspaces, a bar per workspace (with unassigned \
+         sessions under No workspace), Status (where the list starts), a header per \
          state (waiting for you, unread, working, waiting for response, running, exited, \
          dead, then ready: the sessions you've read, most recently read first, under last \
-         hour, last day and older), Workspaces, a bar per workspace (with unassigned sessions \
-         under No workspace), Agent, a bar per agent or program (claude, \
-         codex, opencode, …, then other programs, then shell), and inside each workspace \
-         and agent a quieter bar per status; `←`/`→` there (or a click) switch them. One tab is active at a \
-         time: it decides the headers and the only filter that applies, and each tab keeps \
-         its own while another is active. A click on a section's bar, or `Space` on it, \
-         collapses it, and again opens it. `Enter` on the active tab opens its modal (Workspaces, \
-         Agents, Statuses) like the Folders modal: tick several with `Tab` (or `Space` while nothing \
-         is typed), `Enter` shows them, `Esc` closes. A session you \
+         hour, last day and older), and Agent, a bar per agent or program (claude, \
+         codex, opencode, …, then other programs, then shell), with a quieter bar per status \
+         inside each workspace and agent; `←`/`→` there (or a click) switch them. Pinned sessions \
+         always appear at the top of every tab in a Pin section instead of their regular group. \
+         One tab is active at a time: it decides the headers and the only filter that applies, \
+         and each tab keeps its own while another is active. A click on a section's bar, or \
+         `Space` on it, collapses it, and again opens it. `Enter` on the active tab opens its \
+         modal (Workspaces, Agents, Statuses) like the Folders modal: tick several with `Tab` \
+         (or `Space` while nothing is typed), `Enter` shows them, `Esc` closes. A session you \
          select stays shown when its status leaves the filter, until you select another.",
     );
     doc.text(
@@ -2239,19 +2224,19 @@ fn sessions(doc: &mut Doc, k: &KeyNames) {
     doc.text(
         "To move a session, drag it up or down with the mouse (in the Tabs layout, drag its tab \
          left or right), or press `J` or `K` in Rakumux mode to move the selected one down \
-         or up. It stays in its folder (under Workspaces, App and Status, its workspace, app or status; under \
-         Workspaces and Agent, its status too; under Pinned, its status). The order is saved in ~/.rakumux/config.json \
-         as `sessions.session_order` (`sessions.section_order` for a workspace, an app, a status and \
-         Pinned).",
+         or up. It stays in its folder (under Workspaces, Agent and Status, its workspace, agent, \
+         status, or the Pin section; under Workspaces and Agent, its status too). The order is \
+         saved in ~/.rakumux/config.json as `sessions.session_order` (`sessions.section_order` \
+         for a workspace, an agent, a status, and Pin).",
     );
 
     doc.heading("Pinning");
     doc.text(
         "`p` pins the selected session, or unpins it. A pinned session shows ★ left of its \
          name (tabs show it after their name); with the mouse, the session under the pointer \
-         shows ☆ there: a click pins or unpins it. `*` shows the list's Pinned tab, the pinned \
-         sessions alone, by status, in the order you give them there; under the other tabs \
-         they stay in their repository, agent and status like any other. Every Rakumux window sees the same pins.",
+         shows ☆ there: a click pins or unpins it. Pinned sessions always appear at the top of \
+         every tab (Workspaces, Status, and Agent) in a Pin section, in the order you give them \
+         there, and are not repeated in the rest of the list. Every Rakumux window sees the same pins.",
     );
 
     doc.heading("Git branch");
@@ -2503,7 +2488,7 @@ fn agents_and_cli(doc: &mut Doc) {
     );
     doc.command(
         "rakumux pin <name|id>, rakumux unpin <name|id>",
-        "Pin a session (into the list's Pinned tab), or unpin it.",
+        "Pin a session (to the Pin section at the top of every tab), or unpin it.",
     );
     doc.command(
         "rakumux folders [--json], rakumux folders add|rm <dir>",
@@ -4321,7 +4306,7 @@ mod tests {
             ("Back to the session you came from", "Esc, C-a"),
             ("Go into the selected session", "Enter, i, l"),
             ("Catchup (show, or back to the sessions)", "f"),
-            ("Next tab (Workspaces, Status, Agent, Pinned)", "→"),
+            ("Next tab (Workspaces, Status, Agent)", "→"),
             ("Previous tab", "←"),
             ("Last session", "Tab"),
             ("Go into session 1 to 9", "1-9"),
