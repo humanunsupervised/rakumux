@@ -214,10 +214,10 @@ secret/history audit. See `PUBLISHING.md` for that release boundary.
    a timer. **The title names the session** (`refresh/titles.rs`): a worker renames it through
    the daemon (`session_rename`, as the user) only while its name is the generated one
    (`auto_named`) or exactly the title the service last gave it (kept per session in
-   `sensagent/status/titles.json`, 0600), so once the user renames it (`r`, `rakumux rename`,
-   the API or MCP) automatic titles leave it alone; one asked for always applies, and the
-   session counts as AI-titled again. A title another session of the folder has gets ` 2`,
-   ` 3`, … (names are unique within a folder). A service answer without `title` renames
+   `sensagent/status/titles.json`, 0600), so once the user or another session renames it (`r`,
+   `rakumux rename`, the API or MCP) automatic titles leave it alone; one asked for always
+   applies, and the session counts as AI-titled again. A title another session of the folder
+   has gets ` 2`, ` 3`, … (names are unique within a folder). A service answer without `title` renames
    nothing. Settings → Account signs in (a code, link and QR code); while a title is being made
    a spinner sits right after the session's name; `rakumux account status` says who is signed
    in and each live session's AI description. **No switches**: AI session titles, the agent
@@ -930,7 +930,7 @@ last_active_at, added_at, git}` on the wire.
   theirs; only paths are read. A working tree gone from disk (a worktree removed once its
   branch was merged, a checkout deleted) is forgotten, every session's, ended ones too: the
   daemon looks for each about once a minute and as it starts (`ControlService::sweep_places`). They stay on this machine (not in `rakumux-api`), except their
-  names in the feed's session list (below).
+  names in the feed's session list (below). No session list (TUI, rakumux.com, app) shows them.
 - **Status**: `live` (terminal running), `exited` (process ended; final screen kept; Enter
   restarts), `dead` (record without terminal, e.g. after a reboot or daemon restart; saved
   scrollback shown; Enter revives). A session whose program the user ends from inside it in
@@ -1359,7 +1359,7 @@ Defined in `session-core/src/{api.rs, frame.rs}`.
 | Caller | How it authenticates | May |
 |---|---|---|
 | User (TUI, CLI outside any session) | token from `service.json` | everything |
-| Session (any process inside a session, e.g. an agent) | `RAKUMUX_SESSION_ID` + `RAKUMUX_SESSION_TOKEN` | every folder of this machine: list/get/read/wait/subscribe any session (its own folder when it names none; `all` too) and list folders; create sessions in any folder, within `control::Limits` (→ `limit_exceeded`; naming none, in its own, a heartbeat run's session also in a linked worktree of its folder's repository); **drive** any other session: send keys, submit, kill, revive (never itself: `permission_denied`); report, touch, rename and pin **itself**; bind its agent's conversations to itself (`session_bind`); delete any other session of this machine, in any folder (the user's, a heartbeat run's, another session's; live or ended), into the session history, never itself (`permission_denied`); attach, answer a question dialog, read an agent's turn or chat, the session history, terminal panes, replies and managing folders → `permission_denied`; heartbeats: list, get, create (any folder, its own when it names none; complete and `enabled`, on at once, else waiting for its update) and update (never pausing one; completing one it's setting up turns it on); run any one now (paused or not); enable, pause and delete → `permission_denied`; workspaces: list, make, rename and forget them, and move **any** session of this machine into one or out of all (its own sessions start in its workspace); other machines' sessions are the user's alone |
+| Session (any process inside a session, e.g. an agent) | `RAKUMUX_SESSION_ID` + `RAKUMUX_SESSION_TOKEN` | every folder of this machine: list/get/read/wait/subscribe any session (its own folder when it names none; `all` too) and list folders; create sessions in any folder, within `control::Limits` (→ `limit_exceeded`; naming none, in its own, a heartbeat run's session also in a linked worktree of its folder's repository); **drive** any other session: send keys, submit, kill, revive (never itself: `permission_denied`); rename any session, itself too; report, touch and pin **itself**; bind its agent's conversations to itself (`session_bind`); delete any other session of this machine, in any folder (the user's, a heartbeat run's, another session's; live or ended), into the session history, never itself (`permission_denied`); attach, answer a question dialog, read an agent's turn or chat, the session history, terminal panes, replies and managing folders → `permission_denied`; heartbeats: list, get, create (any folder, its own when it names none; complete and `enabled`, on at once, else waiting for its update) and update (never pausing one; completing one it's setting up turns it on); run any one now (paused or not); enable, pause and delete → `permission_denied`; workspaces: list, make, rename and forget them, and move **any** session of this machine into one or out of all (its own sessions start in its workspace); other machines' sessions are the user's alone |
 | Delegated (the API for an agent conversation, e.g. OpenCode 2.x via `rakumux-mcp`) | user token + agent kind + conversation id | exactly what the session that bound the conversation may do; `unauthenticated` when no running session bound it |
 
 `control::Limits` apply only to sessions created by sessions, against a runaway: depth 2 (a session
@@ -1714,7 +1714,7 @@ builds are never overwritten. Version probes use an isolated environment/home. O
 asks before restarting it, and when a compatible daemon from an older build lacks features the TUI
 shows (capabilities `session.git`, `projects`, `session.pin`, `sessions.all`, `terminal.pane`,
 `session.working_directory`, `session.agent_output`, `session.user_prompt`, `session.turn`,
-`session.replies`, `session.transcript`, `session.places`, `resources`, `session.history`,
+`session.replies`, `session.transcript`, `resources`, `session.history`,
 `session.submit.blocked` (replies typed into an agent at work), read with
 `SessionApi::daemon_capabilities`) it says what's missing
 and offers a restart: in place when the daemon has `daemon.restart` (sessions keep running;
@@ -1767,7 +1767,8 @@ and offers a restart: in place when the daemon has `daemon.restart` (sessions ke
 - **AI title**: a session's name when the account service gave it (once per session, or when
   asked with `s`/↻); a name the user gave is never replaced automatically.
 - **Place**: a git working tree (main checkout or linked worktree) where a session's agent
-  changed files, as its conversation shows; listed under the session's row (`e`).
+  changed files, as its conversation shows; the daemon records them (`session.places`), and
+  no session list shows them.
 - **Reply** (agent reply): what an agent said when it finished a turn, captured by the daemon
   only while the status service has reply capture on, for the **feed**: the replies of the
   account's machines, kept on rakumux.com 7 days (90 with Pro) for every signed-in account.
@@ -1868,8 +1869,7 @@ that no shortcut uses is ignored, so Ctrl-↑ from a phone's key bar moves and A
 folder header, a new session there), `Esc` (after cancelling a pending key or the filter) or
 `Ctrl-\` back to the session you came from (with none, as after a start or a UI reload, into the
 running session in view), `Tab` last session, `1`-`9` go into that session,
-`n` new, `N` new sessions in this folder on your Sprite or here (the `☁ Sprite` toggle), `r` rename, `s` a new AI title for the session, `e` where the session has worked (`E`
-every session's), `y` copy a place's path (below), `p` pin, `w` workspaces (below: switch, add, rename, delete), `W` move the session to another workspace, `J`/`K` move the session down/up, `x` close, `d`/`dd` delete (`H` the session history), `D` pair a browser or phone (`rakumux devices pair`), `z` full
+`n` new, `N` new sessions in this folder on your Sprite or here (the `☁ Sprite` toggle), `r` rename, `s` a new AI title for the session, `p` pin, `w` workspaces (below: switch, add, rename, delete), `W` move the session to another workspace, `J`/`K` move the session down/up, `x` close, `d`/`dd` delete (`H` the session history), `D` pair a browser or phone (`rakumux devices pair`), `z` full
 screen, `b` hide Master detail's list beside the session and show it again (below), `T` the
 terminal panel where it was last placed, `|` it beside the session, `-` below (below), `P` the Folders modal (Enter on the tabs: the active tab's), `/` filter, `Ctrl-y`/`Ctrl-e`/
 PgUp/PgDn scroll the preview, `\` send `Ctrl-\` to the session, `t` rtop (below), `?` Help, `,`/`o` Settings, `a` sign in (signed in: the account dialog; in the sign-in dialog `c` copies the link to the clipboard over OSC 52), `U` Update, `R`
@@ -2092,11 +2092,10 @@ one) opens it; a text filter shows every section open. Enter on a bar still open
 modal.
 Headers' names (a repository's, an agent's, a status's) and their rows' text start in one
 column; the two left of it are the gutter, where a status's mark sits and
-a row's marks go: its pin, the places' `▸`/`▾`, the copy mark, and
-`+ New session`'s `+`. With AI session titles on, a live session's name (its title) keeps two
+a row's marks go: its pin and `+ New session`'s `+`. With AI session titles on, a live session's name (its title) keeps two
 columns after it: a spinner while a new title is being made, else the ↻ under the pointer
 (`Hit::TitleRefresh`), which makes one; the row has no line for a description or the user's last
-message. Ready's read-period headers (mark and words) and their rows (text, gutter and places) start one
+message. Ready's read-period headers (mark and words) and their rows (text and gutter) start one
 column further in than ready's header and a row directly under any header (`READ_NEST`). A
 dragged row's bar is just left of its gutter.
 **Pinned sessions** always appear at the top of every tab (Workspaces, Status, and Agent) in a
@@ -2144,28 +2143,13 @@ the list's clock (`SessionList::set_clock`, every tick), so sessions move down t
 passes. Nothing there can be moved (`J`/`K` say so). Sub-group headers, ready's periods and the statuses inside a repository or an app (below), are a bar quieter than a section's (`components/session_list.rs::subgroup_bar_line`, `Palette::subgroup_bar`, no fill in 256 or 16 colours). A ready session's mark (`○`, wherever it's
 shown) is amber like an unread reply's `●` but quieter (`format::read_period_style`: the amber
 faded 30% when read within the hour, 50% within the day, then muted), and ready's header has the
-last hour's. A session row is its name, then one line under it, `▸` in the gutter left of it
-(`components/session_list.rs::place_content`, `app/places.rs`): under the Workspaces tab, whose
+last hour's. A session row is its name, then one line under it, after a blank gutter
+(`components/session_list.rs::summary_line`): under the Workspaces tab, whose
 bars name the workspace, its status (`StatusGroup::label`, in its mark's colour; an ended
 session's `exited · ⏎ restart` or `dead · ⏎ revive`), under every other tab the workspace it's
 in (in its workspace colour, else `No workspace`), cut where the age and mark above end. No line
-names its agent or app (the Agent tab groups by it). `e`, `E` or a click or tap on
-the `▸` or that line (`Hit::PlacesToggle`) opens its places under it (`▾`; closed by default, per
-window, not saved): each place a pair of lines two columns further in, a muted rule (`─`) above
-each: first where it works now (`PlaceRef::Current`: its git context's working tree, else its
-cwd), then every other (`app::places::listed_places`), most recent first: its path (in the
-session's folder, the folder's name, or `~/…`), then its repository's name (`format::repo_label`:
-not when its folder has that name) and branch, and its age at the right (where it works now: its
-place's, when it changed files there). No place has a mark or bar left of it. The list is the daemon's places, so a checkout the session only started in or read
-from isn't among them. Paths are cut at their start when narrow, the same on phones. `↓`/`↑`
-(`j`/`k`) step through the selected session's open places pair by pair as if each were a row
-under it, where it works now first (`App::step`; `SessionList::selected_place`, dropped by any
-other selection), and `y` copies the path of the one they're on, else of the folder the session
-works in now, over OSC 52 (`App::copy_place`). The place under the pointer (on either of its
-lines), and the one the keys are on, shows `⧉` in its gutter and its path brighter (bold for the
-keys). A click or tap on either of their lines copies its path (`Hit::Place`) without selecting
-the row. A session taller than the list (its places open) shows the part around the
-place the keys are on. A status
+names its agent or app (the Agent tab groups by it), and none its places: where it changed files
+is recorded (`session.places`) but not in the list. A status
 change moves a session to another header, but the selected session stays shown when it stops
 matching the filter (an answered question), until something else is selected. Their modals
 (`AppMode::Sections`, `components/section_picker.rs`) work like the Folders modal: All, then each

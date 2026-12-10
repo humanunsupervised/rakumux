@@ -48,9 +48,9 @@ info:
     a Rakumux session) it acts as that session and the daemon applies its
     agent policy: it reaches every folder, reads, waits on and drives any
     other session (input, submit, kill, revive), creates sessions in any
-    folder (nesting at most 2 deep, 10 a minute), renames only itself, and
-    makes, renames and deletes workspaces and moves any session of this
-    machine between them; never drives itself, and deleting, attaching and
+    folder (nesting at most 2 deep, 10 a minute), renames any session (itself
+    too), and makes, renames and deletes workspaces and moves any session of
+    this machine between them; never drives itself, and deleting, attaching and
     the session history stay the user's. With
     both `X-Rakumux-Agent` and `X-Rakumux-Agent-Conversation` instead
     (for agents whose tool calls don't carry the session's environment, such
@@ -317,8 +317,8 @@ paths:
       summary: Rename a session, or move it to a workspace.
       description: >
         `name` renames it; `workspace` puts it in a workspace (id or name) or,
-        with `null` or `none`, in none. Session callers rename only
-        themselves, and move any session of this machine. An unknown
+        with `null` or `none`, in none. Session callers rename and move any
+        session of this machine. An unknown
         workspace is 404, and then nothing changes.
       requestBody:
         required: true

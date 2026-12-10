@@ -119,7 +119,15 @@ impl App {
     /// Keep the session list and workspace colours in sync with `self.workspaces`.
     fn sync_list_workspaces(&mut self) {
         self.list.set_workspaces(&self.workspaces);
-        self.assign_repo_colors();
+        self.assign_workspace_colors();
+    }
+
+    /// The colour of every workspace's name: renaming, adding or deleting
+    /// one changes none of the others'.
+    pub fn assign_workspace_colors(&mut self) {
+        let count = crate::theme::palette().repo_labels().len();
+        let workspaces = self.workspaces.iter().map(|w| w.name.clone());
+        self.workspace_colors = crate::components::format::RepoColors::assign(workspaces, count);
     }
 
     /// A sync read the daemon's workspaces (`None`: it keeps none). A saved
@@ -747,7 +755,7 @@ mod tests {
             "{rows:#?}"
         );
         // Each session row shows its workspace name under its title.
-        assert!(rows.join("\n").contains("▸ Launch"), "{rows:#?}");
+        assert!(rows.iter().any(|row| row.trim() == "Launch"), "{rows:#?}");
         assert!(footer(&mut h, 160).starts_with(" session: ●"));
         // Wide enough, each tab says the key that shows it; w from Catchup
         // shows the sessions and the menu, whereas clicking Workspaces from

@@ -99,8 +99,6 @@ itself to the program, press `\` in Rakumux mode. To use another key, set
 | `P` / `/` | Filter by folder / by text |
 | `p` | Pin or unpin |
 | `w` / `W` | Workspaces: switch, add, rename (`e`) or delete (`d`) / move the session to another workspace |
-| `e` / `E` | Where the session (every session) has worked: the git working trees where it changed files |
-| `y` | Copy the path of a place (`↓` steps onto them), or of where the session works now |
 | `J` `K` | Move down or up (or drag the session) |
 | `r` | Rename |
 | `x` / `d` | Close (end its program) / delete |

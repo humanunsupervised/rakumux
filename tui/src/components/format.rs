@@ -4,7 +4,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
 use ratatui::style::{Color, Modifier, Style};
-use session_core::model::{GitInfo, Lifecycle, ScopeRoot, SessionStatus, SessionView};
+use session_core::model::{GitInfo, Lifecycle, SessionStatus, SessionView};
 
 use crate::app::grouping::{ReadPeriod, StatusGroup};
 use crate::icons::Icons;
@@ -25,36 +25,6 @@ pub fn branch_label(git: &GitInfo, icons: Icons) -> Option<String> {
         (_, Some(sha)) if !sha.is_empty() => Some(format!("{mark} @{sha}")),
         _ => None,
     }
-}
-
-/// The name of `git`'s repository, as a place shows it before its branch:
-/// none when it's the working tree's own folder name (a main checkout
-/// named like its repository), ignoring case.
-pub fn repo_label(git: &GitInfo) -> Option<&str> {
-    let repo = git.repo.as_deref().filter(|repo| !repo.is_empty())?;
-    let folder = git.repo_root.file_name().and_then(|name| name.to_str());
-    (!folder.is_some_and(|folder| folder.eq_ignore_ascii_case(repo))).then_some(repo)
-}
-
-/// The repositories a session works in, by name (its `origin` remote's, else
-/// its main checkout's folder name), each once: the one of the folder it
-/// started in first, then the one it works in now, then where it changed
-/// files, most recent first.
-pub fn session_repos(session: &SessionView, folder: Option<&GitInfo>) -> Vec<String> {
-    let mut repos: Vec<String> = Vec::new();
-    let gits = folder
-        .into_iter()
-        .chain(session.git.as_ref())
-        .chain(session.places.iter().filter_map(|place| place.git.as_ref()));
-    for git in gits {
-        let Some(repo) = git.repo.as_deref().map(str::trim).filter(|r| !r.is_empty()) else {
-            continue;
-        };
-        if !repos.iter().any(|known| known.eq_ignore_ascii_case(repo)) {
-            repos.push(repo.to_string());
-        }
-    }
-    repos
 }
 
 /// Which of the palette's label colours each repository has in the list:
@@ -241,42 +211,6 @@ pub fn abbreviate_home(path: &Path) -> String {
     path.display().to_string()
 }
 
-/// A place a session worked in, as its row says: its path in the
-/// session's folder (`worktrees/fix`), the folder's name for the folder
-/// itself, else `~/…` under the home directory, else the whole path.
-pub fn place_label(folder: &ScopeRoot, path: &Path) -> String {
-    match path.strip_prefix(folder.path()) {
-        Ok(inside) if inside.as_os_str().is_empty() => folder.path().file_name().map_or_else(
-            || abbreviate_home(path),
-            |name| name.to_string_lossy().into_owned(),
-        ),
-        Ok(inside) => inside.display().to_string(),
-        Err(_) => abbreviate_home(path),
-    }
-}
-
-/// `text` in at most `width` columns, cut at its start (`…/fix`): a path's
-/// end says the most.
-pub fn truncate_start(text: &str, width: usize) -> String {
-    if str_width(text) <= width {
-        return text.to_string();
-    }
-    if width == 0 {
-        return String::new();
-    }
-    let mut tail: Vec<char> = Vec::new();
-    let mut used = 0;
-    for ch in text.chars().rev() {
-        let w = char_width(ch);
-        if used + w > width - 1 {
-            break;
-        }
-        used += w;
-        tail.push(ch);
-    }
-    std::iter::once('…').chain(tail.into_iter().rev()).collect()
-}
-
 /// App labels in their agent's own colour (a quiet blue for other apps),
 /// independent of lifecycle and its status colours (rows, and the Agent tab's
 /// headers and modal).
@@ -408,39 +342,6 @@ mod tests {
             Some("⎇ @1a2b3c4")
         );
         assert_eq!(branch_label(&git(None, None, None), Icons::Plain), None);
-    }
-
-    #[test]
-    fn a_places_repository_is_named_unless_its_folder_says_it() {
-        let named = |root: &str, repo: Option<&str>| GitInfo {
-            repo_root: root.into(),
-            repo: repo.map(Into::into),
-            ..git(Some("main"), None, None)
-        };
-        assert_eq!(
-            repo_label(&named("/work/focal-md-paper-links", Some("focal-md"))),
-            Some("focal-md")
-        );
-        assert_eq!(repo_label(&named("/code/rakumux", Some("rakumux"))), None);
-        assert_eq!(repo_label(&named("/code/Rakumux", Some("rakumux"))), None);
-        assert_eq!(repo_label(&named("/code/rakumux", None)), None);
-        assert_eq!(repo_label(&named("/code/rakumux", Some(""))), None);
-        assert_eq!(repo_label(&named("/", Some("root"))), Some("root"));
-    }
-
-    #[test]
-    fn places_are_named_in_their_folder_else_from_home_and_cut_at_their_start() {
-        let folder = ScopeRoot::from_canonical("/srv/repo".into());
-        assert_eq!(place_label(&folder, Path::new("/srv/repo")), "repo");
-        assert_eq!(
-            place_label(&folder, Path::new("/srv/repo/worktrees/fix")),
-            "worktrees/fix"
-        );
-        assert_eq!(place_label(&folder, Path::new("/opt/other")), "/opt/other");
-        assert_eq!(truncate_start("worktrees/fix", 20), "worktrees/fix");
-        assert_eq!(truncate_start("worktrees/fix", 6), "…s/fix");
-        assert_eq!(truncate_start("界界界", 4), "…界");
-        assert_eq!(truncate_start("abc", 0), "");
     }
 
     #[test]

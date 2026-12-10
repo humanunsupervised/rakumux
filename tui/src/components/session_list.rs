@@ -6,17 +6,14 @@
 //! column's own tabs are under it (`left.rs`).
 //! Each session is a compact cell after a blank row: its name (its AI title
 //! with AI session titles on), then its age and its mark (an agent's
-//! activity, else its status) at the right; then its program and state; then
-//! the folder it works in now, one line (its path, its repository's name,
-//! its branch), with `▸` when it has worked in other places, which open
-//! under it as pairs of lines a step further in (`app::places`), and after
-//! its text how many places it has, that one included. With AI
+//! activity, else its status) at the right; then one line under it, its
+//! status under the Workspaces tab, else its workspace
+//! ([`summary_line`]). With AI
 //! session titles on, a live session's name keeps two columns after it: a
 //! spinner while a new title is being made, else the ↻ under the pointer,
 //! which makes one. A row's text starts where its header's does, and the
 //! gutter left of it, where the header's mark sits, holds the row's marks:
-//! the gold `★` of a pinned session, the pin toggle
-//! under the pointer, the places' `▸`/`▾` and the copy mark.
+//! the gold `★` of a pinned session and the pin toggle under the pointer.
 //! The selected item's text is white and the others' muted; nothing has a
 //! background except the tabs' band. A session being dragged has a blue
 //! bar on its left.
@@ -32,20 +29,19 @@ use session_core::model::{ScopeRoot, SessionStatus, SessionView};
 
 use super::folder_picker::{count_label, folder_branch, tab_icon, tab_picker_open};
 use super::format::{
-    activity_badge_at, branch_label, last_activity, place_label, read_period_style, relative_time,
-    repo_label, status_glyph, status_group_glyph, truncate, truncate_start, PIN_MARK,
+    activity_badge_at, last_activity, read_period_style, relative_time, status_glyph,
+    status_group_glyph, truncate, PIN_MARK,
 };
 use super::section_picker::{header_section_count, sessions_label};
 use super::utils::get_spinner_char;
 use crate::app::grouping::{Grouping, ReadPeriod, Section, StatusGroup};
-use crate::app::places::PlaceRef;
 use crate::app::{App, Connection, Hit, ListRow};
 use crate::layout::str_width;
 use crate::theme;
 
 /// Rows per list row below the tabs: a blank row, then the content (one
-/// line for "+ New session" and headers, a session's name; its place lines
-/// come on top, [`row_height_in`]).
+/// line for "+ New session" and headers, two for a session: its name and
+/// [`summary_line`]).
 fn row_height(row: &ListRow) -> u16 {
     match row {
         ListRow::Folders => 0,
@@ -55,21 +51,7 @@ fn row_height(row: &ListRow) -> u16 {
         | ListRow::SectionHeader(_)
         | ListRow::ReadPeriodHeader(_)
         | ListRow::StatusHeader(..) => 2,
-        ListRow::Session(_) => 2,
-    }
-}
-
-/// [`row_height`], plus a session's place lines (`width` columns of
-/// content).
-fn row_height_in(app: &App, row: &ListRow, width: usize, now: i64) -> u16 {
-    match row {
-        ListRow::Session(session) => {
-            let places = place_content(app, session, width, false, None, now)
-                .lines
-                .len();
-            row_height(row) + u16::try_from(places).unwrap_or(u16::MAX)
-        }
-        row => row_height(row),
+        ListRow::Session(_) => 3,
     }
 }
 
@@ -97,9 +79,8 @@ pub(super) fn folder_item_height(pane: u16) -> u16 {
 /// header's and row's text starts in.
 const INDENT: usize = 3;
 
-/// Columns a row keeps left of its text for its marks (the pin toggle, the
-/// places' `▸`/`▾`, the copy mark: one and a gap), where its header's mark
-/// sits.
+/// Columns a row keeps left of its text for its marks (the pin toggle: one
+/// and a gap), where its header's mark sits.
 const GUTTER: usize = 2;
 
 /// How much further in a row under a worktree's header starts, as that
@@ -582,65 +563,6 @@ fn status_label(session: &SessionView, room: usize) -> Span<'static> {
     Span::styled(truncate(&text, room), style)
 }
 
-/// In the gutter of a session's repositories: `▸` while its places are
-/// closed, `▾` while they're open.
-const PLACES_CLOSED: &str = "▸";
-const PLACES_OPEN: &str = "▾";
-/// In the gutter of a place under the pointer or the list keys: a click or
-/// tap (`y`) copies its path.
-const COPY_MARK: &str = "⧉";
-/// How much further in than the row's text its places and the rules
-/// between them start.
-const PLACE_INDENT: usize = 2;
-/// Between a place's repository's name and its branch.
-const REPO_GAP: &str = " ";
-/// The fewest columns a place's repository's name is cut to (`focal…`);
-/// with less room, it goes.
-const REPO_MIN: usize = 6;
-/// Between two places, under their text.
-const PLACE_RULE: &str = "─";
-
-/// A session's place lines.
-struct PlaceLines {
-    lines: Vec<Vec<Span<'static>>>,
-    /// Each open place's two lines: where it works now first, then the
-    /// others in the order of [`crate::app::places::listed_places`].
-    places: Vec<std::ops::Range<usize>>,
-    /// The open place the list keys are on (its index in `places`).
-    focus: Option<usize>,
-}
-
-/// A place's repository's name and branch in `room` columns: the name is
-/// cut at its end first, down to [`REPO_MIN`] columns, then goes, then the
-/// branch is cut at its end.
-fn fit_git(repo: &str, branch: &str, room: usize) -> (String, String) {
-    if repo.is_empty() || branch.is_empty() {
-        return (truncate(repo, room), truncate(branch, room));
-    }
-    let repo_room = room.saturating_sub(str_width(REPO_GAP) + str_width(branch));
-    if repo_room >= REPO_MIN.min(str_width(repo)) {
-        return (truncate(repo, repo_room), branch.to_string());
-    }
-    (String::new(), truncate(branch, room))
-}
-
-/// A place's repository's name (bold) and branch as spans in `style`, with
-/// the gap between them.
-fn git_spans(repo: String, branch: String, style: Style) -> Vec<Span<'static>> {
-    let mut spans = Vec::new();
-    let both = !repo.is_empty() && !branch.is_empty();
-    if !repo.is_empty() {
-        spans.push(Span::styled(repo, style.add_modifier(Modifier::BOLD)));
-    }
-    if both {
-        spans.push(Span::raw(REPO_GAP));
-    }
-    if !branch.is_empty() {
-        spans.push(Span::styled(branch, style));
-    }
-    spans
-}
-
 /// The session's workspace name in its assigned colour (or `No workspace` in
 /// `muted` when unassigned), truncated to `room` columns.
 fn workspace_label(app: &App, session: &SessionView, room: usize, muted: Style) -> Span<'static> {
@@ -660,160 +582,30 @@ fn workspace_label(app: &App, session: &SessionView, room: usize, muted: Style) 
     }
 }
 
-/// A session's place lines, under its name, after the gutter. First the
-/// workspace it belongs to (in its workspace colour, else `No workspace`),
-/// or under the Workspaces tab its status ([`status_label`]), with `▸` in
-/// the gutter. While places are open (`▾`), its places, each a
-/// pair of lines [`PLACE_INDENT`] further in with a rule above: where it works
-/// now first (its working tree, else its directory), then where else it changed
-/// files, most recent first; its path, then its repository's name, branch
-/// and when. The place the list keys are on (in the `selected` session) and
-/// the `hovered` one show the copy mark in their gutter and their path
-/// brighter; the list keys' path is bold.
-fn place_content(
+/// The line under a session's name, after a blank gutter: under the
+/// Workspaces tab, whose sections name the workspace, its status
+/// ([`status_label`]); pinned rows (under Pin) and every other tab its
+/// workspace (in its workspace colour, else `No workspace`). It ends where
+/// the age and mark above it end.
+fn summary_line(
     app: &App,
     session: &SessionView,
     width: usize,
     selected: bool,
-    hovered: Option<PlaceRef>,
-    now: i64,
-) -> PlaceLines {
+) -> Vec<Span<'static>> {
     let p = theme::palette();
-    let icons = app.icons();
-    // The repositories' room, after the gutter, and the places', a step
-    // further in.
-    let text = width.saturating_sub(GUTTER);
-    let inner = text.saturating_sub(PLACE_INDENT);
-    let (text_color, quiet) = if selected {
-        (p.text_primary, p.neutral_gray)
+    let muted = Style::default().fg(if selected {
+        p.text_primary
     } else {
-        (p.text_muted, p.text_muted)
-    };
-    let label_style = Style::default().fg(text_color);
-    let branch_style = Style::default().fg(quiet);
-    // A place's path under the pointer or the list keys.
-    let marked_style = Style::default().fg(p.text_bright);
-    let blank_slot = || Span::raw(" ".repeat(GUTTER));
-    let indent = || Span::raw(" ".repeat(PLACE_INDENT));
-    let copy_slot = || {
-        Span::styled(
-            format!("{COPY_MARK:<GUTTER$}"),
-            Style::default().fg(p.accent_primary),
-        )
-    };
-    // A place's repository's name (when its folder doesn't say it) and its
-    // branch.
-    let git_of = |git: Option<&session_core::model::GitInfo>| -> (String, String) {
-        git.map(|git| {
-            (
-                repo_label(git).unwrap_or_default().to_string(),
-                branch_label(git, icons).unwrap_or_default(),
-            )
-        })
-        .unwrap_or_default()
-    };
-
-    // The workspace, with the toggle.
-    let open = app.places_open(&session.id);
-    let mark = if open { PLACES_OPEN } else { PLACES_CLOSED };
-    let toggle = Span::styled(
-        format!("{mark:<GUTTER$}"),
-        Style::default().fg(p.accent_primary),
-    );
-    let current = crate::app::places::current_place(session);
-    // Ending where the right column starts, as the app line under it does.
-    let summary_room = width.saturating_sub(GUTTER + RIGHT_COLUMN);
-    // Under the Workspaces tab, unpinned rows show their status (their section
-    // names the workspace); pinned rows (under Pin) and other tabs show their
-    // workspace.
-    let summary_label = if app.list.grouping() == Grouping::Workspace && !session.pinned {
-        status_label(session, summary_room)
+        p.text_muted
+    });
+    let room = width.saturating_sub(GUTTER + RIGHT_COLUMN);
+    let label = if app.list.grouping() == Grouping::Workspace && !session.pinned {
+        status_label(session, room)
     } else {
-        workspace_label(app, session, summary_room, label_style)
+        workspace_label(app, session, room, muted)
     };
-    let summary = vec![toggle, summary_label];
-    let mut lines = vec![summary];
-    let mut places = Vec::new();
-    if !open {
-        return PlaceLines {
-            lines,
-            places,
-            focus: None,
-        };
-    }
-
-    // Under it, where it works now, then the others.
-    let listed: Vec<_> = crate::app::places::listed_places(session).collect();
-    let current_at = session
-        .places
-        .iter()
-        .find(|place| place.path == current)
-        .map(|place| place.last_at);
-    let all = std::iter::once((current, session.git.as_ref(), current_at)).chain(
-        listed.iter().map(|place| {
-            (
-                place.path.as_path(),
-                place.git.as_ref(),
-                Some(place.last_at),
-            )
-        }),
-    );
-    let focus = selected
-        .then(|| app.list.selected_place())
-        .flatten()
-        .and_then(|focus| {
-            std::iter::once(current)
-                .chain(listed.iter().map(|place| place.path.as_path()))
-                .position(|path| path == focus)
-        });
-    for (index, (path, git, last_at)) in all.enumerate() {
-        lines.push(vec![
-            Span::raw(" ".repeat(GUTTER + PLACE_INDENT)),
-            Span::styled(PLACE_RULE.repeat(inner), Style::default().fg(p.border_dim)),
-        ]);
-        let start = lines.len();
-        let place_ref = match index {
-            0 => PlaceRef::Current,
-            index => PlaceRef::Listed(index - 1),
-        };
-        let marked = focus == Some(index) || hovered == Some(place_ref);
-        let path_style = if focus == Some(index) {
-            marked_style.add_modifier(Modifier::BOLD)
-        } else if marked {
-            marked_style
-        } else {
-            label_style
-        };
-        let label = place_label(&session.scope, path);
-        lines.push(vec![
-            if marked { copy_slot() } else { blank_slot() },
-            indent(),
-            Span::styled(truncate_start(&label, inner), path_style),
-        ]);
-        // Under it its repository's name and branch, and at the right its
-        // age; short of room the name is cut first, then the branch, then
-        // the age.
-        let age = last_at
-            .map(|at| truncate(&relative_time(now, at), inner))
-            .unwrap_or_default();
-        let (repo, branch) = git_of(git);
-        let room = inner.saturating_sub(str_width(&age) + usize::from(!age.is_empty()));
-        let (repo, branch) = fit_git(&repo, &branch, room);
-        let git = git_spans(repo, branch, branch_style);
-        let used: usize = git.iter().map(|span| str_width(&span.content)).sum();
-        let gap = inner.saturating_sub(used + str_width(&age));
-        let mut second = vec![blank_slot(), indent()];
-        second.extend(git);
-        second.push(Span::raw(" ".repeat(gap)));
-        second.push(Span::styled(age, branch_style));
-        lines.push(second);
-        places.push(start..lines.len());
-    }
-    PlaceLines {
-        lines,
-        places,
-        focus,
-    }
+    vec![Span::raw(" ".repeat(GUTTER)), label]
 }
 
 /// After a hovered session's name: a click or tap makes a new AI title.
@@ -1147,7 +939,7 @@ pub fn draw_session_list(f: &mut Frame, app: &App, area: Rect, hits: &mut Vec<(R
     let heights: Vec<u16> = rows
         .iter()
         .zip(&nested)
-        .map(|(row, nested)| row_height_in(app, row, width_of(*nested), now))
+        .map(|(row, _)| row_height(row))
         .collect();
     let first = first_visible_row(&heights, selected.max(1), inner.height).max(1);
     let mut y = inner.y;
@@ -1156,8 +948,8 @@ pub fn draw_session_list(f: &mut Frame, app: &App, area: Rect, hits: &mut Vec<(R
     for (index, row) in rows.iter().enumerate().skip(first) {
         let height = heights[index];
         let is_selected = index == selected;
-        // A selected session taller than the list (its places open) shows
-        // as much of it as fits, scrolled to where the list keys are.
+        // A selected session taller than the list shows as much of it as
+        // fits, from its bottom.
         if y + height > bottom && !(is_selected && y == inner.y) {
             break;
         }
@@ -1282,48 +1074,16 @@ pub fn draw_session_list(f: &mut Frame, app: &App, area: Rect, hits: &mut Vec<(R
                 // gutter before it.
                 let indent = row_indent(nested[index]);
                 let width = width_of(nested[index]);
-                let content = session_content(app, session, width, is_selected, now);
+                let mut content = session_content(app, session, width, is_selected, now);
+                content.push(summary_line(app, session, width, is_selected));
                 let hovered = app.hovered_row == Some(index);
                 let dragged = app.dragged_session() == Some(&session.id);
-                let hovered_place = app
-                    .hovered_place
-                    .filter(|(row, _)| *row == index && !dragged)
-                    .map(|(_, place)| place);
-                let places = place_content(app, session, width, is_selected, hovered_place, now);
-                // The repositories' line's `▸` and names (not the blank after
-                // them, which a tap meant for the row lands on).
-                let summary_width: usize = places
-                    .lines
-                    .first()
-                    .map_or(0, |line| line.iter().map(|span| span.width()).sum());
-                // The name, its repositories and places, then its app.
-                let places_at = 1;
-                let mut content = content.into_iter();
-                let mut cell: Vec<_> = content.next().into_iter().collect();
-                cell.extend(places.lines);
-                cell.extend(content);
-                let content = cell;
                 // The cell's content is at its bottom, after blank rows.
                 let top = (height as usize).saturating_sub(content.len());
                 let mut lines = cell_lines(content, height, indent);
                 // The whole row, of which `row_area` shows `skip` rows on.
                 let full = Rect { height, ..row_area };
-                // A place's lines, from the column left of its gutter.
-                let from = indent.saturating_sub(1) as u16;
-                let line_area = |line: usize, count: usize| {
-                    Rect {
-                        x: full.x + from,
-                        y: full.y.saturating_add(line as u16),
-                        width: full.width.saturating_sub(from),
-                        height: count as u16,
-                    }
-                    .intersection(full)
-                };
-                if height > row_area.height {
-                    let focus = places.focus.and_then(|at| places.places.get(at));
-                    let end = top + places_at + focus.map_or(1, |range| range.end);
-                    skip = (end as u16).saturating_sub(row_area.height);
-                }
+                skip = height.saturating_sub(row_area.height);
                 // After the name, with AI session titles on: the ↻ makes a
                 // new title, a spinner while one is being made.
                 if has_title_slot(app, session) {
@@ -1332,26 +1092,6 @@ pub fn draw_session_list(f: &mut Frame, app: &App, area: Rect, hits: &mut Vec<(R
                         mark_title(&mut lines, top, refreshing, hovered && !dragged, full)
                     {
                         row_hits.push((refresh, Hit::TitleRefresh(index)));
-                    }
-                }
-                if !dragged {
-                    // The repositories' `▸` and names open and close the
-                    // places under them; a click on a place copies its path.
-                    let area = Rect {
-                        x: full.x + indent as u16,
-                        y: full.y.saturating_add((top + places_at) as u16),
-                        width: summary_width as u16,
-                        height: 1,
-                    }
-                    .intersection(full);
-                    row_hits.push((area, Hit::PlacesToggle(index)));
-                    for (place, range) in places.places.iter().enumerate() {
-                        let area = line_area(top + places_at + range.start, range.len());
-                        let place = match place {
-                            0 => PlaceRef::Current,
-                            place => PlaceRef::Listed(place - 1),
-                        };
-                        row_hits.push((area, Hit::Place(index, place)));
                     }
                 }
                 if dragged {
@@ -1418,45 +1158,22 @@ mod tests {
         // No line for the app: a row is its name, then the line below.
         assert_eq!(session_content(&h.app, &session, 40, false, 0).len(), 1);
         let under = |h: &crate::app::testing::Harness, session: &SessionView| {
-            text(&place_content(&h.app, session, 40, false, None, 0).lines[..1]).remove(0)
+            text(&[summary_line(&h.app, session, 40, false)]).remove(0)
         };
         // Under Status (and the other tabs): its workspace.
         h.app.list.set_grouping(Grouping::Status);
-        assert_eq!(under(&h, &session), "▸ No workspace");
+        assert_eq!(under(&h, &session), "  No workspace");
         // Under Workspaces, whose sections name it: its status, in its mark's colour.
         h.app.list.set_grouping(Grouping::Workspace);
         session.lifecycle = session_core::model::Lifecycle::Blocked;
-        assert_eq!(under(&h, &session), "▸ waiting for you");
-        let line = &place_content(&h.app, &session, 40, false, None, 0).lines[0];
+        assert_eq!(under(&h, &session), "  waiting for you");
+        let line = summary_line(&h.app, &session, 40, false);
         assert_eq!(line[1].style.fg, Some(theme::palette().accent_orange));
         // An ended session says how to bring it back.
         session.status = SessionStatus::Dead;
-        assert_eq!(under(&h, &session), "▸ dead · ⏎ revive");
+        assert_eq!(under(&h, &session), "  dead · ⏎ revive");
         session.status = SessionStatus::Exited;
-        assert_eq!(under(&h, &session), "▸ exited · ⏎ restart");
-    }
-
-    /// `session` with `places` (paths in its folder `/repo`, a branch each,
-    /// how long ago), working in `/repo` on `main` now.
-    fn with_places(places: &[(&str, &str, i64, bool)]) -> SessionView {
-        let mut session = crate::app::testing::view("A", "a", 0);
-        session.git = crate::app::testing::on_branch("main");
-        session.places = places
-            .iter()
-            .map(
-                |(path, branch, ago, edited)| session_core::model::SessionPlace {
-                    path: path.into(),
-                    git: Some(session_core::model::GitInfo {
-                        repo_root: path.into(),
-                        branch: Some(branch.to_string()),
-                        ..Default::default()
-                    }),
-                    last_at: 1000 - ago,
-                    edited: *edited,
-                },
-            )
-            .collect();
-        session
+        assert_eq!(under(&h, &session), "  exited · ⏎ restart");
     }
 
     fn text(lines: &[Vec<Span>]) -> Vec<String> {
@@ -1467,11 +1184,12 @@ mod tests {
     }
 
     #[test]
-    fn closed_places_show_the_workspace_name_as_a_label() {
+    fn the_line_under_the_name_shows_the_workspace_name_as_a_label() {
         use crate::app::testing::harness;
         use session_core::{ids::WorkspaceId, workspace::Workspace};
         let p = theme::palette();
         let mut h = harness(vec![]);
+        h.app.list.set_grouping(Grouping::Status);
         let launch = Workspace {
             id: WorkspaceId::from_string("W1"),
             name: "Launch plans".into(),
@@ -1487,49 +1205,48 @@ mod tests {
             ["Launch plans".to_string(), "Infra".to_string()],
             p.repo_labels().len(),
         );
-        // Working in repositories, assigned to `Launch plans`.
-        let mut session =
-            with_places(&[("/repo", "main", 5, true), ("/srv/other", "dev", 300, true)]);
+        // Assigned to `Launch plans`, with places the list never shows.
+        let mut session = crate::app::testing::view("A", "a", 0);
+        session.git = crate::app::testing::on_branch("main");
+        session.places = vec![session_core::model::SessionPlace {
+            path: "/srv/other".into(),
+            git: None,
+            last_at: 700,
+            edited: true,
+        }];
         session.workspace = Some(launch.id.clone());
         for selected in [false, true] {
-            let PlaceLines { lines, places, .. } =
-                place_content(&h.app, &session, 40, selected, None, 1000);
-            // The toggle and the workspace name, not the repository name.
-            assert_eq!(text(&lines), ["▸ Launch plans"]);
-            assert!(places.is_empty());
-            assert_eq!(lines[0][0].style.fg, Some(p.accent_primary));
-            let label = &lines[0][1];
+            let line = summary_line(&h.app, &session, 40, selected);
+            // A blank gutter and the workspace name.
+            assert_eq!(text(&[line.clone()]), ["  Launch plans"]);
+            let label = &line[1];
             assert_eq!(label.style.bg, None);
             assert!(!label.style.add_modifier.contains(Modifier::BOLD));
             assert!(p.repo_labels().contains(&label.style.fg.unwrap()));
         }
         // Different workspaces get different colours.
-        let mut other = with_places(&[]);
+        let mut other = crate::app::testing::view("C", "c", 0);
         other.workspace = Some(infra.id.clone());
-        let lines_other = place_content(&h.app, &other, 40, false, None, 1000).lines;
-        let lines = place_content(&h.app, &session, 40, false, None, 1000).lines;
-        assert_eq!(text(&lines_other), ["▸ Infra"]);
-        assert_ne!(lines_other[0][1].style.fg, lines[0][1].style.fg);
+        let line_other = summary_line(&h.app, &other, 40, false);
+        let line = summary_line(&h.app, &session, 40, false);
+        assert_eq!(text(&[line_other.clone()]), ["  Infra"]);
+        assert_ne!(line_other[1].style.fg, line[1].style.fg);
         // Cut at its end where the right column starts.
-        let lines = place_content(&h.app, &session, 18, false, None, 1000).lines;
-        assert_eq!(text(&lines), ["▸ Launc…"]);
+        let line = summary_line(&h.app, &session, 18, false);
+        assert_eq!(text(&[line]), ["  Launc…"]);
         for width in 0..50 {
-            let lines = place_content(&h.app, &session, width, false, None, 1000).lines;
+            let line = summary_line(&h.app, &session, width, false);
             let room = width.saturating_sub(GUTTER + RIGHT_COLUMN);
-            let labels: usize = lines[0][1..].iter().map(|span| span.width()).sum();
-            assert!(labels <= room, "{width}: {:?}", text(&lines));
+            assert!(line[1].width() <= room, "{width}: {:?}", text(&[line]));
         }
         // Unassigned: `No workspace`, not bold.
         let plain = crate::app::testing::view("B", "b", 0);
-        let lines = place_content(&h.app, &plain, 40, false, None, 1000).lines;
-        assert_eq!(text(&lines), ["▸ No workspace"]);
-        assert!(!lines[0][1].style.add_modifier.contains(Modifier::BOLD));
-        assert_eq!(lines[0][1].style.bg, None);
-        // A session row is its name and its workspace, after a blank row.
-        assert_eq!(
-            row_height_in(&h.app, &ListRow::Session(&session), 40, 1000),
-            3
-        );
+        let line = summary_line(&h.app, &plain, 40, false);
+        assert_eq!(text(&[line.clone()]), ["  No workspace"]);
+        assert!(!line[1].style.add_modifier.contains(Modifier::BOLD));
+        assert_eq!(line[1].style.bg, None);
+        // A session row is its name and that line, after a blank row.
+        assert_eq!(row_height(&ListRow::Session(&session)), 3);
     }
 
     #[test]
@@ -1563,117 +1280,6 @@ mod tests {
     }
 
     #[test]
-    fn open_places_are_pairs_where_it_works_now_first_with_a_rule_between() {
-        use crate::app::testing::harness;
-        use crate::app::Selection;
-        let p = theme::palette();
-        let session = with_places(&[
-            ("/repo/worktrees/fix", "fix", 5, true),
-            ("/repo", "main", 300, false),
-            ("/srv/other", "dev", 7200, false),
-        ]);
-        let mut h = harness(vec![session.clone()]);
-        h.app.places_open.insert(session.id.clone());
-        let PlaceLines {
-            lines,
-            places,
-            focus,
-        } = place_content(&h.app, &session, 40, false, None, 1000);
-        // The repositories, then where it works now (its checkout, `/repo`)
-        // and the others, each a pair a step further in.
-        let rule = |room: usize| format!("    {}", "─".repeat(room));
-        let branch =
-            |left: &str, gap: usize, age: &str| format!("    {left}{}{age}", " ".repeat(gap));
-        assert_eq!(
-            text(&lines),
-            [
-                "▾ No workspace".to_string(),
-                rule(36),
-                "    repo".into(),
-                branch("⎇ main", 28, "5m"),
-                rule(36),
-                "    worktrees/fix".into(),
-                branch("⎇ fix", 28, "now"),
-                rule(36),
-                "    /srv/other".into(),
-                branch("⎇ dev", 29, "2h"),
-            ]
-        );
-        assert_eq!(places, [2..4, 5..7, 8..10]);
-        assert_eq!(focus, None);
-        // Nothing left of any place's text but the gutter and blanks.
-        let blank_beside = |lines: &[Vec<Span>], line: usize| {
-            let span = &lines[line][1];
-            span.content == "  " && span.style == Style::default()
-        };
-        for line in [2, 3, 5, 6, 8, 9] {
-            assert!(blank_beside(&lines, line), "{line}");
-        }
-        let rule_span = lines[1].iter().find(|span| span.content.starts_with('─'));
-        assert_eq!(rule_span.and_then(|span| span.style.fg), Some(p.border_dim));
-        // Under the pointer, on either of its lines, a place shows the copy
-        // mark in its gutter and its path brighter.
-        let lines =
-            place_content(&h.app, &session, 40, false, Some(PlaceRef::Listed(1)), 1000).lines;
-        let marked = text(&lines);
-        assert_eq!(marked[8], "⧉   /srv/other");
-        assert!(!marked[5].contains('⧉') && !marked[2].contains('⧉'));
-        assert_eq!(lines[8][0].style.fg, Some(p.accent_primary));
-        assert_eq!(lines[8][2].style.fg, Some(p.text_bright));
-        assert!(!lines[8][2].style.add_modifier.contains(Modifier::BOLD));
-        let lines = place_content(&h.app, &session, 40, false, Some(PlaceRef::Current), 1000).lines;
-        assert_eq!(text(&lines)[2], "⧉   repo");
-        // The one the list keys are on (in the selected session) too, its
-        // path bright and bold.
-        h.app.list.select(Selection::Session(session.id.clone()));
-        h.app.list.select_place(Some("/repo/worktrees/fix".into()));
-        let PlaceLines { lines, focus, .. } = place_content(&h.app, &session, 40, true, None, 1000);
-        assert_eq!(focus, Some(1));
-        assert_eq!(text(&lines)[5], "⧉   worktrees/fix");
-        let path = lines[5].last().unwrap();
-        assert_eq!(path.style.fg, Some(p.text_bright));
-        assert!(path.style.add_modifier.contains(Modifier::BOLD));
-        h.app.list.select_place(Some("/repo".into()));
-        let PlaceLines { focus, .. } = place_content(&h.app, &session, 40, true, None, 1000);
-        assert_eq!(focus, Some(0));
-        // Narrow: the same pairs, paths cut at their start.
-        let PlaceLines { lines, places, .. } =
-            place_content(&h.app, &session, 16, false, None, 1000);
-        assert_eq!(
-            text(&lines),
-            [
-                "▾ No …".to_string(),
-                rule(12),
-                "    repo".into(),
-                branch("⎇ main", 4, "5m"),
-                rule(12),
-                "    …rktrees/fix".into(),
-                branch("⎇ fix", 4, "now"),
-                rule(12),
-                "    /srv/other".into(),
-                branch("⎇ dev", 5, "2h"),
-            ]
-        );
-        assert_eq!(places, [2..4, 5..7, 8..10]);
-        for width in [8, 12, 16, 24, 40, 80] {
-            let PlaceLines { lines, places, .. } =
-                place_content(&h.app, &session, width, false, None, 1000);
-            assert!(places.iter().all(|pair| pair.len() == 2), "{width}");
-            for line in &lines {
-                assert!(
-                    Line::from(line.clone()).width() <= width.max(6),
-                    "{width}: {:?}",
-                    text(&lines)
-                );
-            }
-        }
-        assert_eq!(
-            row_height_in(&h.app, &ListRow::Session(&session), 40, 1000),
-            12
-        );
-    }
-
-    #[test]
     fn session_titles_are_prominent_without_increasing_row_height() {
         use crate::app::testing::{harness, view};
         let h = harness(vec![]);
@@ -1702,7 +1308,7 @@ mod tests {
                     .all(|line| Line::from(line.clone()).width() <= width));
             }
         }
-        assert_eq!(row_height(&ListRow::Session(&session)), 2);
+        assert_eq!(row_height(&ListRow::Session(&session)), 3);
     }
 
     #[test]
@@ -1957,9 +1563,9 @@ mod tests {
     }
 
     #[test]
-    fn sessions_take_two_rows_and_the_folder_filter_three_when_it_fits() {
+    fn sessions_take_three_rows_and_the_folder_filter_three_when_it_fits() {
         let session = crate::app::testing::view("A", "a", 1);
-        assert_eq!(row_height(&ListRow::Session(&session)), 2);
+        assert_eq!(row_height(&ListRow::Session(&session)), 3);
         assert_eq!(row_height(&ListRow::NewSession), 2);
         assert_eq!(folder_item_height(20), 3);
         assert_eq!(folder_item_height(5), 1);

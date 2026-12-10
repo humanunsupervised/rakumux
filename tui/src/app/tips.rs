@@ -78,11 +78,6 @@ const TIPS: &[Entry] = &[
         Source::Key(KeyAction::CheckForUpdate),
     ),
     tip(
-        "e",
-        "where it changed files",
-        Source::Key(KeyAction::Places),
-    ),
-    tip(
         "v",
         "Master detail or Tabs",
         Source::Key(KeyAction::CycleLayout),

@@ -169,7 +169,6 @@ impl App {
                 self.feed.scroll_to_bottom();
             }
             self.hovered_row = None;
-            self.hovered_place = None;
         }
         // The sessions again: a heartbeat run gone into leaves the list,
         // and the session pane follows the selection that takes its place.

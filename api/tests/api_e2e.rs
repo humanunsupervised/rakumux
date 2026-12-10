@@ -589,6 +589,16 @@ fn session_identity_applies_the_daemon_policy() {
         assert_eq!(reply.code(), "permission_denied");
         assert!(reply.message().contains("doesn't drive itself"), "{route}");
     }
+    // It renames any other session, another folder's too.
+    let reply = api.call_as(
+        &id,
+        &token,
+        "PATCH",
+        &format!("/v1/sessions/{elsewhere_id}"),
+        Some(json!({"name": "elsewhere worker"})),
+    );
+    assert_eq!(reply.status, 200, "{:?}", reply.body);
+    assert_eq!(reply.body["session"]["name"], "elsewhere worker");
     // It deletes any other session (one the user started, in another
     // folder), never itself.
     let reply = api.call_as(&id, &token, "DELETE", &format!("/v1/sessions/{id}"), None);
@@ -606,7 +616,7 @@ fn session_identity_applies_the_daemon_policy() {
     let reply = api.call("GET", &format!("/v1/sessions/{elsewhere_id}"), None);
     assert_eq!(reply.status, 404, "{:?}", reply.body);
 
-    // A session may rename itself, not others.
+    // A session may rename itself.
     let reply = api.call_as(
         &id,
         &token,
@@ -616,15 +626,27 @@ fn session_identity_applies_the_daemon_policy() {
     );
     assert_eq!(reply.status, 200, "{:?}", reply.body);
     assert_eq!(reply.body["session"]["name"], "agent-renamed");
+    // And any other session, another folder's too; a name its folder has
+    // is refused.
     let reply = api.call_as(
         &id,
         &token,
         "PATCH",
         &format!("/v1/sessions/{}", other["id"].as_str().unwrap()),
-        Some(json!({"name": "hijacked"})),
+        Some(json!({"name": "worker"})),
     );
-    assert_eq!(reply.status, 403, "{:?}", reply.body);
-    assert_eq!(reply.code(), "permission_denied");
+    assert_eq!(reply.status, 200, "{:?}", reply.body);
+    assert_eq!(reply.body["session"]["name"], "worker");
+    assert_eq!(reply.body["session"]["auto_named"], false);
+    let reply = api.call_as(
+        &id,
+        &token,
+        "PATCH",
+        &format!("/v1/sessions/{}", other["id"].as_str().unwrap()),
+        Some(json!({"name": "agent-renamed"})),
+    );
+    assert_eq!(reply.status, 400, "{:?}", reply.body);
+    assert_eq!(reply.code(), "invalid_argument");
 
     // A session creates sessions in its own folder, or one it names.
     let reply = api.call_as(

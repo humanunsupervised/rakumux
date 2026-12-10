@@ -280,6 +280,21 @@ fn an_agent_in_one_session_drives_a_session_in_another_folder() {
         );
     }
 
+    // It names the other folder's session, and itself.
+    let result = agent.call(
+        "rename_session",
+        json!({"session": "worker", "name": "worker one"}),
+    );
+    assert_eq!(result["isError"], false, "{result}");
+    assert_eq!(
+        result["structuredContent"]["session"]["id"],
+        worker.as_str()
+    );
+    assert_eq!(result["structuredContent"]["previous_name"], "worker");
+    let result = agent.call("rename_session", json!({"session": driver, "name": "lead"}));
+    assert_eq!(result["isError"], false, "{result}");
+    assert_eq!(result["structuredContent"]["session"]["name"], "lead");
+
     // Ended, waited for, and started again.
     let result = agent.call("kill_session", json!({"session": worker}));
     assert_eq!(result["isError"], false, "{result}");

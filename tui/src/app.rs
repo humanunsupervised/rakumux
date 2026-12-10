@@ -49,7 +49,6 @@ mod list_tabs;
 mod new_session;
 pub mod path_complete;
 mod phone_access;
-pub mod places;
 pub mod rtop;
 mod runtime;
 pub mod screen;
@@ -187,12 +186,6 @@ pub enum Hit {
     /// The ↻ after a hovered session row's name (that list row): makes a
     /// new AI title of its session.
     TitleRefresh(usize),
-    /// The `▸`/`▾` of a session row's current place, when it has worked
-    /// elsewhere too (that list row): opens or closes its places.
-    PlacesToggle(usize),
-    /// One of a session row's places, both its lines (that list row, that
-    /// place): copies its path.
-    Place(usize, places::PlaceRef),
     /// The top row of the list around its tabs, the left end of the tab
     /// bar: opens the active tab's modal.
     FolderSelector,
@@ -484,13 +477,6 @@ pub struct App {
     /// The list row under the mouse pointer (terminals that report
     /// movement): a session row there shows its pin toggle.
     pub hovered_row: Option<usize>,
-    /// The place under the mouse pointer, on either of its lines (its list
-    /// row, and which of its session's): it shows its copy mark.
-    pub hovered_place: Option<(usize, places::PlaceRef)>,
-    /// Sessions whose places are open under their row (`places`).
-    pub places_open: HashSet<SessionId>,
-    /// Each repository's label colour in the list, as of the last frame.
-    pub repo_colors: crate::components::format::RepoColors,
     /// Each workspace's colour, as drawn last (its name on the Inbox's
     /// cards).
     pub workspace_colors: crate::components::format::RepoColors,
@@ -635,9 +621,6 @@ impl App {
             list_hidden: false,
             drag: None,
             hovered_row: None,
-            hovered_place: None,
-            places_open: HashSet::new(),
-            repo_colors: Default::default(),
             workspace_colors: Default::default(),
             mode: AppMode::Normal,
             area: Rect::new(0, 0, 80, 24),
@@ -899,7 +882,6 @@ impl App {
         self.list_hidden = !self.list_hidden;
         self.divider = DividerState::default();
         self.hovered_row = None;
-        self.hovered_place = None;
         self.sync_terminal_size();
     }
 
@@ -1865,7 +1847,7 @@ impl App {
 }
 
 /// Features this TUI shows, by the capability a daemon announces for them.
-const DAEMON_FEATURES: [(&str, &str); 14] = [
+const DAEMON_FEATURES: [(&str, &str); 13] = [
     ("session.git", "git branches and worktrees"),
     ("projects", "folders"),
     ("session.pin", "pins"),
@@ -1893,10 +1875,6 @@ const DAEMON_FEATURES: [(&str, &str); 14] = [
     (
         session_core::api::CAPABILITY_TRANSCRIPT,
         "whole chats in Catchup",
-    ),
-    (
-        session_core::api::CAPABILITY_PLACES,
-        "where each session has worked",
     ),
     (session_core::api::CAPABILITY_RESOURCES, "rtop"),
     (session_core::api::CAPABILITY_HISTORY, "the session history"),

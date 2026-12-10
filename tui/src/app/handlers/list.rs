@@ -130,11 +130,11 @@ pub fn handle_list_key(app: &mut App, key: KeyEvent) -> AppResult {
         }
         KeyCode::Up | KeyCode::Char('k') => {
             app.record_action(KeyAction::PreviousSession, ActionVia::Key);
-            app.step(-1);
+            app.move_selection(-1);
         }
         KeyCode::Down | KeyCode::Char('j') => {
             app.record_action(KeyAction::NextSession, ActionVia::Key);
-            app.step(1);
+            app.move_selection(1);
         }
         KeyCode::Home => {
             app.record_action(KeyAction::Top, ActionVia::Key);
@@ -239,18 +239,6 @@ pub fn handle_list_key(app: &mut App, key: KeyEvent) -> AppResult {
         KeyCode::Char('s') => {
             app.record_action(KeyAction::Retitle, ActionVia::Key);
             app.retitle_selected();
-        }
-        KeyCode::Char('e') => {
-            app.record_action(KeyAction::Places, ActionVia::Key);
-            app.toggle_places();
-        }
-        KeyCode::Char('E') => {
-            app.record_action(KeyAction::AllPlaces, ActionVia::Key);
-            app.toggle_all_places();
-        }
-        KeyCode::Char('y') => {
-            app.record_action(KeyAction::CopyPlace, ActionVia::Key);
-            app.copy_place();
         }
         KeyCode::Char('J') => {
             app.record_action(KeyAction::MoveDown, ActionVia::Key);

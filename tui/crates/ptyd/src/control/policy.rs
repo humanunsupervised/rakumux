@@ -6,8 +6,9 @@
 //!   list/get/read/wait/subscribe on any session (`all` too), list folders,
 //!   create sessions in any folder (within `Limits`, checked by the service),
 //!   bind their agent's conversations to themselves (for `Auth::Delegated`),
-//!   **drive** any other session (send keys, submit text, kill, revive), and
-//!   report/touch/rename/pin **themselves**, and delete any other session
+//!   **drive** any other session (send keys, submit text, kill, revive),
+//!   rename any session (itself too: an agent names the sessions it
+//!   starts), report/touch/pin **themselves**, and delete any other session
 //!   (into the session history). A session never drives or deletes itself
 //!   (`PermissionDenied`): its own keys would go into the agent asking.
 //!   Attaching, answering an agent's question dialog,
@@ -202,7 +203,10 @@ pub(crate) fn authorize(
         | Op::WorkspaceDelete
         | Op::WorkspaceRename
         | Op::SessionWorkspace => Ok(()),
-        Op::Report | Op::Touch | Op::Rename | Op::Pin => match on_self {
+        // Any session, itself too: renaming is less than driving, which a
+        // session may do to any other.
+        Op::Rename => Ok(()),
+        Op::Report | Op::Touch | Op::Pin => match on_self {
             true => Ok(()),
             false => Err(denied(op, "a session may only do this to itself")),
         },
@@ -337,6 +341,7 @@ mod tests {
             let anywhere = matches!(
                 op,
                 Op::Get
+                    | Op::Rename
                     | Op::Read
                     | Op::Wait
                     | Op::ProjectList
@@ -353,7 +358,7 @@ mod tests {
                     | Op::WorkspaceRename
                     | Op::SessionWorkspace
             );
-            let self_only = matches!(op, Op::Report | Op::Touch | Op::Rename | Op::Pin);
+            let self_only = matches!(op, Op::Report | Op::Touch | Op::Pin);
             let drives = matches!(
                 op,
                 Op::Send | Op::Submit | Op::Kill | Op::Revive | Op::Delete

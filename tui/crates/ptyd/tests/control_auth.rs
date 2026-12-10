@@ -270,6 +270,11 @@ fn session_caller_permission_matrix() {
             id: my_id.clone(),
             name: "me renamed".into(),
         },
+        // Any other session too: an agent names what it starts.
+        Request::SessionRename {
+            id: other.id.clone(),
+            name: "other renamed".into(),
+        },
         Request::SessionPin {
             id: my_id.clone(),
             pinned: true,
@@ -357,10 +362,6 @@ fn session_caller_permission_matrix() {
             tree: false,
         },
         Request::SessionDelete { id: my_id.clone() },
-        Request::SessionRename {
-            id: other.id.clone(),
-            name: "hijacked".into(),
-        },
         Request::SessionTouch {
             id: other.id.clone(),
         },
@@ -412,8 +413,18 @@ fn session_caller_permission_matrix() {
         assert_eq!(err.code, ErrorCode::PermissionDenied);
     }
 
-    // Nothing the denied calls targeted changed.
-    assert_eq!(h.get(&other.id).name, "other");
+    // Nothing the denied calls targeted changed; the rename of another
+    // session went through, audited as the session that made it.
+    assert_eq!(h.get(&other.id).name, "other renamed");
+    let caller = format!("session:{my_id}");
+    assert!(
+        h.audit().iter().any(|r| r.caller == caller
+            && r.method == "session.rename"
+            && r.decision == "allowed"
+            && r.target.as_deref() == Some(other.id.as_str())),
+        "{:?}",
+        h.audit()
+    );
     assert!(h
         .host
         .terminal(h.host.terminal_of(&my_id))

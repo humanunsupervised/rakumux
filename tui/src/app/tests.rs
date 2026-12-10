@@ -3422,7 +3422,6 @@ async fn an_older_daemon_without_sessions_all_lists_its_folders_by_name() {
                 "AI titles from agents' chats",
                 "Catchup",
                 "whole chats in Catchup",
-                "where each session has worked",
                 "rtop",
                 "the session history",
                 "replies while an agent works"
@@ -3947,7 +3946,6 @@ async fn an_older_daemon_falls_back_to_the_launch_folder() {
                 "AI titles from agents' chats",
                 "Catchup",
                 "whole chats in Catchup",
-                "where each session has worked",
                 "rtop",
                 "the session history",
                 "replies while an agent works"
@@ -5822,365 +5820,39 @@ async fn ai_titles_off_for_the_account_clear_the_spinners_and_the_refresh() {
     );
 }
 
-/// A session's repositories are one line under its name, `▸` in the gutter
-/// left of them; its places open under it with `e` for the selected one,
-/// `E` for all of them, or a click on the `▸` or the names: where it works
-/// now first, then the others.
+/// A session row is its name, then its status (the Workspaces tab) in line
+/// with it: where its agent changed files stays out of the list, and `e`,
+/// `E` and `y` change nothing there.
 #[tokio::test]
-async fn a_sessions_places_open_under_its_row_with_w_or_a_click() {
-    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
-    use session_core::model::{GitInfo, SessionPlace};
-    let now = 1_000_000;
-    let place = |path: &str, branch: &str, ago: i64, edited: bool| SessionPlace {
-        path: path.into(),
-        git: Some(GitInfo {
-            repo_root: path.into(),
-            branch: Some(branch.into()),
-            ..GitInfo::default()
-        }),
-        last_at: now - ago,
-        edited,
-    };
-    let mut agent = view("A", "agent", 20);
-    agent.git = on_branch("main");
-    agent.places = vec![
-        place("/repo/worktrees/fix", "fix", 30, true),
-        place("/repo", "main", 600, false),
-    ];
-    let mut h = harness(vec![agent, view("B", "plain", 10)]).on_workspaces_tab();
-    // The list draws its ages from its clock: fixed, so a second passing
-    // can't change them.
+async fn a_session_row_never_lists_where_it_changed_files() {
+    let now = 1_000_000_000;
+    let mut h = harness(vec![paper_links(now)]).on_workspaces_tab();
     h.app.list.set_clock(now);
-    let a = SessionId::from_string("A");
-    h.app.list.select(Selection::Session(a.clone()));
+    h.app
+        .list
+        .select(Selection::Session(SessionId::from_string("A")));
     // The list's part of a screen row: up to the divider beside it.
     let in_list = |line: &str| {
         let end = line.rfind('│').unwrap_or(line.len());
         line[..end].trim_end().to_string()
     };
-    // The column `needle` starts in on `line`.
-    let column = |line: &str, needle: &str| line.find(needle).map(|at| line[..at].chars().count());
-    // Closed: its status alone (the Workspaces tab), under the name, the toggle left of it.
     let screen = screen_rows(&mut h, 160, 48);
     let text = screen.join("\n");
     let name = screen
         .iter()
-        .position(|line| line.contains(" agent "))
+        .position(|line| line.contains(" Paper links "))
         .expect("its name");
-    assert_eq!(in_list(&screen[name + 1]), "  ▸ running", "{text}");
-    assert_eq!(
-        column(&screen[name + 1], "running"),
-        column(&screen[name], "agent")
-    );
-    assert!(!text.contains("worktrees/fix"), "closed: {text}");
-    assert!(!text.contains("⎇ main"), "closed: {text}");
-
-    // Open: where it works now, then the other place, each its path, then
-    // its branch and age, a step further in.
-    h.press(KeyCode::Char('e')).await;
-    let screen = screen_rows(&mut h, 160, 48);
-    let text = screen.join("\n");
-    assert_eq!(in_list(&screen[name + 1]), "  ▾ running", "{text}");
-    let pair = |path: &str| {
-        screen
-            .iter()
-            .position(|line| in_list(line).trim_start() == path)
-            .unwrap_or_else(|| panic!("{path}: {text}"))
-    };
-    let (here, fix) = (pair("repo"), pair("worktrees/fix"));
-    assert!(name + 1 < here && here < fix, "{text}");
-    let branch = in_list(&screen[here + 1]);
-    assert!(branch.trim_start().starts_with("⎇ main"), "{branch:?}");
-    assert!(branch.ends_with(" 10m"), "{branch:?}");
-    let branch = in_list(&screen[fix + 1]);
-    assert!(branch.trim_start().starts_with("⎇ fix"), "{branch:?}");
-    assert!(branch.ends_with(" 30s"), "{branch:?}");
-    let step_in = column(&screen[name], "agent").map(|at| at + 2);
-    assert_eq!(column(&screen[here], "repo"), step_in);
-    assert_eq!(column(&screen[fix], "worktrees"), step_in);
-    // Its app under them.
-    h.press(KeyCode::Char('e')).await;
-    assert!(!h.app.places_open(&a));
-
-    // B, which changed files nowhere, opens too: where it works now.
-    let b = SessionId::from_string("B");
-    h.app.list.select(Selection::Session(b.clone()));
-    h.press(KeyCode::Char('e')).await;
-    assert!(h.app.places_open(&b));
-    h.press(KeyCode::Char('e')).await;
-    assert!(!h.app.places_open(&b));
-
-    // W opens every session's, then closes them.
-    h.press(KeyCode::Char('E')).await;
-    assert!(h.app.places_open(&a) && h.app.places_open(&b));
-    h.press(KeyCode::Char('E')).await;
-    assert!(!h.app.places_open(&a) && !h.app.places_open(&b));
-
-    // A click on A's ▸ or its names opens its places, another closes
-    // them, and B stays selected.
-    screen_rows(&mut h, 160, 48);
-    let row = h
-        .app
-        .list
-        .rows()
-        .iter()
-        .position(|row| matches!(row, ListRow::Session(s) if s.id == a))
-        .unwrap();
-    let toggles: Vec<ratatui::layout::Rect> = h
-        .app
-        .hits
-        .iter()
-        .filter(|(_, hit)| *hit == Hit::PlacesToggle(row))
-        .map(|(area, _)| *area)
-        .collect();
-    assert_eq!(toggles.len(), 1, "its ▸ and names");
-    let click = |h: &mut Harness, column: u16, row: u16| {
-        for kind in [
-            MouseEventKind::Down(MouseButton::Left),
-            MouseEventKind::Up(MouseButton::Left),
-        ] {
-            h.app.handle_mouse(MouseEvent {
-                kind,
-                column,
-                row,
-                modifiers: KeyModifiers::NONE,
-            });
-        }
-    };
-    let screen = screen_rows(&mut h, 160, 48);
-    let mark = toggles[0];
-    assert_eq!(usize::from(mark.width), "▸ running".chars().count());
-    assert!(screen[usize::from(mark.y)][..].contains("▸ running"));
-    click(&mut h, mark.x, mark.y);
-    assert!(h.app.places_open(&a));
-    assert_eq!(h.app.list.selection(), &Selection::Session(b.clone()));
-    let screen = screen_rows(&mut h, 160, 48);
-    assert!(screen[usize::from(mark.y)][..].contains("▾ running"));
-    // A click on where it works now copies its path.
-    let (path, _) = *h
-        .app
-        .hits
-        .iter()
-        .find(|(_, hit)| *hit == Hit::Place(row, places::PlaceRef::Current))
-        .expect("A's current place");
-    assert_eq!(path.height, 2, "its two lines");
-    click(&mut h, path.x + 6, path.y);
-    assert_eq!(copied(&mut h), "/repo");
-    click(&mut h, mark.x + 3, mark.y);
-    assert!(!h.app.places_open(&a));
-    assert_eq!(h.app.list.selection(), &Selection::Session(b));
-}
-
-/// What a test copied to the clipboard (OSC 52).
-fn copied(h: &mut Harness) -> String {
-    use base64::Engine;
-    let out = String::from_utf8(h.app.take_terminal_output()).unwrap();
-    let data = out
-        .strip_prefix("\x1b]52;c;")
-        .and_then(|rest| rest.strip_suffix('\x07'))
-        .unwrap_or_else(|| panic!("not a copy: {out:?}"));
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(data)
-        .unwrap();
-    String::from_utf8(bytes).unwrap()
-}
-
-/// A session with `places` (working trees on a branch named after their
-/// last component), each worked in a minute ago, working in `/repo` on
-/// `main`.
-fn worked_in(id: &str, name: &str, places: &[&str]) -> session_core::model::SessionView {
-    let now = crate::components::format::now_secs();
-    let mut session = view(id, name, 20);
-    session.git = on_branch("main");
-    session.places = places
-        .iter()
-        .map(|path| session_core::model::SessionPlace {
-            path: path.into(),
-            git: Some(session_core::model::GitInfo {
-                repo_root: path.into(),
-                branch: std::path::Path::new(path)
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned()),
-                ..Default::default()
-            }),
-            last_at: now - 60,
-            edited: false,
-        })
-        .collect();
-    session
-}
-
-/// The list keys step through a session's open places as rows under it,
-/// and `y` copies the path of the one they're on, else of where the session
-/// works now. Under the pointer, on either of its two lines, a place shows
-/// ⧉, and a click on either copies it, leaving the selection.
-#[tokio::test]
-async fn an_open_places_path_copies_with_y_or_a_click() {
-    let agent = worked_in("A", "agent", &["/repo/worktrees/fix", "/srv/other"]);
-    let mut h = harness(vec![agent, view("B", "plain", 10)]).on_workspaces_tab();
-    let a = SessionId::from_string("A");
-    h.app.list.select(Selection::Session(a.clone()));
-    screen_rows(&mut h, 160, 48);
-    let place = |h: &Harness| h.app.list.selected_place().map(|p| p.display().to_string());
-
-    // Closed, `↓` moves on, and `y` copies where A works now.
-    h.press(KeyCode::Char('y')).await;
-    assert_eq!(copied(&mut h), "/repo");
-    assert_eq!(h.app.status(), Some("Copied /repo"));
-
-    // Open, where it works now comes first, then the others.
-    h.press(KeyCode::Char('e')).await;
-    h.press(KeyCode::Char('j')).await;
-    assert_eq!(h.app.list.selected_id(), Some(&a));
-    assert_eq!(place(&h).as_deref(), Some("/repo"));
-    h.press(KeyCode::Char('j')).await;
-    assert_eq!(place(&h).as_deref(), Some("/repo/worktrees/fix"));
-    let screen = screen_rows(&mut h, 160, 48).join("\n");
-    assert!(screen.contains("⧉   worktrees/fix"), "{screen}");
-    assert!(!screen.contains("⧉   /srv/other"), "{screen}");
-    h.press(KeyCode::Char('y')).await;
-    assert_eq!(copied(&mut h), "/repo/worktrees/fix");
-
-    // Past the last place, on to the next row; back up, onto it again.
-    h.press(KeyCode::Down).await;
-    assert_eq!(place(&h).as_deref(), Some("/srv/other"));
-    h.press(KeyCode::Down).await;
-    assert_ne!(h.app.list.selected_id(), Some(&a));
-    assert_eq!(place(&h), None);
-    h.press(KeyCode::Up).await;
-    assert_eq!(h.app.list.selected_id(), Some(&a));
-    assert_eq!(place(&h).as_deref(), Some("/srv/other"));
-    h.press(KeyCode::Char('k')).await;
-    h.press(KeyCode::Char('k')).await;
-    assert_eq!(place(&h).as_deref(), Some("/repo"));
-    h.press(KeyCode::Char('k')).await;
-    assert_eq!((h.app.list.selected_id(), place(&h)), (Some(&a), None));
-    // Another selection forgets the place.
-    h.press(KeyCode::Char('j')).await;
-    let b = SessionId::from_string("B");
-    h.app.list.select(Selection::Session(b.clone()));
-    h.app.list.select(Selection::Session(a.clone()));
-    assert_eq!(place(&h), None);
-
-    // With B selected, the pointer over A's second place shows ⧉ there,
-    // and a click copies it.
-    h.app.list.select(Selection::Session(b.clone()));
-    screen_rows(&mut h, 160, 48);
-    let row = h
-        .app
-        .list
-        .rows()
-        .iter()
-        .position(|row| matches!(row, ListRow::Session(s) if s.id == a))
-        .unwrap();
-    let (area, _) = *h
-        .app
-        .hits
-        .iter()
-        .find(|(_, hit)| *hit == Hit::Place(row, places::PlaceRef::Listed(1)))
-        .expect("A's second place");
-    assert_eq!(area.height, 2, "both its lines");
-    let lines = screen_rows(&mut h, 160, 48);
-    assert!(lines[usize::from(area.y)].contains("    /srv/other"));
-    assert!(lines[usize::from(area.y) + 1].contains("    ⎇ other"));
-    let mouse = |kind, row: u16| MouseEvent {
-        kind,
-        column: area.x + 6,
-        row,
-        modifiers: KeyModifiers::NONE,
-    };
-    let click = |h: &mut Harness, row: u16| {
-        h.app
-            .handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), row));
-        h.app
-            .handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), row));
-    };
-    for line in [area.y, area.y + 1] {
-        h.app.handle_mouse(mouse(MouseEventKind::Moved, line));
-        assert_eq!(
-            h.app.hovered_place,
-            Some((row, places::PlaceRef::Listed(1))),
-            "{line}"
+    assert_eq!(in_list(&screen[name + 1]), "    running", "{text}");
+    assert_eq!(in_list(&screen[name + 2]), "", "{text}");
+    assert!(!text.contains("focal-md-"), "{text}");
+    for key in ['e', 'E', 'y'] {
+        h.press(KeyCode::Char(key)).await;
+        assert_eq!(screen_rows(&mut h, 160, 48), screen, "{key}");
+        assert!(
+            h.app.take_terminal_output().is_empty(),
+            "{key} copies nothing"
         );
-        let screen = screen_rows(&mut h, 160, 48).join("\n");
-        assert!(screen.contains("⧉   /srv/other"), "{screen}");
-        assert!(!screen.contains("⧉   worktrees/fix"), "{screen}");
-        click(&mut h, line);
-        assert_eq!(copied(&mut h), "/srv/other", "{line}");
-        assert_eq!(h.app.list.selection(), &Selection::Session(b.clone()));
     }
-    // The first place's branch line copies the first.
-    let (first, _) = *h
-        .app
-        .hits
-        .iter()
-        .find(|(_, hit)| *hit == Hit::Place(row, places::PlaceRef::Listed(0)))
-        .expect("A's first place");
-    click(&mut h, first.y + 1);
-    assert_eq!(copied(&mut h), "/repo/worktrees/fix");
-    assert!(h.app.places_open(&a));
-
-    // The place it works in now too, the first pair: under the pointer,
-    // its copy mark, and a click copies it.
-    let (current, _) = *h
-        .app
-        .hits
-        .iter()
-        .find(|(_, hit)| *hit == Hit::Place(row, places::PlaceRef::Current))
-        .expect("A's current place");
-    assert_eq!(current.height, 2, "its two lines");
-    let hover = |h: &mut Harness, column: u16, row: u16| {
-        h.app.handle_mouse(MouseEvent {
-            kind: MouseEventKind::Moved,
-            column,
-            row,
-            modifiers: KeyModifiers::NONE,
-        });
-        screen_rows(h, 160, 48)
-    };
-    let screen = hover(&mut h, current.x + 6, current.y);
-    assert_eq!(h.app.hovered_place, Some((row, places::PlaceRef::Current)));
-    let at = usize::from(current.y);
-    assert!(screen[at].starts_with("  ⧉   repo"), "{:?}", screen[at]);
-    click(&mut h, current.y);
-    assert_eq!(copied(&mut h), "/repo");
-    assert!(h.app.places_open(&a));
-}
-
-/// A session whose open places make it taller than the list still shows,
-/// scrolled to the place the list keys are on.
-#[tokio::test]
-async fn a_session_taller_than_the_list_scrolls_to_its_place() {
-    let paths: Vec<String> = (1..=12).map(|n| format!("/srv/place{n:02}")).collect();
-    let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
-    let mut h = harness(vec![worked_in("A", "agent", &paths)]).on_workspaces_tab();
-    let a = SessionId::from_string("A");
-    h.app.list.select(Selection::Session(a.clone()));
-    h.app.places_open.insert(a);
-    // Above the footer, which names the selected session too.
-    let list = |h: &mut Harness| screen_rows(h, 160, 16)[..15].join("\n");
-    let screen = list(&mut h);
-    assert!(screen.contains("agent"), "{screen}");
-    assert!(screen.contains("place01"), "{screen}");
-    assert!(!screen.contains("place12"), "{screen}");
-    // Where it works now, then the twelve others.
-    for _ in 0..13 {
-        h.press(KeyCode::Char('j')).await;
-    }
-    let screen = list(&mut h);
-    assert!(screen.contains("⧉   /srv/place12"), "{screen}");
-    assert!(screen.contains("    ⎇ place12"), "{screen}");
-    assert!(!screen.contains("place01"), "{screen}");
-    // The hit targets are where the places are drawn.
-    let row = h.app.list.selected_row();
-    let (area, _) = *h
-        .app
-        .hits
-        .iter()
-        .find(|(_, hit)| *hit == Hit::Place(row, places::PlaceRef::Listed(11)))
-        .expect("the last place");
-    let line = &screen_rows(&mut h, 160, 16)[usize::from(area.y)];
-    assert!(line.contains("/srv/place12"), "{line}");
 }
 
 /// A session in the folder `/work/focal-md` (the main checkout of the
@@ -6245,254 +5917,6 @@ fn paper_links(now: i64) -> session_core::model::SessionView {
     )
 }
 
-/// A session that started in its folder's main checkout, then made
-/// worktrees and changed files in them, on a phone's 60 and 40 columns. The
-/// daemon lists only the worktrees where files were changed, not the main
-/// checkout it only started in. Closed, the row's repositories are one line
-/// in line with its name, `▸` in the gutter left of them, its app under
-/// them; opened (`▾`), where it works now and the three others are pairs a
-/// step further in with nothing left of them, a rule above each, the one
-/// the keys are on with ⧉.
-#[tokio::test]
-async fn open_places_read_as_pairs_on_a_phone() {
-    let now = 1_000_000_000;
-    let mut h = harness(vec![paper_links(now)]);
-    h.app.list.set_clock(now);
-    let a = SessionId::from_string("A");
-    h.app.list.select(Selection::Session(a.clone()));
-    let places = |h: &mut Harness, width: u16| {
-        let screen = screen_rows(h, width, 24);
-        let first = screen
-            .iter()
-            .position(|line| line.contains("Paper links"))
-            .unwrap_or_else(|| panic!("{}", screen.join("\n")));
-        let block: Vec<String> = screen[first..]
-            .iter()
-            .map(|line| line.trim_end().to_string())
-            .take_while(|line| !line.is_empty())
-            .collect();
-        // The whole row, for `--nocapture`; the lines under its name are
-        // checked.
-        eprintln!("{width} columns:\n{}\n", block.join("\n"));
-        block[1.min(block.len())..].to_vec()
-    };
-    assert_eq!(places(&mut h, 60), [" ▸ No workspace"]);
-    assert_eq!(places(&mut h, 40), [" ▸ No workspace"]);
-    h.app.places_open.insert(a);
-    // Past where it works now, onto the second of the others.
-    h.press(KeyCode::Char('j')).await;
-    h.press(KeyCode::Char('j')).await;
-    h.press(KeyCode::Char('j')).await;
-    assert_eq!(
-        places(&mut h, 60),
-        [
-            " ▾ No workspace",
-            "     ──────────────────────────────────────────────────────",
-            "     /work/focal-md-paper-links",
-            "     focal-md ⎇ paper-links                              9d",
-            "     ──────────────────────────────────────────────────────",
-            "     /work/focal-md-pubmed-pmc-audit",
-            "     focal-md ⎇ audit/pubmed-pmc-ingest-20261008        10d",
-            "     ──────────────────────────────────────────────────────",
-            " ⧉   /work/focal-md-mvp-trial-workspaces",
-            "     focal-md ⎇ feature/mvp-trial-workspaces            10d",
-            "     ──────────────────────────────────────────────────────",
-            "     /work/focal-md-citations",
-            "     focal-md ⎇ fix/citation-format                     11d",
-        ]
-    );
-    assert_eq!(
-        places(&mut h, 40),
-        [
-            " ▾ No workspace",
-            "     ──────────────────────────────────",
-            "     /work/focal-md-paper-links",
-            "     focal-md ⎇ paper-links          9d",
-            "     ──────────────────────────────────",
-            "     /work/focal-md-pubmed-pmc-audit",
-            "     ⎇ audit/pubmed-pmc-ingest-202… 10d",
-            "     ──────────────────────────────────",
-            " ⧉   …ork/focal-md-mvp-trial-workspaces",
-            "     ⎇ feature/mvp-trial-workspaces 10d",
-            "     ──────────────────────────────────",
-            "     /work/focal-md-citations",
-            "     focal-md ⎇ fix/citation-format 11d",
-        ]
-    );
-    assert_eq!(
-        h.app.list.selected_place(),
-        Some(std::path::Path::new("/work/focal-md-mvp-trial-workspaces"))
-    );
-}
-
-/// A place names its repository before its branch (`focal-md ⎇
-/// paper-links`), but not where its folder has the repository's name (a
-/// main checkout: `focal-md  ⎇ main`, or `/work/rakumux`'s `⎇ main`). On a
-/// phone's 60 and 40 columns: one session's places open with the keys on
-/// one, another's closed, and one working in its folder's main checkout.
-/// Short of room the path is cut first, then the repository's name, then
-/// the branch.
-#[tokio::test]
-async fn places_name_their_repository_before_the_branch() {
-    use session_core::model::{GitInfo, Lifecycle, SessionPlace};
-    let now = 1_000_000_000;
-    let mut paper = in_focal_md(
-        ("A", "Paper links", 3_600),
-        ("claude", "Re-review passed; record committed on the branch"),
-        ("paper-links", "paper-links"),
-        &[
-            ("paper-links", "paper-links", 9),
-            ("pubmed-pmc-audit", "audit/pubmed-pmc-ingest-20261008", 10),
-            ("citations", "fix/citation-format", 11),
-        ],
-        now,
-    );
-    paper.lifecycle = Lifecycle::Idle;
-    // It changed files in another repository too, a main checkout named
-    // like it.
-    paper.places.insert(
-        2,
-        SessionPlace {
-            path: "/work/rakumux".into(),
-            git: Some(GitInfo {
-                repo_root: "/work/rakumux".into(),
-                branch: Some("main".into()),
-                repo: Some("rakumux".into()),
-                ..GitInfo::default()
-            }),
-            last_at: now - 10 * 86_400,
-            edited: true,
-        },
-    );
-    let mut citations = in_focal_md(
-        ("B", "Citations", 600),
-        ("codex", "Fix the citation format in the export"),
-        ("citations", "fix/citation-format"),
-        &[
-            ("citations", "fix/citation-format", 0),
-            ("paper-links", "paper-links", 2),
-        ],
-        now,
-    );
-    citations.lifecycle = Lifecycle::Idle;
-    let mut release = in_focal_md(
-        ("C", "Release notes", 120),
-        ("claude", "Draft the release notes"),
-        ("main", "main"),
-        &[],
-        now,
-    );
-    release.lifecycle = Lifecycle::Idle;
-    release.git = Some(GitInfo {
-        repo_root: "/work/focal-md".into(),
-        branch: Some("main".into()),
-        repo: Some("focal-md".into()),
-        ..GitInfo::default()
-    });
-    let mut h = harness(vec![paper, citations, release]).on_workspaces_tab();
-    h.app.list.set_clock(now);
-    let a = SessionId::from_string("A");
-    h.app.list.select(Selection::Session(a.clone()));
-    h.app.places_open.insert(a);
-    // Past where it works now, onto the second of the others.
-    h.press(KeyCode::Char('j')).await;
-    h.press(KeyCode::Char('j')).await;
-    h.press(KeyCode::Char('j')).await;
-    assert_eq!(
-        h.app.list.selected_place(),
-        Some(std::path::Path::new("/work/rakumux"))
-    );
-    let list = |h: &mut Harness, width: u16| {
-        let screen = screen_rows(h, width, 48);
-        let first = screen
-            .iter()
-            .position(|line| line.trim_end().ends_with(['▾', '▸']))
-            .unwrap_or_else(|| panic!("{}", screen.join("\n")));
-        let last = screen
-            .iter()
-            .position(|line| line.contains("+ New session"))
-            .unwrap_or_else(|| panic!("{}", screen.join("\n")));
-        let block: Vec<String> = screen[first..=last]
-            .iter()
-            .map(|line| line.trim_end().to_string())
-            .collect();
-        eprintln!("{width} columns:\n{}\n", block.join("\n"));
-        block
-    };
-    assert_eq!(
-        list(&mut h, 60),
-        [
-            "   No workspace                                 3/3 live ▾",
-            "",
-            "  ○ ready                                     3 sessions",
-            "",
-            "    Paper links                                        1h ○",
-            "  ▾ ready",
-            "      ─────────────────────────────────────────────────────",
-            "      /work/focal-md-paper-links",
-            "      focal-md ⎇ paper-links                             9d",
-            "      ─────────────────────────────────────────────────────",
-            "      /work/focal-md-pubmed-pmc-audit",
-            "      focal-md ⎇ audit/pubmed-pmc-ingest-20261008       10d",
-            "      ─────────────────────────────────────────────────────",
-            "  ⧉   /work/rakumux",
-            "      ⎇ main                                            10d",
-            "      ─────────────────────────────────────────────────────",
-            "      /work/focal-md-citations",
-            "      focal-md ⎇ fix/citation-format                    11d",
-            "",
-            "    Citations                                         10m ○",
-            "  ▸ ready",
-            "",
-            "    Release notes                                      2m ○",
-            "  ▸ ready",
-            "",
-            " + New session                                     ☁ Sprite",
-        ]
-    );
-    // Short of room, the path is cut at its start, then the repository's
-    // name goes, then the branch is cut; the count of places stays at the
-    // end, and nothing wraps.
-    assert_eq!(
-        list(&mut h, 40),
-        [
-            "   No workspace             3/3 live ▾",
-            "",
-            "  ○ ready                 3 sessions",
-            "",
-            "    Paper links                    1h ○",
-            "  ▾ ready",
-            "      ─────────────────────────────────",
-            "      /work/focal-md-paper-links",
-            "      focal-md ⎇ paper-links         9d",
-            "      ─────────────────────────────────",
-            "      /work/focal-md-pubmed-pmc-audit",
-            "      ⎇ audit/pubmed-pmc-ingest-20… 10d",
-            "      ─────────────────────────────────",
-            "  ⧉   /work/rakumux",
-            "      ⎇ main                        10d",
-            "      ─────────────────────────────────",
-            "      /work/focal-md-citations",
-            "      focal-… ⎇ fix/citation-format 11d",
-            "",
-            "    Citations                     10m ○",
-            "  ▸ ready",
-            "",
-            "    Release notes                  2m ○",
-            "  ▸ ready",
-            "",
-            " + New session                 ☁ Sprite",
-        ]
-    );
-}
-
-/// A session row's text starts where its header's does, its marks in the
-/// gutter left of it (where a status's mark is), and where it works now is
-/// one line in line with its app line; its other places, open, are pairs a
-/// step further in, nothing left of any of them. Ready's sub-headers
-/// (`◷ last hour`) and their rows are a column in from ready's header. On a
-/// phone's 60 and 40 columns, one session's places open, the other's
-/// closed.
 #[tokio::test]
 async fn session_rows_line_up_with_their_headers_text() {
     use session_core::model::Lifecycle;
@@ -6512,13 +5936,9 @@ async fn session_rows_line_up_with_their_headers_text() {
     citations.lifecycle = Lifecycle::Done;
     let mut h = harness(vec![paper, citations]).on_workspaces_tab();
     h.app.list.set_clock(now);
-    let a = SessionId::from_string("A");
-    h.app.list.select(Selection::Session(a.clone()));
-    h.app.places_open.insert(a);
-    // Past where it works now, onto the second of the others.
-    h.press(KeyCode::Char('j')).await;
-    h.press(KeyCode::Char('j')).await;
-    h.press(KeyCode::Char('j')).await;
+    h.app
+        .list
+        .select(Selection::Session(SessionId::from_string("A")));
     // The list, from its first header to `+ New session`.
     let list = |h: &mut Harness, width: u16, height: u16| {
         let screen = screen_rows(h, width, height);
@@ -6545,87 +5965,20 @@ async fn session_rows_line_up_with_their_headers_text() {
             "  ● unread                                     1 session",
             "",
             "    Citations                                         10m ●",
-            "  ▸ unread",
+            "    unread",
             "",
             "  ○ ready                                      1 session",
             "",
             "    Paper links                                        1h ○",
-            "  ▾ ready",
-            "      ─────────────────────────────────────────────────────",
-            "      /work/focal-md-paper-links",
-            "      focal-md ⎇ paper-links                             9d",
-            "      ─────────────────────────────────────────────────────",
-            "      /work/focal-md-pubmed-pmc-audit",
-            "      focal-md ⎇ audit/pubmed-pmc-ingest-20261008       10d",
-            "      ─────────────────────────────────────────────────────",
-            "  ⧉   /work/focal-md-mvp-trial-workspaces",
-            "      focal-md ⎇ feature/mvp-trial-workspaces           10d",
-            "      ─────────────────────────────────────────────────────",
-            "      /work/focal-md-citations",
-            "      focal-md ⎇ fix/citation-format                    11d",
+            "    ready",
             "",
             " + New session                                     ☁ Sprite",
         ]
     );
-    // Short of room, a path is cut at its start, then the branch at its
-    // end; nothing wraps.
-    assert_eq!(
-        list(&mut h, 40, 40),
-        [
-            "   No workspace             2/2 live ▾",
-            "",
-            "  ● unread                 1 session",
-            "",
-            "    Citations                     10m ●",
-            "  ▸ unread",
-            "",
-            "  ○ ready                  1 session",
-            "",
-            "    Paper links                    1h ○",
-            "  ▾ ready",
-            "      ─────────────────────────────────",
-            "      /work/focal-md-paper-links",
-            "      focal-md ⎇ paper-links         9d",
-            "      ─────────────────────────────────",
-            "      /work/focal-md-pubmed-pmc-audit",
-            "      ⎇ audit/pubmed-pmc-ingest-20… 10d",
-            "      ─────────────────────────────────",
-            "  ⧉   …rk/focal-md-mvp-trial-workspaces",
-            "      ⎇ feature/mvp-trial-workspac… 10d",
-            "      ─────────────────────────────────",
-            "      /work/focal-md-citations",
-            "      focal-… ⎇ fix/citation-format 11d",
-            "",
-            " + New session                 ☁ Sprite",
-        ]
-    );
-    // The copy mark of the place the keys are on is the accent.
-    let colour_at = |h: &mut Harness, symbol: &str, line: &str| {
-        let mut terminal =
-            ratatui::Terminal::new(ratatui::backend::TestBackend::new(60, 40)).unwrap();
-        terminal.draw(|f| crate::ui::draw(f, &mut h.app)).unwrap();
-        let buffer = terminal.backend().buffer().clone();
-        let rows: Vec<String> = buffer
-            .content()
-            .chunks(60)
-            .map(|row| row.iter().map(|c| c.symbol()).collect())
-            .collect();
-        let y = rows
-            .iter()
-            .position(|row| row.contains(line))
-            .unwrap_or_else(|| panic!("{line}: {}", rows.join("\n")));
-        let x = rows[y]
-            .chars()
-            .position(|c| c.to_string() == symbol)
-            .unwrap();
-        buffer.get(x as u16, y as u16).fg
-    };
-    let p = crate::theme::palette();
-    assert_eq!(colour_at(&mut h, "⧉", "⧉   /work"), p.accent_primary);
 
     // Ready's sub-header is a column in from ready's header (its clock a
     // column right of ready's mark), and a row under it a column in from
-    // where it would be under any header: its text, gutter and places.
+    // where it would be under any header: its text and gutter.
     h.app.show_tab(super::grouping::Grouping::Status);
     h.app.process_pending();
     assert_eq!(
@@ -6634,26 +5987,14 @@ async fn session_rows_line_up_with_their_headers_text() {
             " ● unread                                      1 session ▾",
             "",
             "   Citations                                          10m ●",
-            " ▸ No workspace",
+            "   No workspace",
             "",
             " ○ ready                                       1 session ▾",
             "",
             "  ◷ last hour                                  1 session",
             "",
             "    Paper links                                        1h ○",
-            "  ▾ No workspace",
-            "      ─────────────────────────────────────────────────────",
-            "      /work/focal-md-paper-links",
-            "      focal-md ⎇ paper-links                             9d",
-            "      ─────────────────────────────────────────────────────",
-            "      /work/focal-md-pubmed-pmc-audit",
-            "      focal-md ⎇ audit/pubmed-pmc-ingest-20261008       10d",
-            "      ─────────────────────────────────────────────────────",
-            "  ⧉   /work/focal-md-mvp-trial-workspaces",
-            "      focal-md ⎇ feature/mvp-trial-workspaces           10d",
-            "      ─────────────────────────────────────────────────────",
-            "      /work/focal-md-citations",
-            "      focal-md ⎇ fix/citation-format                    11d",
+            "    No workspace",
             "",
             " + New session                                     ☁ Sprite",
         ]

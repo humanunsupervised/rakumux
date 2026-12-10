@@ -74,7 +74,7 @@ X-Rakumux-Session-Token: $RAKUMUX_SESSION_TOKEN
 (the variables Rakumux sets in every session) the API opens a daemon client **as that session**,
 so the daemon's agent policy applies: the session reaches every folder, may read, list and wait
 on any session, **drive** any other session (`input`, `submit`, `kill`, `revive`), create
-sessions in any folder, rename only itself, and make, rename and delete workspaces and move any
+sessions in any folder, rename any session (itself too), and make, rename and delete workspaces and move any
 session of this machine between them; it never drives or deletes itself, may delete (`DELETE /v1/sessions/{id}`) any
 other session of this machine, and attaching and the session history stay the user's. Creates are limited against a runaway: nesting 2 deep and 10
 creates a minute (how many run at once isn't); beyond that the answer is 429 `limit_exceeded`,
@@ -104,7 +104,7 @@ absolute directory (`~/` expanded) or the name of a known folder.
 | `GET /v1/sessions/{id}` | One session. |
 | `POST /v1/sessions` | Create: `{folder, name?, cwd?, command?: [argv], startup_commands?: [..], cols?, rows?}` → 201 + `Location`. A session caller's session belongs to its heartbeat run when the caller is one or belongs to one (`heartbeat_run`); such a caller naming no `folder` may give a `cwd` in a linked worktree of its folder's repository, which is then the new session's folder (anywhere else outside its folder: 403 `out_of_scope`). |
 | `GET /v1/sessions/{id}/content?source=screen\|scrollback&lines=&format=text\|ansi` | Read the terminal. `scrollback` defaults to the last 200 lines. Output is untrusted (`untrusted: true`). |
-| `PATCH /v1/sessions/{id}` | `{name?, workspace?}`: rename, and/or move it into a workspace (its id or name) or out of all (`null` or `"none"`). An unknown workspace is a 404 and changes nothing. A session caller renames only itself, and moves any session of this machine. |
+| `PATCH /v1/sessions/{id}` | `{name?, workspace?}`: rename, and/or move it into a workspace (its id or name) or out of all (`null` or `"none"`). An unknown workspace is a 404 and changes nothing. A session caller renames and moves any session of this machine. |
 | `GET /v1/sessions?all=true` | Every folder's sessions (the daemon's `sessions.all`, else the union of its folders), most recently active first, without the sessions heartbeat runs started unless `run_sessions=true`. Not with `folder`. |
 | `POST /v1/sessions/{id}/revive` | Revive a dead or exited session (its resume command runs) → 200 `{"session": {...}}`, the same envelope as the other session routes. Optional body `{cols?, rows?}`; a live session is a 400. |
 | `POST /v1/sessions/{id}/kill` | End its program (not the sessions it created) → 204; not live → 409 `session_not_live`. |

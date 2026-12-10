@@ -264,8 +264,8 @@ pub fn catalogue() -> Vec<ToolSpec> {
             name: "rename_session",
             title: "Rename a Rakumux session",
             description: "Rename a Rakumux session (names are unique within a folder). \
-                Agents running inside a Rakumux session may rename only their own session. \
-                Don't rename sessions you didn't create unless the user asked.",
+                Agents running inside a Rakumux session may rename any session of this machine, \
+                their own too. Don't rename sessions you didn't create unless the user asked.",
             input_schema: object(
                 json!({
                     "session": {"type": "string", "minLength": 1, "description": "Session id or current name."},

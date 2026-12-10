@@ -101,8 +101,9 @@ folder, may read, list and wait on any session, drive any other session (`send_p
 `send_keys`, `kill_session`, `revive_session`) but never its own, delete any session of this
 machine but its own (`delete_session`), create sessions in any folder
 (nesting 2 deep and 10 creates a minute, against a runaway; how many run at once isn't limited;
-beyond that `limit_exceeded`), rename only itself, and make, rename and delete workspaces and
-move any session of this machine between them. What it
+beyond that `limit_exceeded`), rename any session, itself too (`rename_session`'s description asks
+it to leave alone those it didn't start unless the user asked), and make, rename and delete
+workspaces and move any session of this machine between them. What it
 does is audited as that session (`session:<id>` in the daemon's audit log). Without either it
 acts as the user. With only one of them it never does: every call that
 isn't for a bound agent conversation (below) is refused (`unauthenticated`), since the server runs

@@ -65,7 +65,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     // Tokyo Night text on its background everywhere, so nothing shows the
     // outer terminal's own colours.
     f.render_widget(Block::default().style(theme::palette().base()), area);
-    app.assign_repo_colors();
+    app.assign_workspace_colors();
     let screen = app.screen();
     // Keep the mode bar visible while dialogs are open, including
     // short windows where the modal otherwise reaches the last row.
@@ -776,7 +776,7 @@ mod tests {
         // Under Status, the dead session's header says it; under its name, its workspace.
         let narrow = render(&mut h.app, 80, 24);
         assert!(narrow.contains("old-spike"), "{narrow}");
-        assert!(narrow.contains("▸ No workspace"), "{narrow}");
+        assert!(narrow.contains("   No workspace"), "{narrow}");
     }
 
     #[test]
@@ -1717,7 +1717,7 @@ mod tests {
     }
 
     #[test]
-    fn one_workspace_still_has_its_bar_and_no_branch_while_places_are_closed() {
+    fn one_workspace_still_has_its_bar_and_no_branch() {
         let sessions: Vec<SessionView> = three_folders()
             .into_iter()
             .filter(|s| s.scope == scope())
@@ -1752,10 +1752,10 @@ mod tests {
         assert!(list[docs].contains(" docs "), "{wide}");
         assert!(list[docs].starts_with(" ★ docs "), "{wide}");
         // Under Pin its workspace shows; under its workspace section its status shows.
-        assert!(list[docs + 1].starts_with(" ▸ No workspace"), "{wide}");
-        assert!(list[refactor + 1].starts_with("  ▸ working"), "{wide}");
+        assert!(list[docs + 1].starts_with("   No workspace"), "{wide}");
+        assert!(list[refactor + 1].starts_with("    working"), "{wide}");
         assert!(!list[refactor + 2].contains("claude"), "{wide}");
-        // No branch while the places are closed.
+        // No branch: where it changed files isn't in the list.
         assert!(!wide.contains("⎇ sessions-refactor"), "{wide}");
         assert!(!wide.contains("worktree"), "{wide}");
         // The lone workspace still has its bar, with its name and unpinned count.
@@ -1820,7 +1820,7 @@ mod tests {
             .unwrap();
         assert!(list[main].starts_with("    main-work "), "{wide}");
         assert!(list[work].starts_with("    feature-work "), "{wide}");
-        assert!(list[work + 1].starts_with("  ▸ running"), "{wide}");
+        assert!(list[work + 1].starts_with("    running"), "{wide}");
     }
 
     #[test]
@@ -1872,8 +1872,6 @@ mod tests {
     fn icons_follow_the_setting_and_keep_the_list_aligned() {
         use crate::icons::Icons;
         let mut h = harness_with_folders(three_folders(), &known(), SessionLayout::Sidebar);
-        // Branches show in the sessions' places, open.
-        h.app.toggle_all_places();
         for icons in Icons::ALL {
             h.app.settings.sessions.icons = icons;
             for (width, height) in SIZES {
@@ -1974,15 +1972,15 @@ mod tests {
         );
         // Under each name its status (the bar names the workspace); no app line.
         assert!(
-            list[at("frontend") + 1].contains("▸ waiting for you"),
+            list[at("frontend") + 1].contains("  waiting for you"),
             "{wide}"
         );
         assert!(!list[at("frontend") + 2].contains("codex"), "{wide}");
         assert!(
-            list[at("storybook") + 1].contains("▸ dead · ⏎ revive"),
+            list[at("storybook") + 1].contains("  dead · ⏎ revive"),
             "{wide}"
         );
-        assert!(list[at("server") + 1].contains("▸ running"), "{wide}");
+        assert!(list[at("server") + 1].contains("  running"), "{wide}");
         // A bar has a background of its own; selected, the selection's.
         let p = theme::palette();
         let bar_bg = |h: &mut crate::app::testing::Harness, name: &str| {
@@ -3924,12 +3922,6 @@ mod tests {
                 assert_eq!(control, None, "{layout:?} {width}x{height}:\n{screen}");
             }
         }
-        // Each shows as `?`, in its place (its places open).
-        let mut h = with_layout(vec![session.clone()], SessionLayout::Sidebar);
-        h.app.places_open.insert(session.id.clone());
-        let screen = render(&mut h.app, 160, 48);
-        assert!(screen.contains("evil?]0;PWNED?dir"), "{screen}");
-        assert!(screen.contains("main?]52;c;SGk=??31m"), "{screen}");
     }
 
     fn heartbeat(

@@ -223,13 +223,6 @@ pub enum KeyAction {
     Pin,
     /// `s`: a new AI title of the selected session.
     Retitle,
-    /// `e`: where the selected session has worked, under its row.
-    Places,
-    /// `E`: where every session has worked.
-    AllPlaces,
-    /// `y`: the path of the open place the list keys are on, else of where
-    /// the selected session works now, on the clipboard.
-    CopyPlace,
     /// `J`: one place down in the list (dragging does the same).
     MoveDown,
     /// `K`: one place up.
@@ -282,7 +275,7 @@ pub enum KeyAction {
 
 impl KeyAction {
     /// The actions as Settings lists them, in order.
-    pub const ALL: [KeyAction; 55] = [
+    pub const ALL: [KeyAction; 52] = [
         KeyAction::RakumuxMode,
         KeyAction::BackToSession,
         KeyAction::GoIn,
@@ -308,9 +301,6 @@ impl KeyAction {
         KeyAction::Rename,
         KeyAction::Pin,
         KeyAction::Retitle,
-        KeyAction::Places,
-        KeyAction::AllPlaces,
-        KeyAction::CopyPlace,
         KeyAction::MoveDown,
         KeyAction::MoveUp,
         KeyAction::Close,
@@ -368,9 +358,6 @@ impl KeyAction {
             | KeyAction::Rename
             | KeyAction::Pin
             | KeyAction::Retitle
-            | KeyAction::Places
-            | KeyAction::AllPlaces
-            | KeyAction::CopyPlace
             | KeyAction::MoveDown
             | KeyAction::MoveUp
             | KeyAction::Close
@@ -428,9 +415,6 @@ impl KeyAction {
             KeyAction::Rename => "rename",
             KeyAction::Pin => "pin",
             KeyAction::Retitle => "retitle",
-            KeyAction::Places => "places",
-            KeyAction::AllPlaces => "all_places",
-            KeyAction::CopyPlace => "copy_place",
             KeyAction::MoveDown => "move_down",
             KeyAction::MoveUp => "move_up",
             KeyAction::Close => "close",
@@ -495,9 +479,6 @@ impl KeyAction {
             KeyAction::Rename => "Rename session",
             KeyAction::Pin => "Pin or unpin session",
             KeyAction::Retitle => "New AI title",
-            KeyAction::Places => "Where the session has worked",
-            KeyAction::AllPlaces => "Where every session has worked",
-            KeyAction::CopyPlace => "Copy a place's path",
             KeyAction::MoveDown => "Move session down",
             KeyAction::MoveUp => "Move session up",
             KeyAction::Close => "Close session (end its program)",
@@ -573,9 +554,6 @@ impl KeyAction {
             KeyAction::Rename => plain(&["r"]),
             KeyAction::Pin => plain(&["p"]),
             KeyAction::Retitle => plain(&["s"]),
-            KeyAction::Places => plain(&["e"]),
-            KeyAction::AllPlaces => plain(&["E"]),
-            KeyAction::CopyPlace => plain(&["y"]),
             KeyAction::MoveDown => plain(&["J"]),
             KeyAction::MoveUp => plain(&["K"]),
             KeyAction::Close => plain(&["x"]),
@@ -672,20 +650,6 @@ impl KeyAction {
             }
             KeyAction::Delete => {
                 "Press d or dd; both ask before deleting. Confirm with y or Enter.".into()
-            }
-            KeyAction::Places | KeyAction::AllPlaces => {
-                "Each session shows the folder it works in now. e opens the list under it (E \
-                 every session's, a click on its ▸ too): every other git working \
-                 tree where it changed files, most recent first, with its repository, branch \
-                 and when. Read on this machine from what the agent did. With the Inbox \
-                 on, their names, branches and times go to rakumux.com, never full paths."
-                    .into()
-            }
-            KeyAction::CopyPlace => {
-                "In an open list, ↓ and ↑ step through the places too, and y copies the path of \
-                 the one marked ⧉ (a click on a place does the same); elsewhere, y copies the \
-                 folder the session works in now. Copied through your terminal (OSC 52)."
-                    .into()
             }
             KeyAction::Retitle => {
                 "Each agent chat names its session by itself, at its fifth output or when it \

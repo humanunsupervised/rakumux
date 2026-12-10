@@ -1205,7 +1205,6 @@ impl App {
         }
         if !matches!(self.mode, AppMode::Normal) {
             self.hovered_row = None;
-            self.hovered_place = None;
             self.terminal_panel.dragging = false;
             self.divider = DividerState::default();
             self.feed_divider.dragging = false;
@@ -1294,29 +1293,15 @@ impl App {
         if self.drag_selection(event) {
             return;
         }
-        // The session row under the pointer shows its pin toggle, and the
-        // place under it its copy mark.
+        // The session row under the pointer shows its pin toggle.
         self.hovered_row = self.hits.iter().find_map(|(area, hit)| match hit {
-            Hit::ListRow(row)
-            | Hit::PinToggle(row)
-            | Hit::TitleRefresh(row)
-            | Hit::PlacesToggle(row)
-            | Hit::Place(row, _)
+            Hit::ListRow(row) | Hit::PinToggle(row) | Hit::TitleRefresh(row)
                 if inside(Some(*area)) =>
             {
                 Some(*row)
             }
             _ => None,
         });
-        // What a click there would do: not over the current place's toggle.
-        self.hovered_place = self
-            .hits
-            .iter()
-            .find(|(area, _)| inside(Some(*area)))
-            .and_then(|(_, hit)| match hit {
-                Hit::Place(row, place) => Some((*row, *place)),
-                _ => None,
-            });
         self.divider.hover = inside(screen.divider);
         self.feed_divider.hover = inside(screen.feed_divider);
         if self.divider.hover {
@@ -1414,25 +1399,6 @@ impl App {
                         );
                         self.retitle(id);
                     }
-                    return;
-                }
-                Some(Hit::PlacesToggle(row)) => {
-                    if let Some(ListRow::Session(session)) = self.list.rows().get(row) {
-                        let id = session.id.clone();
-                        self.record_action(
-                            crate::help::KeyAction::Places,
-                            crate::usage::ActionVia::Click,
-                        );
-                        self.toggle_places_of(id);
-                    }
-                    return;
-                }
-                Some(Hit::Place(row, index)) => {
-                    self.record_action(
-                        crate::help::KeyAction::CopyPlace,
-                        crate::usage::ActionVia::Click,
-                    );
-                    self.copy_place_at(row, index);
                     return;
                 }
                 Some(Hit::PinToggle(row)) => {
