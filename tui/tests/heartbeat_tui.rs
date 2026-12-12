@@ -309,7 +309,7 @@ fn footer(text: &str) -> &str {
 fn the_session_list_shows_the_running_agent_beside_the_workspace() {
     let world = World::new();
     let agent = world.root.join("codex");
-    std::fs::copy("/bin/sleep", &agent).unwrap();
+    std::fs::copy("/bin/bash", &agent).unwrap();
     world.ok(
         "inner",
         &[
@@ -319,7 +319,8 @@ fn the_session_list_shows_the_running_agent_beside_the_workspace() {
             "web",
             "--",
             agent.to_str().unwrap(),
-            "120",
+            "-c",
+            "read -r -t 120",
         ],
     );
     world.ok("inner", &["workspace", "move", "web", "Launch"]);

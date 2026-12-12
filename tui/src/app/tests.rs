@@ -5842,7 +5842,11 @@ async fn a_session_row_never_lists_where_it_changed_files() {
         .iter()
         .position(|line| line.contains(" Paper links "))
         .expect("its name");
-    assert_eq!(in_list(&screen[name + 1]), "    running", "{text}");
+    assert_eq!(
+        in_list(&screen[name + 1]),
+        "    running | Claude Code",
+        "{text}"
+    );
     assert_eq!(in_list(&screen[name + 2]), "", "{text}");
     assert!(!text.contains("focal-md-"), "{text}");
     for key in ['e', 'E', 'y'] {
@@ -5965,12 +5969,12 @@ async fn session_rows_line_up_with_their_headers_text() {
             "  ● unread                                     1 session",
             "",
             "    Citations                                         10m ●",
-            "    unread",
+            "    unread | Codex",
             "",
             "  ○ ready                                      1 session",
             "",
             "    Paper links                                        1h ○",
-            "    ready",
+            "    ready | Claude Code",
             "",
             " + New session                                     ☁ Sprite",
         ]
@@ -5987,14 +5991,14 @@ async fn session_rows_line_up_with_their_headers_text() {
             " ● unread                                      1 session ▾",
             "",
             "   Citations                                          10m ●",
-            "   No workspace",
+            "   No workspace | Codex",
             "",
             " ○ ready                                       1 session ▾",
             "",
             "  ◷ last hour                                  1 session",
             "",
             "    Paper links                                        1h ○",
-            "    No workspace",
+            "    No workspace | Claude Code",
             "",
             " + New session                                     ☁ Sprite",
         ]
