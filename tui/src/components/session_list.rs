@@ -7,7 +7,7 @@
 //! Each session is a compact cell after a blank row: its name (its AI title
 //! with AI session titles on), then its age and its mark (an agent's
 //! activity, else its status) at the right; then one line under it, its
-//! status under the Workspaces tab, else its workspace
+//! status under the Workspaces tab, else its workspace, then the running agent
 //! ([`summary_line`]). With AI
 //! session titles on, a live session's name keeps two columns after it: a
 //! spinner while a new title is being made, else the ↻ under the pointer,
@@ -582,6 +582,28 @@ fn workspace_label(app: &App, session: &SessionView, room: usize, muted: Style) 
     }
 }
 
+/// The running agent, using the same names as the web and mobile apps.
+fn running_agent(session: &SessionView) -> Option<&str> {
+    if session.status != SessionStatus::Live {
+        return None;
+    }
+    Some(match session.agent.as_ref()?.kind.trim() {
+        "" => return None,
+        "claude" | "claude-code" => "Claude Code",
+        "codex" => "Codex",
+        "opencode" | "opencode2" => "OpenCode",
+        "copilot" => "GitHub Copilot",
+        "cursor-agent" => "Cursor",
+        "pi" => "Pi",
+        "grok" => "Grok",
+        "kimi" => "Kimi Code",
+        "droid" => "Droid",
+        "amp" => "Amp",
+        "antigravity" => "Antigravity",
+        other => other,
+    })
+}
+
 /// The line under a session's name, after a blank gutter: under the
 /// Workspaces tab, whose sections name the workspace, its status
 /// ([`status_label`]); pinned rows (under Pin) and every other tab its
@@ -600,12 +622,20 @@ fn summary_line(
         p.text_muted
     });
     let room = width.saturating_sub(GUTTER + RIGHT_COLUMN);
+    // Keep the agent readable beside long workspace names. On very narrow
+    // rows keep just the label rather than a dangling separator.
+    let agent = running_agent(session)
+        .map(|name| Span::styled(format!(" | {name}"), muted))
+        .filter(|span| span.width() + 4 <= room);
+    let room = room - agent.as_ref().map_or(0, Span::width);
     let label = if app.list.grouping() == Grouping::Workspace && !session.pinned {
         status_label(session, room)
     } else {
         workspace_label(app, session, room, muted)
     };
-    vec![Span::raw(" ".repeat(GUTTER)), label]
+    let mut line = vec![Span::raw(" ".repeat(GUTTER)), label];
+    line.extend(agent);
+    line
 }
 
 /// After a hovered session's name: a click or tap makes a new AI title.
@@ -1162,11 +1192,11 @@ mod tests {
         };
         // Under Status (and the other tabs): its workspace.
         h.app.list.set_grouping(Grouping::Status);
-        assert_eq!(under(&h, &session), "  No workspace");
+        assert_eq!(under(&h, &session), "  No workspace | OpenCode");
         // Under Workspaces, whose sections name it: its status, in its mark's colour.
         h.app.list.set_grouping(Grouping::Workspace);
         session.lifecycle = session_core::model::Lifecycle::Blocked;
-        assert_eq!(under(&h, &session), "  waiting for you");
+        assert_eq!(under(&h, &session), "  waiting for you | OpenCode");
         let line = summary_line(&h.app, &session, 40, false);
         assert_eq!(line[1].style.fg, Some(theme::palette().accent_orange));
         // An ended session says how to bring it back.
@@ -1234,10 +1264,17 @@ mod tests {
         // Cut at its end where the right column starts.
         let line = summary_line(&h.app, &session, 18, false);
         assert_eq!(text(&[line]), ["  Launc…"]);
+        session.agent = Some(session_core::model::AgentInfo {
+            kind: "claude".into(),
+            ..Default::default()
+        });
+        let line = summary_line(&h.app, &session, 32, true);
+        assert_eq!(text(&[line]), ["  Launc… | Claude Code"]);
         for width in 0..50 {
             let line = summary_line(&h.app, &session, width, false);
             let room = width.saturating_sub(GUTTER + RIGHT_COLUMN);
-            assert!(line[1].width() <= room, "{width}: {:?}", text(&[line]));
+            let used = line[1..].iter().map(Span::width).sum::<usize>();
+            assert!(used <= room, "{width}: {:?}", text(&[line]));
         }
         // Unassigned: `No workspace`, not bold.
         let plain = crate::app::testing::view("B", "b", 0);

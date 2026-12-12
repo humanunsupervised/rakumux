@@ -306,6 +306,28 @@ fn footer(text: &str) -> &str {
 }
 
 #[test]
+fn the_session_list_shows_the_running_agent_beside_the_workspace() {
+    let world = World::new();
+    let agent = world.root.join("codex");
+    std::fs::copy("/bin/sleep", &agent).unwrap();
+    world.ok(
+        "inner",
+        &[
+            "new",
+            "--detach",
+            "--name",
+            "web",
+            "--",
+            agent.to_str().unwrap(),
+            "120",
+        ],
+    );
+    world.ok("inner", &["workspace", "move", "web", "Launch"]);
+    let screen = start_tui(&world);
+    screen.shows("Launch | Codex");
+}
+
+#[test]
 fn the_left_columns_tabs_switch_and_help_is_searched_in_the_real_tui() {
     let world = World::new();
     let screen = start_tui(&world);

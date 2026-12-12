@@ -2147,8 +2147,9 @@ last hour's. A session row is its name, then one line under it, after a blank gu
 (`components/session_list.rs::summary_line`): under the Workspaces tab, whose
 bars name the workspace, its status (`StatusGroup::label`, in its mark's colour; an ended
 session's `exited · ⏎ restart` or `dead · ⏎ revive`), under every other tab the workspace it's
-in (in its workspace colour, else `No workspace`), cut where the age and mark above end. No line
-names its agent or app (the Agent tab groups by it), and none its places: where it changed files
+in (in its workspace colour, else `No workspace`). A live session with a detected agent appends
+` | Claude Code`, ` | Codex`, etc. to that line, which ends where the age and mark above end.
+The session's places stay hidden: where it changed files
 is recorded (`session.places`) but not in the list. A status
 change moves a session to another header, but the selected session stays shown when it stops
 matching the filter (an answered question), until something else is selected. Their modals
