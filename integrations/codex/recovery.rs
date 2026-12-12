@@ -3,6 +3,7 @@ use super::*;
 
 pub(super) const CODEX_SWITCHES: &[&str] = &[
     "--full-auto",
+    "--no-daemon",
     "--dangerously-bypass-approvals-and-sandbox",
     "--yolo",
     "--search",
@@ -31,9 +32,14 @@ pub(crate) fn codex_home() -> Option<PathBuf> {
     home_dir().map(|home| home.join(".codex"))
 }
 
-pub(super) fn codex_resume(process: &ProcessInfo, cwd: Option<&Path>) -> Option<Vec<String>> {
-    let id =
-        codex_open_thread(process.pid).or_else(|| codex_recent_thread(&codex_home()?, cwd?))?;
+pub(super) fn codex_resume(
+    process: &ProcessInfo,
+    cwd: Option<&Path>,
+    followed: Option<&str>,
+) -> Option<Vec<String>> {
+    let id = codex_open_thread(process.pid)
+        .or_else(|| followed.map(str::to_owned))
+        .or_else(|| codex_recent_thread(&codex_home()?, cwd?))?;
     if !is_conversation_id(&id) {
         return None;
     }
@@ -70,7 +76,7 @@ pub(crate) fn codex_open_rollout(pid: u32) -> Option<PathBuf> {
     codex_open_rollouts(pid).find(|path| codex_rollout_thread(path).is_some())
 }
 
-pub(super) fn codex_rollout_thread(path: &Path) -> Option<String> {
+pub(crate) fn codex_rollout_thread(path: &Path) -> Option<String> {
     use std::io::BufRead;
     let file = std::fs::File::open(path).ok()?;
     let mut line = String::new();
@@ -89,11 +95,31 @@ pub(super) fn codex_rollout_thread(path: &Path) -> Option<String> {
     payload.get("id")?.as_str().map(String::from)
 }
 
+pub(crate) fn codex_state(home: &Path) -> Option<Connection> {
+    open_read_only(&newest_numbered(home, "state_", ".sqlite")?)
+}
+
 pub(super) fn codex_recent_thread(home: &Path, cwd: &Path) -> Option<String> {
-    let database = newest_numbered(home, "state_", ".sqlite")?;
-    let connection = open_read_only(&database)?;
+    let connection = codex_state(home)?;
     connection.query_row(
         "SELECT id FROM threads WHERE cwd = ?1 AND source = 'cli' AND archived = 0 ORDER BY updated_at DESC LIMIT 1",
         [cwd.to_str()?], |row| row.get(0),
     ).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resume_the_thread_the_shared_server_is_writing() {
+        let process = ProcessInfo {
+            pid: 0,
+            name: "codex".into(),
+            cmdline: vec!["codex".into()],
+            exe: None,
+        };
+        let argv = codex_resume(&process, None, Some("the-thread")).unwrap();
+        assert_eq!(argv, ["codex", "resume", "the-thread"]);
+    }
 }

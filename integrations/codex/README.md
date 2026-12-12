@@ -27,3 +27,15 @@ used as the main thread's worktree; no transcript is parsed to guess one.
 - `recovery.rs`: root-thread lookup and safe resume flags.
 
 Reference: <https://developers.openai.com/codex/hooks>.
+
+### Shared Codex server
+
+When Codex holds its own rollout open, Rakumux reads that file. With a shared server it looks
+up the thread reported by a hook or binding in Codex's local state database. On Linux, without
+a binding, the terminal title and folder must identify a single unarchived user thread created
+by the Codex TUI, and the shared server must have that rollout open. Duplicate titles in a
+folder are ambiguous. Give the chat a unique name or start Codex with `--no-daemon` on
+versions that support it.
+
+The session chat accepts both legacy user events and completed `UserMessage` items. Assistant
+text comes from response items so each reply appears once.

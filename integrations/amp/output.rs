@@ -249,6 +249,7 @@ mod tests {
             moved_at: None,
             questions: Default::default(),
             foreground: None,
+            shared_codex: None,
         }
     }
 

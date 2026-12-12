@@ -14,6 +14,13 @@ pub(super) fn message(entry: &Value, position: u64) -> Option<TranscriptMessage>
     let field = |key: &str| payload.get(key).and_then(Value::as_str);
     let kinds = (entry.get("type")?.as_str()?, field("type")?);
     let (role, parts) = match kinds {
+        ("event_msg", "item_completed") => {
+            let typed = super::super::codex::completed(entry, "UserMessage")?;
+            (
+                TranscriptRole::User,
+                vec![text(&super::super::typed_text(&typed)?)?],
+            )
+        }
         ("event_msg", "user_message") => {
             let mut parts: Vec<TranscriptPart> = field("message")
                 .and_then(super::super::typed_text)

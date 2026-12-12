@@ -3007,9 +3007,9 @@ impl Inner {
             self.poll_git(targets);
         }
         for (id, terminal) in settled {
-            let process = self.host.info(terminal).and_then(|info| info.foreground);
+            let info = self.host.info(terminal);
             let plan = self.resume_plan(terminal, &id, now);
-            self.follow_output(terminal, &id, process.as_ref(), now);
+            self.follow_output(terminal, &id, info.as_ref(), now);
             self.scan_places(terminal, &id, now);
             let mut state = self.lock();
             if let Some(plan) = plan {
@@ -3024,8 +3024,8 @@ impl Inner {
         // A finished turn's reply may reach its log after the screen settles,
         // and an Esc that dismissed a question may draw nothing more.
         for (id, terminal) in replies {
-            let process = self.host.info(terminal).and_then(|info| info.foreground);
-            self.follow_output(terminal, &id, process.as_ref(), now);
+            let info = self.host.info(terminal);
+            self.follow_output(terminal, &id, info.as_ref(), now);
             self.refresh(&mut self.lock(), &id);
         }
     }
@@ -3046,10 +3046,10 @@ impl Inner {
         let choice = detection
             .as_ref()
             .and_then(|detection| self.choice_on(terminal, detection));
-        let process = self.host.info(terminal).and_then(|info| info.foreground);
+        let info = self.host.info(terminal);
         let now = self.now();
         let plan = self.resume_plan(terminal, session_id, now);
-        self.follow_output(terminal, session_id, process.as_ref(), now);
+        self.follow_output(terminal, session_id, info.as_ref(), now);
         self.scan_places(terminal, session_id, now);
         let mut state = self.lock();
         if let Some(plan) = plan {
@@ -3065,9 +3065,10 @@ impl Inner {
         live.output_ms = now;
         live.choice = choice;
         if let Some(detection) = detection {
+            let process = info.as_ref().and_then(|info| info.foreground.as_ref());
             let changed_agent = live.working_directory.as_ref().is_some_and(|context| {
                 detection.agent.as_deref() != Some(context.agent.as_str())
-                    || matches!((live.working_directory_pid, process.as_ref()), (Some(pid), Some(process)) if pid != process.pid)
+                    || matches!((live.working_directory_pid, process), (Some(pid), Some(process)) if pid != process.pid)
             });
             if changed_agent {
                 live.working_directory = None;
@@ -3096,7 +3097,7 @@ impl Inner {
         &self,
         terminal: TerminalId,
         session_id: &SessionId,
-        process: Option<&crate::host::ProcessInfo>,
+        info: Option<&crate::host::TerminalInfo>,
         now: i64,
     ) {
         let (follower, agent, bound) = {
@@ -3124,11 +3125,15 @@ impl Inner {
             (output, agent, bound)
         };
         let mut left = None;
-        let mut follower = match (process, agent) {
+        let mut follower = match (info.and_then(|info| info.foreground.as_ref()), agent) {
             (Some(process), Some(agent)) => {
-                let mut follower = follower
-                    .filter(|follower| follower.pid() == process.pid)
-                    .or_else(|| crate::agent_output::Follower::locate(process, &agent));
+                let mut follower = crate::agent_output::Follower::for_terminal(
+                    follower,
+                    process,
+                    &agent,
+                    bound.as_deref(),
+                    info.map_or("", |info| info.title.as_str()),
+                );
                 if let Some(follower) = follower.as_mut() {
                     let before = follower.conversation();
                     follower.follow(bound.as_deref());
@@ -3315,8 +3320,15 @@ impl Inner {
             }
             live.resume_checked_ms = now;
             live.resume_checked_pid = Some(process.pid);
-            crate::detect::agent_label(&process)
-                .and_then(|agent| state.bound_conversation(session_id, agent))
+            let agent = crate::detect::agent_label(&process);
+            if agent == Some("codex") {
+                live.output
+                    .as_ref()
+                    .filter(|reader| reader.pid() == process.pid && reader.agent() == "codex")
+                    .and_then(crate::agent_output::Follower::conversation)
+            } else {
+                agent.and_then(|agent| state.bound_conversation(session_id, agent))
+            }
         };
         let cwd = crate::procinfo::cwd_of(process.pid);
         Some(crate::resume::plan(&crate::resume::Context {

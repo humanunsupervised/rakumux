@@ -20,7 +20,8 @@
 //!   --resume <id>`.
 //! - **Codex** keeps the rollout file of its thread open
 //!   (`$CODEX_HOME/sessions/…/rollout-…-<id>.jsonl`; Linux reads the
-//!   process's descriptors); otherwise the newest interactive thread of the
+//!   process's descriptors), or the shared server's thread Rakumux follows;
+//!   otherwise the newest interactive thread of the
 //!   folder in `state_<n>.sqlite`: `codex resume <flags> <id>`.
 //! - **OpenCode**: the conversation its Rakumux plugin bound to the
 //!   session (`session_bind`); otherwise the newest top-level session of the
@@ -107,7 +108,7 @@ pub(crate) use claude::claude_config_dir;
 use claude::claude_flags;
 use claude::claude_resume;
 use codex::codex_resume;
-pub(crate) use codex::{codex_home, codex_open_rollout};
+pub(crate) use codex::{codex_home, codex_open_rollout, codex_rollout_thread, codex_state};
 use copilot::copilot_resume;
 pub(crate) use copilot::{
     copilot_argv_conversation, copilot_home, copilot_log_dir, copilot_open_sessions, copilot_pids,
@@ -158,7 +159,7 @@ pub fn plan(ctx: &Context<'_>) -> Plan {
     let process = ctx.process;
     let resumed = match crate::detect::agent_label(process) {
         Some("claude") => Some(claude_config_dir().and_then(|dir| claude_resume(process, &dir))),
-        Some("codex") => Some(codex_resume(process, ctx.cwd)),
+        Some("codex") => Some(codex_resume(process, ctx.cwd, ctx.bound_conversation)),
         Some("opencode") => Some(opencode_resume(process, ctx.cwd, ctx.bound_conversation)),
         Some("pi") => Some(pi_resume(ctx.cwd, ctx.bound_conversation)),
         Some("copilot") => Some(copilot_resume(process, ctx.bound_conversation)),

@@ -202,7 +202,9 @@ last said or did (`SessionView.agent_output`) and what the user last typed to it
     conversation in `sessions/<pid>.json`. When the process parked its conversation in a
     background job (`parkedJobId`), it's the job's (`jobs/<job>/state.json`). It's checked on
     every read, so `/clear`, resuming another conversation, or parking switch the transcript.
-  - Codex: the `rollout-….jsonl` file the process has open.
+  - Codex: the `rollout-….jsonl` file the process has open, or the thread a hook or binding
+    names. On Linux a shared server can also identify a uniquely named open thread by the
+    terminal title and folder. See [Codex](codex/README.md).
   - OpenCode: `opencode.db`, read-only. OpenCode 2's newest replies in `session_message`, or
     1.x's newest assistant pieces in `part`, for the conversation the Rakumux plugin bound to
     the session (else the folder's newest, as resume does). Without the plugin, two OpenCodes
@@ -300,7 +302,7 @@ reasoning, its tool calls with their input, and the tools' output (the `tool` ro
   offset, with its `uuid`. Subagents' entries (unless read with them, below), meta entries,
   compaction summaries and interruption notices are left out; redacted thinking says nothing.
 - **Codex:** one message per rollout line, at its byte offset. The user's messages come from
-  `user_message` events; replies, reasoning summaries (encrypted reasoning is left out), tool
+  `user_message` events or completed `UserMessage` items; replies, reasoning summaries (encrypted reasoning is left out), tool
   calls and their output from response items. A shell call's output is its `output`, failed
   when its exit code isn't 0.
 - **GitHub Copilot:** one message per event of the main agent, at its byte offset, with the

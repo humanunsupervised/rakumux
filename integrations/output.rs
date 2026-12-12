@@ -8,7 +8,7 @@
 //! Provider implementations live beside their hooks in `integrations/<agent>`:
 //! - **Claude Code**: `<config dir>/projects/*/<conversation>.jsonl`, the
 //!   conversation being the one in `<config dir>/sessions/<pid>.json`.
-//! - **Codex**: the `rollout-…-<thread>.jsonl` file the process keeps open.
+//! - **Codex**: the `rollout-…-<thread>.jsonl` file held by the process or its shared server.
 //! - **OpenCode**: its database (`opencode.db`), for the conversation its
 //!   Rakumux plugin bound to the session, else the folder's newest one.
 //! - **Pi**: `<agent dir>/sessions/--<folder>--/<time>_<id>.jsonl`, for the
@@ -288,6 +288,7 @@ pub struct Follower {
     /// GitHub Copilot: which of the conversations its process holds open is
     /// on screen.
     foreground: Option<copilot::Foreground>,
+    shared_codex: Option<codex::Target>,
     /// What the log showed of the conversation's questions.
     questions: questions::Asked,
 }
@@ -297,6 +298,24 @@ impl Follower {
     /// detected, `claude`, `codex`, `opencode`, `copilot`, `grok` or `amp`,
     /// or as its hooks name it).
     pub fn locate(process: &ProcessInfo, agent: &str) -> Option<Self> {
+        Self::for_terminal(None, process, agent, None, "")
+    }
+
+    /// Reuse the reader while this terminal shows the same process and thread.
+    pub(crate) fn for_terminal(
+        previous: Option<Self>,
+        process: &ProcessInfo,
+        agent: &str,
+        bound: Option<&str>,
+        title: &str,
+    ) -> Option<Self> {
+        let target = || codex::Target::from_screen(bound, title);
+        if let Some(old) = previous.filter(|old| old.pid == process.pid) {
+            if old.shared_codex.is_none() || old.shared_codex == target() {
+                return Some(old);
+            }
+        }
+        let mut shared_codex = None;
         let mut foreground = None;
         let log = |agent, conversation, path| Source::Log {
             agent,
@@ -312,7 +331,15 @@ impl Follower {
                 let path = claude::transcript(&config, &id)?;
                 log(LogAgent::Claude, Some(id), path)
             }
-            "codex" => log(LogAgent::Codex, None, codex::log(process)?),
+            "codex" => {
+                let path = crate::resume::codex_open_rollout(process.pid).or_else(|| {
+                    let selected = target()?;
+                    let path = selected.log(process)?;
+                    shared_codex = Some(selected);
+                    Some(path)
+                })?;
+                log(LogAgent::Codex, None, path)
+            }
             // Its file is found on the first read.
             "pi" => log(LogAgent::Pi, None, PathBuf::new()),
             // Its chat is found on each read (`cursor::switch`).
@@ -352,6 +379,7 @@ impl Follower {
             last_at: None,
             moved_at: None,
             foreground,
+            shared_codex,
             questions: Default::default(),
         })
     }
@@ -1251,6 +1279,7 @@ mod tests {
             last_at: None,
             moved_at: None,
             foreground: None,
+            shared_codex: None,
             questions: Default::default(),
         }
     }
@@ -1450,6 +1479,7 @@ mod tests {
             last_at: None,
             moved_at: None,
             foreground: None,
+            shared_codex: None,
             questions: Default::default(),
         };
         row("u1", "user", 1, 100, json!({"text": "Fix the parser"}));
@@ -1704,6 +1734,7 @@ mod tests {
             last_at: None,
             moved_at: None,
             foreground: None,
+            shared_codex: None,
             questions: Default::default(),
         }
     }

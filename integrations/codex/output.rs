@@ -4,9 +4,91 @@ use crate::host::ProcessInfo;
 use serde_json::Value;
 use std::path::PathBuf;
 
-/// The rollout file the thread `process` runs is written to.
-pub(super) fn log(process: &ProcessInfo) -> Option<PathBuf> {
-    crate::resume::codex_open_rollout(process.pid)
+/// A shared app server writes many threads. Only follow a binding or a
+/// unique named, open TUI thread in the foreground process's directory.
+#[derive(Debug, PartialEq)]
+pub(super) enum Target {
+    Bound(String),
+    Named(String),
+}
+
+impl Target {
+    pub(super) fn from_screen(bound: Option<&str>, title: &str) -> Option<Self> {
+        if let Some(id) = bound {
+            return Some(Self::Bound(id.to_owned()));
+        }
+        let (name, _) = title.rsplit_once(" | ")?;
+        let name = name
+            .trim_start_matches(|c: char| matches!(c, '⠁'..='⣿' | '✳' | '✓' | ' '))
+            .trim();
+        (!name.is_empty()).then(|| Self::Named(name.to_owned()))
+    }
+
+    pub(super) fn log(&self, process: &ProcessInfo) -> Option<PathBuf> {
+        let home = crate::resume::codex_home()?;
+        let db = crate::resume::codex_state(&home)?;
+        let cwd = crate::procinfo::cwd_of(process.pid)?;
+        let path = self.lookup(&db, &cwd)?;
+        if matches!(self, Self::Named(_)) {
+            let pid_file = std::fs::read(home.join("app-server-daemon/daemon.pid")).ok()?;
+            let pid = serde_json::from_slice::<Value>(&pid_file).ok()?["pid"].as_u64()?;
+            if !crate::procinfo::open_files(pid.try_into().ok()?).contains(&path) {
+                return None;
+            }
+        }
+        Some(path)
+    }
+
+    fn lookup(&self, db: &rusqlite::Connection, cwd: &std::path::Path) -> Option<PathBuf> {
+        let (id, path): (String, String) = match self {
+            Self::Bound(id) => db
+                .query_row(
+                    "SELECT id, rollout_path FROM threads WHERE id=?1 AND archived=0",
+                    [id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .ok()?,
+            Self::Named(name) => db
+                .query_row(
+                    "SELECT min(id), min(rollout_path) FROM threads
+                 WHERE cwd=?1 AND name=?2 AND originator='codex-tui'
+                   AND thread_source='user' AND archived=0 HAVING count(*)=1",
+                    [cwd.to_str()?, name.as_str()],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .ok()?,
+        };
+        let path = PathBuf::from(path);
+        (path
+            .file_name()?
+            .to_str()?
+            .ends_with(&format!("-{id}.jsonl"))
+            && crate::resume::codex_rollout_thread(&path)? == id)
+            .then_some(path)
+    }
+}
+
+/// Newer Codex versions emit completed items instead of legacy message
+/// events. Only these user items distinguish typed text from instructions.
+pub(super) fn completed(entry: &Value, kind: &str) -> Option<String> {
+    let payload = entry.get("payload")?;
+    if entry["type"] != "event_msg"
+        || payload["type"] != "item_completed"
+        || payload["item"]["type"] != kind
+    {
+        return None;
+    }
+    let parts = payload["item"]["content"].as_array()?;
+    let text = parts
+        .iter()
+        .filter_map(|part| match part["type"].as_str()? {
+            "text" | "Text" => part["text"].as_str(),
+            "image" | "localImage" => Some("[image]"),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    (!text.is_empty()).then_some(text)
 }
 
 /// Its reasoning summaries, tool calls and messages, as one line.
@@ -37,6 +119,9 @@ pub(super) fn messages(entry: &Value) -> Vec<String> {
         payload.get("type").and_then(Value::as_str),
     );
     match kinds {
+        (Some("event_msg"), Some("item_completed")) => {
+            completed(entry, "AgentMessage").into_iter().collect()
+        }
         (Some("event_msg"), Some("agent_message")) => {
             text(payload.get("message")).into_iter().collect()
         }
@@ -84,6 +169,7 @@ pub(super) fn prompt(entry: &Value) -> Option<String> {
 pub(super) fn typed(entry: &Value) -> Option<String> {
     let payload = entry.get("payload")?;
     match (entry.get("type")?.as_str()?, payload.get("type")?.as_str()?) {
+        ("event_msg", "item_completed") => completed(entry, "UserMessage"),
         ("event_msg", "user_message") => Some(payload.get("message")?.as_str()?.to_string()),
         _ => None,
     }
@@ -91,7 +177,7 @@ pub(super) fn typed(entry: &Value) -> Option<String> {
 
 /// Whether a log line may be one [`typed`] takes, before it's parsed.
 pub(super) fn may_be_typed(line: &[u8]) -> bool {
-    contains(line, br#""user_message""#)
+    contains(line, br#""user_message""#) || contains(line, br#""UserMessage""#)
 }
 
 /// A shell call's command, without its `bash -lc` wrapper.
@@ -124,6 +210,7 @@ pub(super) fn reply_step(entry: &Value) -> Step {
         return Step::Keep;
     }
     match kind(payload).as_deref() {
+        Some("item_completed") if payload["item"]["type"] == "UserMessage" => Step::Reset,
         Some("user_message" | "task_started") => Step::Reset,
         Some("task_complete") => {
             let text = payload
@@ -147,6 +234,53 @@ pub(super) fn reply_step(entry: &Value) -> Step {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn shared_threads_need_an_exact_binding_or_unique_title_in_this_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE threads (id TEXT, rollout_path TEXT, name TEXT, cwd TEXT, originator TEXT, thread_source TEXT, archived INTEGER)").unwrap();
+        let add = |id: &str| {
+            let path = dir.path().join(format!("rollout-date-{id}.jsonl"));
+            std::fs::write(
+                &path,
+                json!({"type":"session_meta","payload":{"id":id,"source":"vscode"}}).to_string(),
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO threads VALUES (?1, ?2, 'Review', '/repo', 'codex-tui', 'user', 0)",
+                [id, path.to_str().unwrap()],
+            )
+            .unwrap();
+            path
+        };
+        let first = add("first");
+        let target = Target::from_screen(None, "⠏ Review | repo").unwrap();
+        let cwd = std::path::Path::new("/repo");
+        assert_eq!(target.lookup(&db, cwd), Some(first));
+        assert!(target
+            .lookup(&db, std::path::Path::new("/elsewhere"))
+            .is_none());
+        let second = add("second");
+        assert!(target.lookup(&db, cwd).is_none());
+        let exact = Target::from_screen(Some("second"), "").unwrap();
+        assert_eq!(exact.lookup(&db, cwd), Some(second));
+    }
+
+    #[test]
+    fn completed_items_supply_the_prompt_and_live_reply() {
+        let item = |kind: &str, text: &str| {
+            json!({"type":"event_msg","payload":{
+            "type":"item_completed","item":{"type":kind,"content":[{"type":"text","text":text}]}}})
+        };
+        let user = item("UserMessage", "Fix the tests");
+        assert!(may_be_typed(user.to_string().as_bytes()));
+        assert_eq!(typed(&user).as_deref(), Some("Fix the tests"));
+        assert!(matches!(reply_step(&user), Step::Reset));
+        let agent = item("AgentMessage", "Checking");
+        assert_eq!(messages(&agent), ["Checking"]);
+        assert!(typed(&agent).is_none());
+    }
 
     #[test]
     fn reasoning_tool_calls_and_messages_are_lines() {

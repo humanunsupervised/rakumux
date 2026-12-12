@@ -462,6 +462,7 @@ mod tests {
             moved_at: None,
             questions: Default::default(),
             foreground: Some(Foreground::under(home.to_path_buf(), &process)),
+            shared_codex: None,
         }
     }
 

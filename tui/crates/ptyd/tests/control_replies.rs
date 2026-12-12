@@ -327,10 +327,18 @@ fn a_running_agents_whole_chat_is_read_on_from_a_cursor() {
     let (id, mut file) = codex_session(&h);
     h.host.show(&id, "thinking [working]");
     settle(&h, &id, Lifecycle::Working);
-    event(
-        &mut file,
-        serde_json::json!({"type": "user_message", "message": "Fix the parser"}),
-    );
+    // Codex 0.177 records completed items. The assistant also has a
+    // response item below and must appear only once in the chat.
+    for (kind, text) in [
+        ("UserMessage", "Fix the parser"),
+        ("AgentMessage", "Fixed."),
+    ] {
+        event(
+            &mut file,
+            serde_json::json!({"type":"item_completed","item":{
+            "type":kind, "content":[{"type":"text","text":text}]}}),
+        );
+    }
     let item = |file: &mut File, payload: serde_json::Value| {
         writeln!(
             file,
