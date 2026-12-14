@@ -36,8 +36,13 @@ PUBLISH="$WORK/release-scripts/publish-npm.sh"
 
 # Throwaway release keys: "main" is a release key, "stranger" isn't.
 mkdir "$TEMP/keys"
+# The release verifier expects Ed25519. Minisign 2 changed its default.
+generate=(-G -W -f)
+case "$(minisign -v 2>&1)" in
+    "minisign 2."*) generate+=(-E) ;;
+esac
 for name in main stranger; do
-    minisign -G -W -f -p "$TEMP/keys/$name.pub" -s "$TEMP/keys/$name.key" >/dev/null
+    minisign "${generate[@]}" -p "$TEMP/keys/$name.pub" -s "$TEMP/keys/$name.key" >/dev/null
 done
 tail -1 "$TEMP/keys/main.pub" >"$TEMP/keys/release-keys.pub"
 export RAKUMUX_RELEASE_KEYS="$TEMP/keys/release-keys.pub"

@@ -44,8 +44,13 @@ sha256_of() {
 
 # Throwaway keys: `ci` is listed, the backup too, the stranger isn't.
 mkdir "$TEMP/keys"
+# The release verifier expects Ed25519. Minisign 2 changed its default.
+generate=(-G -W -f)
+case "$(minisign -v 2>&1)" in
+    "minisign 2."*) generate+=(-E) ;;
+esac
 for name in ci backup stranger; do
-    minisign -G -W -f -p "$TEMP/keys/$name.pub" -s "$TEMP/keys/$name.key" >/dev/null
+    minisign "${generate[@]}" -p "$TEMP/keys/$name.pub" -s "$TEMP/keys/$name.key" >/dev/null
 done
 public() { tail -1 "$TEMP/keys/$1.pub"; }
 printf '# test keys\n%s backup\n%s ci # the CI key\n' "$(public backup)" "$(public ci)" >"$TEMP/keys/release-keys.pub"

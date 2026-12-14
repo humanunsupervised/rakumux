@@ -53,8 +53,13 @@ grep -qx "RELEASE_KEYS=\"$expected_keys\"" "$INSTALLER" ||
 
 # Throwaway keys: the main and the backup are the release keys, the stranger isn't.
 mkdir "$TEMP/keys"
+# The release verifier expects Ed25519. Minisign 2 changed its default.
+generate=(-G -W -f)
+case "$(minisign -v 2>&1)" in
+    "minisign 2."*) generate+=(-E) ;;
+esac
 for name in main backup stranger; do
-    minisign -G -W -f -p "$TEMP/keys/$name.pub" -s "$TEMP/keys/$name.key" >/dev/null
+    minisign "${generate[@]}" -p "$TEMP/keys/$name.pub" -s "$TEMP/keys/$name.key" >/dev/null
 done
 public() { tail -1 "$TEMP/keys/$1.pub"; }
 printf '# test keys\n%s main\n%s backup\n' "$(public main)" "$(public backup)" >"$TEMP/keys/release-keys.pub"
