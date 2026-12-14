@@ -17,6 +17,8 @@ pub mod left;
 pub mod links;
 pub mod markdown;
 pub mod phone_access;
+pub mod profiles;
+pub mod project;
 pub mod rtop;
 pub mod scrollbar;
 pub mod section_picker;

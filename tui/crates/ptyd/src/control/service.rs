@@ -1184,6 +1184,7 @@ impl Inner {
             rows,
             machine,
             prefill,
+            existing_prefill: _,
             first_input,
             workspace,
         } = request;

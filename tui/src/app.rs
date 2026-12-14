@@ -49,6 +49,8 @@ mod list_tabs;
 mod new_session;
 pub mod path_complete;
 mod phone_access;
+pub(crate) mod profiles;
+pub(crate) mod project;
 pub mod rtop;
 mod runtime;
 pub mod screen;
@@ -496,6 +498,8 @@ pub struct App {
     pending_focus: Option<u64>,
     /// Prevent duplicate creates and misrouted input before the new session attaches.
     creating_session: bool,
+    /// Selected worker's private settings, kept across Fly setup and review.
+    sprite_target: Option<std::path::PathBuf>,
     status: Option<(String, Instant)>,
     naming_started: HashSet<SessionId>,
     /// Bytes to write to the real terminal (OSC 52 clipboard).
@@ -631,6 +635,7 @@ impl App {
             tab_first: 0,
             pending_focus: None,
             creating_session: false,
+            sprite_target: None,
             status: None,
             naming_started: HashSet::new(),
             terminal_output: Vec::new(),
@@ -1149,6 +1154,16 @@ impl App {
                     "Restart the Rakumux server in place with this build, e.g. after an update: sessions and their programs keep running and every window reconnects. Same as `rakumux daemon restart`.",
                 )
             }
+            SettingsItem::Profiles => (
+                "Dev machine profiles",
+                "Manage".into(),
+                "Edit YAML, compare installed tools and approve a profile for new Sprite sessions.",
+            ),
+            SettingsItem::TaskSprites => (
+                "Task Sprites",
+                "Manage".into(),
+                "Open a session on a task Sprite or remove one after saving its work.",
+            ),
             SettingsItem::Devices => (
                 "Paired devices",
                 "Pair · D".into(),
@@ -1350,7 +1365,10 @@ impl App {
             AppEvent::SpriteNeeded { folder, found } => self.on_sprite_needed(folder, found),
             AppEvent::SpriteStep(step) => self.on_sprite_step(step),
             AppEvent::SpriteSetUp(result) => self.on_sprite_set_up(result),
-            AppEvent::SpriteEnvAsk { folder, files } => self.on_sprite_env_ask(folder, files),
+            AppEvent::ProfileScan(id, result) => self.on_profile_scan(id, result),
+            AppEvent::ProjectReview { folder, review } => self.on_project_review(folder, review),
+            AppEvent::SpriteReview(result) => self.on_sprite_review(result),
+            AppEvent::TaskRemoved(result) => self.on_task_removed(result),
             AppEvent::SpriteEnvFailed(error) => self.on_sprite_env_failed(error),
             AppEvent::Renamed {
                 id,

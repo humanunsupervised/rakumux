@@ -1172,6 +1172,14 @@ impl App {
             AppMode::FeedReply(dialog) => dialog.input.insert_str(&text.replace(['\r', '\n'], " ")),
             AppMode::AuthEmail(dialog) => dialog.input.insert_str(text),
             AppMode::AuthCode(dialog) => dialog.input.insert_str(text),
+            AppMode::Sprite(SpriteDialog {
+                state: SpriteState::Profile(wizard),
+                ..
+            }) => wizard.paste(text),
+            AppMode::Sprite(SpriteDialog {
+                state: SpriteState::Project(review),
+                ..
+            }) => review.paste(text),
             AppMode::Sprite(super::types::SpriteDialog {
                 state: super::types::SpriteState::Paste { input, .. },
                 ..
@@ -2212,7 +2220,11 @@ impl App {
         };
         if destination == Destination::Sprite {
             self.record_feature(crate::usage::Feature::Sprite);
-            return self.open_new_sprite_session(folder, api);
+            self.sprite_target = None;
+            if !self.offer_profile(folder.clone()) {
+                self.open_new_sprite_session(folder, api);
+            }
+            return;
         }
         let mut request =
             super::new_session::request(folder, cwd, env_snapshot(), self.terminal_size());
@@ -2460,6 +2472,7 @@ impl App {
         match result {
             Ok(()) => {
                 let name = self.session_name(&id);
+                let task = self.last_task_session(&id);
                 self.list.remove(&id);
                 if self.detail.session_id() == Some(&id) && self.focus == Focus::Session {
                     self.leave_session_focus(false);
@@ -2467,6 +2480,7 @@ impl App {
                 self.reconcile_detail();
                 self.end_session_panels(&id);
                 self.set_status(format!("Deleted {name}"));
+                self.offer_task_removal(task);
             }
             Err(error) => self.set_status(format!("Delete failed: {error}")),
         }
@@ -2476,7 +2490,9 @@ impl App {
         match result {
             Ok(_) => {
                 let name = self.session_name(&id);
+                let task = self.last_task_session(&id);
                 self.set_status(format!("Closed {name}"));
+                self.offer_task_removal(task);
             }
             Err(error) => self.set_status(format!("Close failed: {error}")),
         }

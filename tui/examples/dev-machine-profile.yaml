@@ -1,4 +1,4 @@
-# Proposed format. Saving edits creates a draft for review.
+# Saving edits creates a draft. Review and approve in Settings.
 schema: 1
 name: Default
 
@@ -14,7 +14,7 @@ tools:
   - gh
   - ripgrep
 
-# Only used when provisioning a new worker.
+# Advisory. Fly controls machine capacity.
 compute:
   cpus: 4
   memory_gib: 8

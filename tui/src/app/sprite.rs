@@ -1,96 +1,305 @@
-//! New sessions on a Fly Sprite. Setup, connection and creation run off the UI thread.
-
-use std::sync::Arc;
-
-use session_core::api::CreateSession;
+//! New sessions on Fly Sprites. Network and installation work runs off the UI thread.
+use crossterm::event::{KeyCode, KeyEvent};
 use session_core::client::SessionApi;
-use session_core::model::ScopeRoot;
+use session_core::model::{MachineView, ScopeRoot};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use super::runtime::AppEvent;
 use super::text_input::TextInput;
 use super::types::{AccountStatus, AppMode, SpriteDialog, SpriteState};
 use super::App;
-use crate::sprites::{self, Step};
+use crate::{
+    profiles,
+    sprites::{self, provision, tasks, Step},
+};
 
-/// Where Sprites tokens are made (after signing up with Fly.io).
 pub const TOKEN_PAGE: &str = "https://sprites.dev/account";
 
+#[derive(Clone, Debug)]
+pub enum Target {
+    Saved(String),
+    Fresh,
+    Task(tasks::Task),
+}
+#[derive(Clone, Debug)]
+pub struct Targets {
+    pub profile: String,
+    pub selected: usize,
+    pub options: Vec<Target>,
+}
+#[derive(Clone, Debug)]
+pub struct Changes {
+    pub plan: provision::Plan,
+    pub scroll: u16,
+    pub profile: String,
+    name: String,
+    folder: ScopeRoot,
+    machine: MachineView,
+    home: PathBuf,
+}
+
 impl App {
-    /// Create a session on the Sprite for `folder`, or open the dialog that
-    /// sets the Sprite up first.
-    /// Signed off once, a folder with `.env` files has them copied (they
-    /// go after the clone the session types), or is asked about first.
     pub(super) fn open_new_sprite_session(&mut self, folder: ScopeRoot, api: Arc<dyn SessionApi>) {
-        let origin = self.folder_origin(&folder);
-        let copy_env = self
-            .settings
-            .sessions
-            .sprite_env_copy
-            .get(folder.path())
-            .copied();
-        let events = self.exec.events();
-        let (cols, rows) = self.terminal_size();
         let Some(home) = self.rakumux_home() else {
-            self.set_status("No Rakumux home to keep the Sprite's settings in.");
+            self.set_status("No Rakumux home for Sprite settings.");
             return;
         };
+        match profiles::approved(&home) {
+            Ok(Some(approved)) => {
+                let saved = sprites::load(&home)
+                    .sprite
+                    .unwrap_or_else(|| sprites::DEFAULT_SPRITE.into());
+                let mut options = vec![Target::Saved(saved), Target::Fresh];
+                options.extend(tasks::list(&home).into_iter().map(Target::Task));
+                let targets = Targets {
+                    profile: format!("{} · v{}", approved.profile.name, approved.revision),
+                    selected: 0,
+                    options,
+                };
+                self.mode = AppMode::Sprite(SpriteDialog {
+                    folder,
+                    state: SpriteState::Target(targets),
+                });
+            }
+            Ok(None) => self.prepare_sprite(folder, api),
+            Err(e) => self.set_status(e),
+        }
+    }
+
+    /// A manual close may be the end of a task. Never delete on detach or
+    /// an agent's turn ending. Removal verifies open sessions again on Fly.
+    pub(super) fn last_task_session(
+        &self,
+        id: &session_core::ids::SessionId,
+    ) -> Option<tasks::Task> {
+        let machine = self.list.get(id)?.machine.as_ref()?;
+        if !machine.name.starts_with("raku-")
+            || self.list.sessions().iter().any(|s| {
+                &s.id != id
+                    && s.status == session_core::model::SessionStatus::Live
+                    && s.machine.as_ref().is_some_and(|m| m.id == machine.id)
+            })
+        {
+            return None;
+        }
+        let home = self.rakumux_home()?;
+        tasks::list(&home).into_iter().find(|task| {
+            sprites::load(&task.path(&home)).machine.as_deref() == Some(machine.id.as_str())
+        })
+    }
+
+    pub(super) fn offer_task_removal(&mut self, task: Option<tasks::Task>) {
+        if let Some(task) = task {
+            if matches!(self.mode, AppMode::Normal) && !self.creating_session {
+                self.mode = AppMode::Sprite(SpriteDialog {
+                    folder: self.current_folder(),
+                    state: SpriteState::RemoveTask(task),
+                });
+            }
+        }
+    }
+
+    pub fn list_task_sprites(&mut self) {
+        let Some(home) = self.rakumux_home() else {
+            return;
+        };
+        let options = tasks::list(&home).into_iter().map(Target::Task).collect();
+        let targets = Targets {
+            profile: "Task Sprites".into(),
+            selected: 0,
+            options,
+        };
+        self.mode = AppMode::Sprite(SpriteDialog {
+            folder: self.current_folder(),
+            state: SpriteState::Target(targets),
+        });
+    }
+
+    pub fn sprite_action(&mut self, key: KeyEvent) {
+        use KeyCode::*;
+        if matches!(key.code, Esc | Char('q')) {
+            self.mode = AppMode::Normal;
+            return;
+        }
+        let (Some(api), Some(root)) = (self.connection.api(), self.rakumux_home()) else {
+            self.set_status("Not connected to the daemon.");
+            return;
+        };
+        let AppMode::Sprite(dialog) = &mut self.mode else {
+            return;
+        };
+        let folder = dialog.folder.clone();
+        match &mut dialog.state {
+            SpriteState::Target(targets) => match key.code {
+                Up | Char('k') => targets.selected = targets.selected.saturating_sub(1),
+                Down | Char('j') => {
+                    targets.selected =
+                        (targets.selected + 1).min(targets.options.len().saturating_sub(1))
+                }
+                Char('d') => {
+                    if let Some(Target::Task(task)) = targets.options.get(targets.selected) {
+                        dialog.state = SpriteState::RemoveTask(task.clone());
+                    }
+                }
+                Enter => {
+                    self.sprite_target = match targets.options.get(targets.selected) {
+                        None => return,
+                        Some(Target::Saved(_)) => None,
+                        Some(Target::Fresh) => Some(tasks::fresh(&root)),
+                        Some(Target::Task(task)) => Some(task.path(&root)),
+                    };
+                    self.prepare_sprite(folder, api);
+                }
+                _ => {}
+            },
+            SpriteState::RemoveTask(task) if key.code == Char('D') => {
+                let task = task.clone();
+                let account = matches!(self.account, AccountStatus::SignedIn(_))
+                    .then(|| self.account_access.clone());
+                dialog.state =
+                    SpriteState::Preparing("Checking open sessions and removing task Sprite");
+                self.exec.job(move || {
+                    AppEvent::TaskRemoved(tasks::remove(
+                        api.as_ref(),
+                        &root,
+                        &task,
+                        account.as_deref(),
+                    ))
+                });
+            }
+            SpriteState::Changes(review) => {
+                let install = match key.code {
+                    Up | Char('k') => {
+                        review.scroll = review.scroll.saturating_sub(1);
+                        return;
+                    }
+                    Down | Char('j') => {
+                        review.scroll = review.scroll.saturating_add(1);
+                        return;
+                    }
+                    Char('y') if !review.plan.actions.is_empty() => true,
+                    Char('n') => false,
+                    Enter if review.plan.actions.is_empty() => false,
+                    _ => return,
+                };
+                let review = review.clone();
+                let size = self.terminal_size();
+                let origin = self.folder_origin(&folder);
+                self.creating_session = true;
+                self.exec.job(move || {
+                    if install {
+                        let result = tasks::checked_client(&review.home, &review.machine).and_then(
+                            |(client, name)| {
+                                if name != review.plan.sprite {
+                                    return Err("The Sprite changed. Review again.".into());
+                                }
+                                provision::apply(&client, &review.plan)
+                            },
+                        );
+                        if let Err(e) = result {
+                            return AppEvent::SpriteReview(Err(e));
+                        }
+                    }
+                    super::project::prepare(
+                        &review.home,
+                        folder,
+                        origin,
+                        review.machine,
+                        api.as_ref(),
+                        size,
+                        Some(review.name),
+                    )
+                });
+                self.mode = AppMode::Normal;
+                self.set_status(if install {
+                    "Installing reviewed tools…"
+                } else {
+                    "Preparing project…"
+                });
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn on_task_removed(&mut self, result: Result<String, String>) {
+        self.mode = AppMode::Normal;
+        self.set_status(match result {
+            Ok(name) => format!("Removed {name}"),
+            Err(e) => e,
+        });
+    }
+
+    fn prepare_sprite(&mut self, folder: ScopeRoot, api: Arc<dyn SessionApi>) {
+        let Some(root) = self.rakumux_home() else {
+            return;
+        };
+        let home = self.sprite_target.clone().unwrap_or_else(|| root.clone());
+        let origin = self.folder_origin(&folder);
+        let size = self.terminal_size();
         let cli = self.sprite_cli_dir();
         self.creating_session = true;
         self.mode = AppMode::Normal;
-        self.set_status("Creating a session on your Sprite...");
-        self.exec
-            .job(move || match sprites::connected(api.as_ref(), &home) {
-                Ok(Some(machine)) => {
-                    let copied = match (&origin, copy_env) {
-                        (None, _) | (_, Some(false)) => Ok(false),
-                        (Some(_), decided) => {
-                            let files = sprites::env_files(folder.path());
-                            if files.is_empty() {
-                                Ok(false)
-                            } else if decided.is_none() {
-                                return AppEvent::SpriteEnvAsk { folder, files };
-                            } else {
-                                copy_env_files(&home, &folder, &files).map(|()| true)
-                            }
-                        }
-                    };
-                    let env = copied.as_ref().is_ok_and(|copied| *copied);
-                    let prefill =
-                        origin.map(|origin| sprites::clone_command(&origin, folder.path(), env));
-                    let created = AppEvent::Created {
-                        result: api.create(CreateSession {
-                            scope: Some(folder),
-                            name: None,
-                            cwd: None,
-                            argv: None,
-                            startup_cmds: Vec::new(),
-                            env: Vec::new(),
-                            cols,
-                            rows,
-                            machine: Some(machine.id),
-                            prefill,
-                            first_input: None,
-                            workspace: None,
-                        }),
-                    };
-                    // Said after the session's "Created".
-                    match copied {
-                        Err(error) => {
-                            let _ = events.send(created);
-                            AppEvent::SpriteEnvFailed(error)
-                        }
-                        Ok(_) => created,
+        self.set_status("Preparing Sprite…");
+        self.exec.job(move || {
+            let machine = match sprites::connected(api.as_ref(), &home) {
+                Ok(Some(machine)) => machine,
+                Ok(None) => {
+                    return AppEvent::SpriteNeeded {
+                        folder,
+                        found: sprites::load(&home)
+                            .token
+                            .map(|t| (t, "Rakumux"))
+                            .or_else(|| sprites::found_token(&root, cli.as_deref())),
                     }
                 }
-                Ok(None) => AppEvent::SpriteNeeded {
+                Err(e) => return AppEvent::Created { result: Err(e) },
+            };
+            let approved = match profiles::approved(&root) {
+                Ok(a) => a,
+                Err(e) => return AppEvent::SpriteReview(Err(e)),
+            };
+            if let Some(a) = approved {
+                let plan = tasks::checked_client(&home, &machine)
+                    .and_then(|(client, name)| provision::plan(&client, &name, &a.profile));
+                match plan {
+                    Ok(plan) if plan.actions.is_empty() && plan.notes.is_empty() => {}
+                    Ok(plan) => {
+                        return AppEvent::SpriteReview(Ok(Box::new(Changes {
+                            plan,
+                            home,
+                            machine,
+                            scroll: 0,
+                            profile: format!("{} · v{}", a.profile.name, a.revision),
+                            name: a.profile.name,
+                            folder,
+                        })))
+                    }
+                    Err(e) => return AppEvent::SpriteReview(Err(e)),
+                }
+                return super::project::prepare(
+                    &home,
                     folder,
-                    found: sprites::found_token(&home, cli.as_deref()),
-                },
-                Err(error) => AppEvent::Created { result: Err(error) },
-            });
+                    origin,
+                    machine,
+                    api.as_ref(),
+                    size,
+                    Some(a.profile.name),
+                );
+            }
+            super::project::prepare(&home, folder, origin, machine, api.as_ref(), size, None)
+        });
     }
 
+    pub(super) fn on_sprite_review(&mut self, result: Result<Box<Changes>, String>) {
+        self.creating_session = false;
+        self.set_status("");
+        let (folder, state) = match result {
+            Ok(changes) => (changes.folder.clone(), SpriteState::Changes(changes)),
+            Err(e) => (self.current_folder(), SpriteState::Problem(e)),
+        };
+        self.mode = AppMode::Sprite(SpriteDialog { folder, state });
+    }
     pub(super) fn on_sprite_needed(
         &mut self,
         folder: ScopeRoot,
@@ -119,6 +328,7 @@ impl App {
             return;
         };
         dialog.state = SpriteState::Working { step: Step::Create };
+        let task = self.sprite_target.clone();
         let signed_in = matches!(self.account, AccountStatus::SignedIn(_));
         let account = self.account_access.clone();
         let events = self.exec.events();
@@ -126,9 +336,13 @@ impl App {
             let feed = signed_in.then_some(sprites::Feed {
                 account: account.as_ref(),
             });
-            let result = sprites::connect(api.as_ref(), &home, &token, None, feed, &mut |step| {
+            let mut progress = |step| {
                 let _ = events.send(AppEvent::SpriteStep(step));
-            });
+            };
+            let result = match task {
+                Some(path) => tasks::connect(api.as_ref(), &path, &token, feed, &mut progress),
+                None => sprites::connect(api.as_ref(), &home, &token, None, feed, &mut progress),
+            };
             AppEvent::SpriteSetUp(result)
         });
     }
@@ -168,45 +382,7 @@ impl App {
             self.set_status("Not connected to the daemon.");
             return;
         };
-        self.open_new_sprite_session(folder, api);
-    }
-
-    /// A folder with `.env` files gets its first session on the Sprite: ask
-    /// whether they're copied.
-    pub(super) fn on_sprite_env_ask(&mut self, folder: ScopeRoot, files: Vec<PathBuf>) {
-        self.creating_session = false;
-        self.set_status("");
-        self.mode = AppMode::Sprite(SpriteDialog {
-            folder,
-            state: SpriteState::Env { files },
-        });
-    }
-
-    /// Whether the asked folder's `.env` files are copied, saved for it;
-    /// then its session.
-    pub fn sprite_env_chosen(&mut self, copy: bool) {
-        let AppMode::Sprite(SpriteDialog {
-            folder,
-            state: SpriteState::Env { .. },
-        }) = &self.mode
-        else {
-            return;
-        };
-        let folder = folder.clone();
-        self.mode = AppMode::Normal;
-        self.settings
-            .sessions
-            .sprite_env_copy
-            .insert(folder.path().to_path_buf(), copy);
-        if let Err(error) = self.save_settings() {
-            self.set_status(format!("Couldn't save the setting: {error}"));
-            return;
-        }
-        let Some(api) = self.connection.api() else {
-            self.set_status("Not connected to the daemon.");
-            return;
-        };
-        self.open_new_sprite_session(folder, api);
+        self.prepare_sprite(folder, api);
     }
 
     pub(super) fn on_sprite_env_failed(&mut self, error: String) {
@@ -224,7 +400,7 @@ impl App {
     }
 
     /// The Rakumux home: where `config.json` is.
-    fn rakumux_home(&self) -> Option<PathBuf> {
+    pub(super) fn rakumux_home(&self) -> Option<PathBuf> {
         self.config_path.as_ref()?.parent().map(PathBuf::from)
     }
 
@@ -248,7 +424,7 @@ impl App {
     /// The folder's repository's `origin`, which the Sprite session's new
     /// shell has the clone of typed for the user to run (Rakumux never runs
     /// git).
-    fn folder_origin(&self, folder: &ScopeRoot) -> Option<String> {
+    pub(super) fn folder_origin(&self, folder: &ScopeRoot) -> Option<String> {
         self.folders
             .known
             .iter()
@@ -256,15 +432,4 @@ impl App {
             .and_then(|project| project.git.as_ref())
             .and_then(|git| git.origin.clone())
     }
-}
-
-/// Put the folder's `.env` files on the Sprite for its first session's
-/// command to unpack.
-fn copy_env_files(
-    home: &std::path::Path,
-    folder: &ScopeRoot,
-    files: &[PathBuf],
-) -> Result<(), String> {
-    let archive = sprites::env_archive(folder.path(), files)?;
-    sprites::stage_env(home, &sprites::folder_name(folder.path()), archive)
 }

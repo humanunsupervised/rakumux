@@ -490,6 +490,7 @@ impl TestClient {
             rows,
             machine: None,
             prefill: None,
+            existing_prefill: None,
             first_input: None,
             workspace: None,
         }));

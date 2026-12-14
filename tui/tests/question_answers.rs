@@ -130,6 +130,7 @@ fn an_answer_written_on_rakumux_com_answers_claude_codes_question() {
             rows: 40,
             machine: None,
             prefill: None,
+            existing_prefill: None,
             first_input: None,
             workspace: None,
         })

@@ -642,6 +642,7 @@ fn create(scope: ScopeRoot, agent: Option<Agent>, args: &[String]) -> CreateSess
         rows: 0,
         machine: None,
         prefill: None,
+        existing_prefill: None,
         first_input: None,
         workspace: None,
     }

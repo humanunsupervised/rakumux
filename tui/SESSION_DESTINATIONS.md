@@ -17,8 +17,7 @@ changes the default. Heartbeats, CLI commands and the other clients keep their e
 
 ### First launch and reuse
 
-The TUI takes the normal session creation path after confirmation. Choosing Sprite looks up
-the saved machine. If setup is needed, Rakumux offers to use a Sprites token, installs Rakumux
+The TUI takes the normal session creation path after confirmation. Choosing Sprite offers the first-run wizard or the active profile’s destinations. If setup is needed, Rakumux offers to use a Sprites token, installs Rakumux
 and starts its daemon and API there. The local daemon connects to the remote API over the
 authenticated `/v1/daemon` WebSocket. It forwards input, output and session actions, and lists the
 session under the local folder. The remote daemon owns the actual PTY and session state.
@@ -28,30 +27,52 @@ When a repository has an origin and needs a checkout, Rakumux types a clone comm
 review. You run it. GitHub access and agent sign-in belong to the remote environment. The
 [remote session](crates/ptyd/src/machines/mod.rs) uses the Sprite's own environment.
 
-**Configuration in v0.1.118.** For a folder with a repository origin, the
-[TUI](src/app/sprite.rs) offers to copy [matching files](src/sprites.rs) once per
-folder. It looks for `.env` and `.env.*`, including `.env.production`. It misses
-`config.env`. Once approved, the TUI can upload newly matching files on later
-launches without asking again. The decision is tied to the local folder alone.
-The Sprites API receives an archive stored at `~/.rakumux/env/<folder>.tar` with
-mode `0600`. The user-run clone command extracts missing files. Existing checkouts
-skip that command, so uploading an archive does not refresh a running project.
-Anyone running as the same remote user can read those files. Use development-only
-credentials and decline the copy if any matching file should stay on this machine.
+### Try it in 0.1.119
 
-One configured Sprite is reused. Two sessions there may edit the same files and compete
-for the same CPU and memory. A local workspace ID has no meaning on the other machine.
-The current integration requests a Sprite by name and URL configuration, without selecting
-CPU, RAM or GPU capacity. Fly describes [persistent Linux VMs](https://docs.fly.io/sprites/)
-and [usage pricing](https://fly.io/sprites/). Verify the resources of the actual machine
-before assigning a workload.
+1. Press `N` then **Enter**. Choose **Create a dev machine profile**. Pick **This machine**,
+   the configured Sprite, or **Start blank**. **Space** selects individual suggestions.
+   You can skip the wizard and return through **Settings → Dev machine profiles**.
+2. Press `a` to add a tool, agent or runtime. Press `e` to edit the
+   [YAML](examples/dev-machine-profile.yaml) and **Ctrl-S** to save the draft. External edits
+   to `~/.rakumux/profiles/default.yaml` are drafts too. Reopen the editor to review them.
+   Press **Enter** to review and `y` to approve. The last approved revision lives in
+   `profiles/approved.json`. One profile is active across folders on this machine.
+   Use `c` to compare again or `p` to manage named profiles. Keep credentials out of YAML.
+3. Choose your saved Sprite, **New task Sprite**, or a previous task. Creating a fresh task
+   uses a separate Fly machine and disk, with its own connection record in
+   `~/.rakumux/task-sprites/<name>/`. Fly charges may apply. The token confirmation starts
+   setup. Review the actual apt and npm commands before pressing `y` to install. Press `n` to
+   skip installation. Unsupported changes and mismatched versions need manual setup.
+   The provider controls capacity. CPU and memory requests are advisory. GPU allocation
+   and automatic environment image builds are outside this release.
+4. In folders with a known repository origin, review settings. Use **→** to expand a file,
+   **Space** to select keys or Compose services, `e` to replace a PostgreSQL or Redis URL for
+   this launch, and `r` to remember selected key names for this checkout, profile and machine.
+   **Enter** reviews the selection, `y` confirms and `n` skips. Confirm every transfer, even
+   when an older version saved a folder-wide approval. The scan covers simple single-line
+   assignments in `.env`, `.env.*` and `*.env` including `config.env`. It excludes common
+   production and template filenames. Review which credentials are appropriate for development.
+5. Run the suggested shell command after reading it. A matching existing checkout can receive
+   the setup command after you update your local daemon. The daemon checks the checkout origin.
+   Selected values travel via the Fly API to a unique private archive in `~/.rakumux/env/`
+   on the Sprite. Extraction keeps existing files and removes the archive. If you leave the
+   command unrun or cloning fails, remove the staged archive yourself. Other sessions under
+   the same remote user can read these files. Compose requires working Docker on the Sprite.
+   Check the remote Compose file before running it. No data or local ports are forwarded.
+6. Save your results outside the Sprite. Idle connections are released so Fly can put it to
+   sleep. A manually closed final session can offer removal. You can also open **Settings →
+   Task Sprites**, choose a task, press `d`, then **Shift-D** to destroy it after saving
+   your work. Escape keeps the machine. Removal checks the provider ID and open sessions.
+   Unreachable machines are retained. Closing a TUI, agent completion and idle time never
+   authorize permanent deletion. The [disconnect command](src/sprites.rs) for a saved
+   Sprite only removes its connection.
 
-The daemon already [releases idle connections](crates/ptyd/src/machines/mod.rs) and
-[keeps a Sprite awake](crates/ptyd/src/control/keep_awake.rs) during active agent work.
-The current [disconnect command](src/sprites.rs) forgets the connection and leaves the
-Sprite and its disk on Fly. Everything below is proposed.
+## Longer-term design
 
-## Dev machine profiles
+The following sections describe the broader design and future work. The steps above
+document the shipped behavior, including the limits on sharing, sizing and disposal.
+
+### Dev machine profiles
 
 A **dev machine profile** is a named, versioned description of a working development
 environment. It belongs to the user and outlives every machine built from it. Give it a

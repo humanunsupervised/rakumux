@@ -210,6 +210,7 @@ pub fn create(api: &dyn SessionApi, body: CreateSessionBody) -> Result<Session, 
         rows: body.rows.unwrap_or(0),
         machine: None,
         prefill: None,
+        existing_prefill: None,
         first_input: None,
         workspace: None,
     };

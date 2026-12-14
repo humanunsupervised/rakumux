@@ -302,6 +302,9 @@ new-session flow, and code boundaries.
     captures the current folder and worktree. Enter or a row click starts a generated-name session
     locally (`new_session.rs`) or on the Sprite (`sprite.rs`). Only `N` or the Sprite shortcut
     preselects Sprite. Esc cancels. Sprite setup retains the folder through to creation.
+    `profiles.rs` handles the optional wizard and explicit approvals. `sprite.rs` offers a saved
+    or task Sprite and a separate install review. `project.rs` confirms configuration and
+    Compose selections for each launch. Only explicit confirmation removes a task machine.
     A hidden destination folder is added to the filter; input cannot reach the old session while creation/attach is pending.
   - dialogs: the Folders modal (`AppMode::Folders`, `handlers/folders.rs`), the App and Status
     modals (`AppMode::Sections`, `handlers/sections.rs`), rename, delete confirmation, upgrade, daemon-restart consent,

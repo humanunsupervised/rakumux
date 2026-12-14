@@ -2,7 +2,7 @@
 //! token, then reaches it as another machine (`machine_add`).
 //!
 //! The Sprites token never leaves this computer: it's kept in
-//! `~/.rakumux/sprites.json` (0600) and used only here, for api.sprites.dev.
+//! a private sprites.json (0600) per destination and used only for api.sprites.dev.
 //! The Sprite gets a Rakumux remote token of its own, which is all the
 //! daemon is given.
 
@@ -14,6 +14,10 @@ use session_core::ids::MachineId;
 use session_core::model::MachineView;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+
+pub mod project;
+pub mod provision;
+pub mod tasks;
 
 const API: &str = "https://api.sprites.dev";
 /// The Sprite Rakumux makes when none is named.
@@ -195,6 +199,7 @@ fn file_token(home: &Path) -> Option<String> {
 
 /// api.sprites.dev with one token.
 pub struct Sprites {
+    base: String,
     http: reqwest::blocking::Client,
     token: String,
 }
@@ -202,6 +207,7 @@ pub struct Sprites {
 /// A Sprite as the API describes it.
 #[derive(Debug, Clone)]
 pub struct Sprite {
+    pub id: Option<String>,
     pub url: String,
 }
 
@@ -285,6 +291,7 @@ impl Sprites {
             .build()
             .map_err(|e| e.to_string())?;
         Ok(Self {
+            base: API.to_owned(),
             http,
             token: token.to_string(),
         })
@@ -321,11 +328,11 @@ impl Sprites {
 
     /// Check the token.
     pub fn check(&self) -> Result<(), String> {
-        Self::ok_json(self.send(self.http.get(format!("{API}/v1/sprites")))?).map(|_| ())
+        Self::ok_json(self.send(self.http.get(format!("{}/v1/sprites", self.base)))?).map(|_| ())
     }
 
     pub fn sprite(&self, name: &str) -> Result<Option<Sprite>, String> {
-        let response = self.send(self.http.get(format!("{API}/v1/sprites/{name}")))?;
+        let response = self.send(self.http.get(format!("{}/v1/sprites/{name}", self.base)))?;
         if response.status().as_u16() == 404 {
             return Ok(None);
         }
@@ -335,7 +342,11 @@ impl Sprites {
     fn create(&self, name: &str) -> Result<Sprite, String> {
         let body = json!({"name": name, "url_settings": {"auth": "public"}});
         sprite_of(&Self::ok_json(
-            self.send(self.http.post(format!("{API}/v1/sprites")).json(&body))?,
+            self.send(
+                self.http
+                    .post(format!("{}/v1/sprites", self.base))
+                    .json(&body),
+            )?,
         )?)
     }
 
@@ -344,7 +355,7 @@ impl Sprites {
         Self::ok_json(
             self.send(
                 self.http
-                    .put(format!("{API}/v1/sprites/{name}"))
+                    .put(format!("{}/v1/sprites/{name}", self.base))
                     .json(&body),
             )?,
         )
@@ -353,7 +364,7 @@ impl Sprites {
 
     /// Run a bash script there: its exit code and output.
     fn exec(&self, name: &str, script: &str) -> Result<(i32, String), String> {
-        let url = format!("{API}/v1/sprites/{name}/exec");
+        let url = format!("{}/v1/sprites/{name}/exec", self.base);
         let request = self
             .http
             .post(url)
@@ -371,7 +382,7 @@ impl Sprites {
     fn write_file(&self, name: &str, path: &str, bytes: Vec<u8>, mode: &str) -> Result<(), String> {
         let request = self
             .http
-            .put(format!("{API}/v1/sprites/{name}/fs/write"))
+            .put(format!("{}/v1/sprites/{name}/fs/write", self.base))
             .query(&[
                 ("path", path),
                 ("workingDir", "/"),
@@ -385,7 +396,7 @@ impl Sprites {
     fn read_file(&self, name: &str, path: &str) -> Result<Option<Vec<u8>>, String> {
         let request = self
             .http
-            .get(format!("{API}/v1/sprites/{name}/fs/read"))
+            .get(format!("{}/v1/sprites/{name}/fs/read", self.base))
             .query(&[("path", path), ("workingDir", "/")]);
         let response = self.send(request)?;
         if !response.status().is_success() {
@@ -400,7 +411,10 @@ impl Sprites {
     fn put_service(&self, name: &str, service: &str, body: Value) -> Result<(), String> {
         let request = self
             .http
-            .put(format!("{API}/v1/sprites/{name}/services/{service}"))
+            .put(format!(
+                "{}/v1/sprites/{name}/services/{service}",
+                self.base
+            ))
             .query(&[("duration", "1s")])
             .json(&body);
         let response = self.send(request)?;
@@ -416,7 +430,8 @@ impl Sprites {
 
     fn restart_service(&self, name: &str, service: &str) -> Result<(), String> {
         let request = self.http.post(format!(
-            "{API}/v1/sprites/{name}/services/{service}/restart"
+            "{}/v1/sprites/{name}/services/{service}/restart",
+            self.base
         ));
         let response = self.send(request)?;
         if !response.status().is_success() {
@@ -444,6 +459,15 @@ pub fn set_up(
         None => sprites.create(name)?,
     };
 
+    install(sprites, name, sprite, progress)
+}
+
+fn install(
+    sprites: &Sprites,
+    name: &str,
+    sprite: Sprite,
+    progress: &mut dyn FnMut(Step),
+) -> Result<Ready, String> {
     progress(Step::Install);
     // `build.rs` always sets RAKUMUX_VERSION; a release's differs from the
     // package version every local build has.
@@ -592,6 +616,18 @@ pub fn connect(
         .or_else(|| saved.sprite.clone())
         .unwrap_or_else(|| DEFAULT_SPRITE.to_string());
     let ready = set_up(&client, &name, progress)?;
+    register(api, home, saved, &client, ready, feed, progress)
+}
+
+fn register(
+    api: &dyn SessionApi,
+    home: &Path,
+    mut saved: Saved,
+    client: &Sprites,
+    ready: Ready,
+    feed: Option<Feed<'_>>,
+    progress: &mut dyn FnMut(Step),
+) -> Result<Connected, String> {
     let known = api.machines().map_err(|e| e.message)?;
     let machine = match known.into_iter().find(|m| m.url == ready.url) {
         Some(machine) => machine,
@@ -606,7 +642,7 @@ pub fn connect(
     let feed = match feed {
         Some(feed) => {
             progress(Step::Feed);
-            connect_feed(&client, &ready, &machine, &feed).unwrap_or_else(FeedSetUp::Failed)
+            connect_feed(client, &ready, &machine, &feed).unwrap_or_else(FeedSetUp::Failed)
         }
         None => FeedSetUp::Skipped,
     };
@@ -630,10 +666,8 @@ pub fn folder_name(folder: &Path) -> String {
 /// (Rakumux never runs git): run in the Sprite's home, where a session for
 /// the folder starts until it's there (or in the empty folder an earlier
 /// Rakumux made), it clones `origin` into `~/<name>` (a GitHub repository
-/// with `gh`, signing in first when it isn't: a new Sprite has no SSH key),
-/// unpacks the folder's `.env` archive there when `env` (never over a file
-/// the clone has) and goes in.
-pub fn clone_command(origin: &str, folder: &Path, env: bool) -> String {
+/// with `gh`, signing in first when needed) and enters the checkout.
+pub fn clone_command(origin: &str, folder: &Path) -> String {
     let name = folder_name(folder);
     let target = format!("~/{}", quoted(&name));
     let mut command = match github_repo(origin) {
@@ -642,12 +676,6 @@ pub fn clone_command(origin: &str, folder: &Path, env: bool) -> String {
         ),
         None => format!("git clone {} {target}", quoted(origin)),
     };
-    if env {
-        let archive = format!("~/{}", quoted(&env_archive_path(&name)));
-        command.push_str(&format!(
-            " && tar -xf {archive} --skip-old-files -C {target}"
-        ));
-    }
     command.push_str(&format!(" && cd {target}"));
     command
 }
@@ -685,7 +713,7 @@ fn quoted(text: &str) -> String {
     }
 }
 
-/// A folder's `.env` files (`.env`, `.env.*`), as paths in it: in it and
+/// A folder's `.env` files (`.env`, `.env.*`, `*.env`), as paths in it: in it and
 /// its folders up to `ENV_DEPTH` down, never in a hidden folder,
 /// `node_modules`, `target` or a checkout of its own (a worktree, a
 /// submodule), nor through a link; at most `ENV_FILES` of up to
@@ -712,7 +740,7 @@ pub fn env_files(folder: &Path) -> Vec<PathBuf> {
             let path = dir.join(&name);
             if kind.is_file() {
                 let small = entry.metadata().is_ok_and(|m| m.len() <= ENV_FILE_BYTES);
-                if (text == ".env" || text.starts_with(".env.")) && small {
+                if (text.ends_with(".env") || text.starts_with(".env.")) && small {
                     found.push(path);
                 }
             } else if kind.is_dir()
@@ -730,37 +758,21 @@ pub fn env_files(folder: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// `files` of `folder` as a tar archive, each 0600, at most `ENV_BYTES`.
-pub fn env_archive(folder: &Path, files: &[PathBuf]) -> Result<Vec<u8>, String> {
-    let mut archive = tar::Builder::new(Vec::new());
-    let mut total = 0;
-    for file in files {
-        let bytes = std::fs::read(folder.join(file))
-            .map_err(|e| format!("reading {}: {e}", file.display()))?;
-        total += bytes.len() as u64;
-        if total > ENV_BYTES {
-            return Err("the .env files are too big to copy".into());
-        }
-        let mut header = tar::Header::new_gnu();
-        header.set_size(bytes.len() as u64);
-        header.set_mode(0o600);
-        header.set_cksum();
-        archive
-            .append_data(&mut header, file, bytes.as_slice())
-            .map_err(|e| format!("packing {}: {e}", file.display()))?;
-    }
-    archive.into_inner().map_err(|e| e.to_string())
-}
-
 /// Put a folder's `.env` archive on the Sprite, at
 /// `~/.rakumux/env/<name>.tar` (0600), where the command typed into its
 /// first session there unpacks it after the clone.
-pub fn stage_env(home: &Path, name: &str, archive: Vec<u8>) -> Result<(), String> {
+pub fn stage_env(home: &Path, machine: &str, name: &str, archive: Vec<u8>) -> Result<(), String> {
     let mut saved = load(home);
+    if saved.machine.as_deref() != Some(machine) {
+        return Err("The selected Sprite changed. Review the settings again.".into());
+    }
     let (Some(token), Some(sprite)) = (saved.token.clone(), saved.sprite.clone()) else {
         return Err("no Sprite is set up".into());
     };
     let client = Sprites::new(&token)?;
+    if let Some(task) = tasks::read(home) {
+        task.verify(&client)?;
+    }
     let sprite_home = match saved.home.clone() {
         Some(sprite_home) => sprite_home,
         // Set up by an earlier Rakumux, which didn't keep it.
@@ -909,7 +921,13 @@ fn sprite_of(value: &Value) -> Result<Sprite, String> {
         .ok_or("api.sprites.dev gave the Sprite no URL")?
         .trim_end_matches('/')
         .to_string();
-    Ok(Sprite { url })
+    Ok(Sprite {
+        url,
+        id: value["id"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned),
+    })
 }
 
 /// The exec stream: chunks tagged `1` (stdout) or `2` (stderr), then `3` and
@@ -1066,24 +1084,17 @@ mod tests {
             "ssh://git@github.com/me/focal-md.git",
         ] {
             assert_eq!(
-                clone_command(origin, focal, false),
+                clone_command(origin, focal),
                 format!("{gh} ~/focal-md && cd ~/focal-md"),
                 "{origin}"
             );
         }
         assert_eq!(
-            clone_command("git@github.com:me/focal-md.git", focal, true),
-            format!(
-                "{gh} ~/focal-md && tar -xf ~/.rakumux/env/focal-md.tar --skip-old-files \
-                 -C ~/focal-md && cd ~/focal-md"
-            )
+            clone_command("https://x/it's.git", Path::new("/w/my app")),
+            r"git clone 'https://x/it'\''s.git' ~/'my app' && cd ~/'my app'"
         );
         assert_eq!(
-            clone_command("https://x/it's.git", Path::new("/w/my app"), true),
-            r"git clone 'https://x/it'\''s.git' ~/'my app' && tar -xf ~/'.rakumux/env/my app.tar' --skip-old-files -C ~/'my app' && cd ~/'my app'"
-        );
-        assert_eq!(
-            clone_command("git@gitlab.com:me/r.git", Path::new("/"), false),
+            clone_command("git@gitlab.com:me/r.git", Path::new("/")),
             "git clone git@gitlab.com:me/r.git ~/work && cd ~/work"
         );
         assert_eq!(github_repo("ssh://git@github.com:22/me/r"), None);
@@ -1096,6 +1107,7 @@ mod tests {
         for file in [
             ".env",
             ".env.local",
+            "config.env",
             "web/.env.production",
             "a/b/c/d/.env",
             "a/b/c/d/e/.env",
@@ -1114,36 +1126,15 @@ mod tests {
         std::os::unix::fs::symlink(root.join("web"), root.join("linked")).unwrap();
         assert_eq!(
             env_files(root),
-            [".env", ".env.local", "a/b/c/d/.env", "web/.env.production"].map(PathBuf::from)
+            [
+                ".env",
+                ".env.local",
+                "a/b/c/d/.env",
+                "config.env",
+                "web/.env.production"
+            ]
+            .map(PathBuf::from)
         );
-    }
-
-    #[test]
-    fn env_files_are_packed_private() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("web")).unwrap();
-        std::fs::write(dir.path().join("web/.env"), "KEY=secret").unwrap();
-        let bytes = env_archive(dir.path(), &[PathBuf::from("web/.env")]).unwrap();
-        let mut archive = tar::Archive::new(bytes.as_slice());
-        let entries: Vec<(PathBuf, u32, String)> = archive
-            .entries()
-            .unwrap()
-            .map(|entry| {
-                let mut entry = entry.unwrap();
-                let mut text = String::new();
-                std::io::Read::read_to_string(&mut entry, &mut text).unwrap();
-                (
-                    entry.path().unwrap().into_owned(),
-                    entry.header().mode().unwrap(),
-                    text,
-                )
-            })
-            .collect();
-        assert_eq!(
-            entries,
-            [(PathBuf::from("web/.env"), 0o600, "KEY=secret".into())]
-        );
-        assert_eq!(env_archive_path("web"), ".rakumux/env/web.tar");
     }
 
     #[test]

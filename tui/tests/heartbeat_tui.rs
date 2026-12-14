@@ -262,6 +262,7 @@ fn start_tui_with_path(world: &World, bin: Option<&Path>) -> Screen {
             rows: 48,
             machine: None,
             prefill: None,
+            existing_prefill: None,
             first_input: None,
             workspace: None,
         })
@@ -307,6 +308,41 @@ fn footer(text: &str) -> &str {
 }
 
 #[test]
+fn first_sprite_profile_requires_approval_and_a_separate_creation_confirmation() {
+    let world = World::new();
+    let screen = start_tui(&world);
+    screen.shows("Press n to start one in work");
+    screen.send("N", &["enter"]);
+    screen.shows("Create a dev machine profile");
+    screen.keys(&["enter"]);
+    screen.shows("Start blank");
+    screen.keys(&["down", "enter"]);
+    screen.shows("Customize profile");
+    screen.send("a", &[]);
+    screen.shows("Add manually");
+    screen.send("agent codex", &["enter"]);
+    screen.shows("codex");
+    screen.keys(&["enter"]);
+    screen.shows("Approve v1");
+    let approved = world.root.join("inner/profiles/approved.json");
+    assert!(!approved.exists());
+    screen.send("y", &[]);
+    screen.shows("New task Sprite");
+    let saved: Value = serde_json::from_slice(&std::fs::read(approved).unwrap()).unwrap();
+    assert_eq!(saved["profile"]["agents"], serde_json::json!(["codex"]));
+    screen.keys(&["down"]);
+    screen.shows("Charges may apply");
+    screen.keys(&["enter"]);
+    screen.shows("paste your token");
+    screen.keys(&["esc"]);
+    screen.until("setup dismissed", |text| !text.contains("paste your token"));
+    assert!(!world.root.join("inner/task-sprites").exists());
+    assert!(!world.root.join("inner/sprites.json").exists());
+    screen.send("n", &[]);
+    screen.shows("› This machine");
+}
+
+#[test]
 fn first_sprite_setup_keeps_the_token_visible_in_a_short_terminal() {
     let world = World::new();
     let screen = start_tui(&world);
@@ -314,6 +350,8 @@ fn first_sprite_setup_keeps_the_token_visible_in_a_short_terminal() {
     screen.shows("Press n to start one in work");
     screen.send("n", &[]);
     screen.shows("› This machine");
+    screen.keys(&["down", "enter"]);
+    screen.shows("Continue without a profile");
     screen.keys(&["down", "enter"]);
     let tall = screen.shows("paste your token");
     assert!(tall.contains("▀▀▀"), "{tall}");

@@ -148,6 +148,7 @@ fn create(client: &mut TestClient, home: &TestHome, name: &str, path: &str) -> S
         rows: 30,
         machine: None,
         prefill: None,
+        existing_prefill: None,
         first_input: None,
         workspace: None,
     })) {

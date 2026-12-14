@@ -6075,6 +6075,7 @@ fn connect_fake_sprite(h: &mut Harness) -> session_core::ids::MachineId {
         .parent()
         .unwrap()
         .to_path_buf();
+    crate::profiles::skip(&home).unwrap();
     let machine = session_core::ids::MachineId::from_string("M1");
     crate::sprites::save(
         &home,
@@ -6119,6 +6120,11 @@ async fn destination_is_per_session_and_ignores_the_legacy_folder_toggle() {
     h.press(KeyCode::Char('N')).await;
     assert!(matches!(&h.app.mode, AppMode::NewSession(d) if d.destination == Destination::Sprite));
     h.press(KeyCode::Enter).await;
+    assert!(
+        matches!(&h.app.mode, AppMode::Sprite(d) if matches!(d.state,crate::app::types::SpriteState::Profile(_)))
+    );
+    h.press(KeyCode::Down).await;
+    h.press(KeyCode::Enter).await;
     assert!(matches!(
         h.app.mode,
         AppMode::Sprite(crate::app::types::SpriteDialog {
@@ -6159,7 +6165,7 @@ async fn destination_is_per_session_and_ignores_the_legacy_folder_toggle() {
 }
 
 #[tokio::test]
-async fn a_sprite_session_types_the_clone_and_asks_once_about_env_files() {
+async fn a_sprite_session_types_the_clone_and_reviews_env_files_on_each_launch() {
     let mut h = harness(vec![view("A", "a", 10)]);
     let dir = tempfile::tempdir().unwrap();
     let path = std::fs::canonicalize(dir.path()).unwrap().join("focal-md");
@@ -6214,8 +6220,8 @@ async fn a_sprite_session_types_the_clone_and_asks_once_about_env_files() {
     assert!(matches!(
         &h.app.mode,
         AppMode::Sprite(crate::app::types::SpriteDialog {
-            state: crate::app::types::SpriteState::Env { files, .. }, ..
-        }) if *files == [std::path::PathBuf::from(".env")]
+            state: crate::app::types::SpriteState::Project(review), ..
+        }) if review.project.files.len()==1
     ));
     assert!(h.fake.creates().is_empty(), "asked first");
 
@@ -6224,18 +6230,15 @@ async fn a_sprite_session_types_the_clone_and_asks_once_about_env_files() {
     assert_eq!(create.machine, Some(machine));
     assert_eq!(
         create.prefill,
-        Some(crate::sprites::clone_command(origin, folder.path(), false)),
+        Some(crate::sprites::clone_command(origin, folder.path())),
         "the clone, without the .env files"
     );
-    assert_eq!(
-        h.app.settings.sessions.sprite_env_copy.get(folder.path()),
-        Some(&false)
-    );
-
     h.app.open_new_sprite_session(folder.clone(), api);
     h.app.process_pending();
-    assert!(matches!(h.app.mode, AppMode::Normal), "asked once");
-    assert_eq!(h.fake.creates().len(), 2);
+    assert!(
+        matches!(&h.app.mode, AppMode::Sprite(d) if matches!(d.state,crate::app::types::SpriteState::Project(_)))
+    );
+    assert_eq!(h.fake.creates().len(), 1);
 }
 
 #[tokio::test]
@@ -6449,4 +6452,53 @@ async fn a_device_is_paired_from_settings_and_forgotten() {
     assert!(account.devices.lock().unwrap().is_empty());
     h.press(KeyCode::Esc).await;
     assert!(matches!(h.app.mode, AppMode::Normal));
+}
+
+#[tokio::test]
+async fn only_the_last_manual_close_offers_removal_and_enter_keeps_the_machine() {
+    use crate::app::types::SpriteState;
+    use crate::sprites::{self, tasks};
+    let mut h = harness(vec![]);
+    let home = h.app.rakumux_home().unwrap();
+    let path = tasks::fresh(&home);
+    let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+    let machine = session_core::model::MachineRef {
+        id: session_core::ids::MachineId::from_string("task-machine"),
+        name: name.clone(),
+        scope: scope().path().to_owned(),
+    };
+    sprites::save(
+        &path,
+        &sprites::Saved {
+            sprite: Some(name.clone()),
+            machine: Some(machine.id.to_string()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    std::fs::write(
+        path.join("task.json"),
+        serde_json::json!({"id":"fixture","name":name,"url":"https://test.sprites.app"})
+            .to_string(),
+    )
+    .unwrap();
+    for session in ["A", "B"] {
+        let mut s = view(session, session, 10);
+        s.machine = Some(machine.clone());
+        h.app.list.upsert(s);
+    }
+    h.app.on_killed(id("A"), Ok(vec![]));
+    assert!(matches!(h.app.mode, AppMode::Normal));
+    h.app.list.remove(&id("A"));
+    h.app.on_killed(id("B"), Ok(vec![]));
+    assert!(
+        matches!(&h.app.mode,AppMode::Sprite(d) if matches!(d.state,SpriteState::RemoveTask(_)))
+    );
+    h.press(KeyCode::Enter).await;
+    assert!(
+        matches!(&h.app.mode,AppMode::Sprite(d) if matches!(d.state,SpriteState::RemoveTask(_)))
+    );
+    h.press(KeyCode::Esc).await;
+    assert!(matches!(h.app.mode, AppMode::Normal));
+    assert_eq!(tasks::list(&home).len(), 1);
 }

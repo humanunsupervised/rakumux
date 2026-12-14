@@ -403,8 +403,20 @@ impl Machines {
                 create: false,
             },
         )?;
+        let existing = match (&found, &create.existing_prefill) {
+            (Response::Project { project }, Some(setup)) if project.git.is_some() => {
+                let actual = project.git.as_ref().and_then(|g| g.origin.as_deref());
+                if !actual.is_some_and(|url| same_origin(url, &setup.origin)) {
+                    return Err(invalid(
+                        "The Sprite checkout has a different or unknown origin. No setup was sent.",
+                    ));
+                }
+                Some(setup.text.clone())
+            }
+            _ => None,
+        };
         let (scope, prefill) = match start_folder(found, create.prefill.is_some())? {
-            Some(folder) => (folder, None),
+            Some(folder) => (folder, existing),
             None => match self.exchange(
                 machine,
                 &Request::ProjectAdd {
@@ -423,6 +435,7 @@ impl Machines {
             env: Vec::new(),
             machine: None,
             prefill,
+            existing_prefill: None,
             ..create
         });
         match self.exchange(machine, &request)? {
@@ -1259,6 +1272,30 @@ fn start_folder(found: Response, clone: bool) -> Result<Option<ScopeRoot>, ApiEr
     }
 }
 
+// gh may clone a GitHub origin using a different transport than the source.
+fn same_origin(actual: &str, expected: &str) -> bool {
+    fn github(url: &str) -> Option<&str> {
+        let path = [
+            "https://github.com/",
+            "git@github.com:",
+            "ssh://git@github.com/",
+            "ssh://github.com/",
+            "github.com:",
+        ]
+        .iter()
+        .find_map(|prefix| url.strip_prefix(prefix))?
+        .trim_end_matches('/');
+        let path = path.strip_suffix(".git").unwrap_or(path);
+        let (org, repo) = path.split_once('/')?;
+        (!org.is_empty() && !repo.is_empty() && !repo.contains('/')).then_some(path)
+    }
+    !expected.is_empty()
+        && (actual == expected
+            || github(actual)
+                .zip(github(expected))
+                .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b)))
+}
+
 fn unexpected(response: &Response) -> ApiError {
     match response {
         Response::Error { error } => clean_error(error.clone()),
@@ -1284,6 +1321,19 @@ fn now_secs() -> i64 {
 mod tests {
     use super::*;
     use session_core::model::{Creator, GitInfo, LaunchSpec};
+
+    #[test]
+    fn only_equivalent_origins_can_receive_checkout_setup() {
+        let origin = "git@github.com:team/project.git";
+        assert!(same_origin("https://github.com/Team/project", origin));
+        assert!(same_origin(
+            "ssh://example.org/a/b.git",
+            "ssh://example.org/a/b.git"
+        ));
+        assert!(!same_origin("https://github.com/other/project", origin));
+        assert!(!same_origin("https://example.org/team/project", origin));
+        assert!(!same_origin("", ""));
+    }
 
     const LOCAL: &str = "01J000000000000000000LOCAL";
 

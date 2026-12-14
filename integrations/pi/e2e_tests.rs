@@ -383,6 +383,7 @@ impl World {
                 rows: ROWS,
                 machine: None,
                 prefill: None,
+                existing_prefill: None,
                 first_input: None,
                 workspace: None,
             })
@@ -896,6 +897,7 @@ fn pi_with_the_rakumux_extension() {
             rows: ROWS,
             machine: None,
             prefill: None,
+            existing_prefill: None,
             first_input: None,
             workspace: None,
         })

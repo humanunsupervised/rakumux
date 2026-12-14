@@ -120,6 +120,10 @@ A session is a folder and a terminal. Press `n` or click **+ New session** to ch
 it runs. **This machine** starts in the current folder or selected worktree. **Sprite** uses
 your [remote development environment](tui/SESSION_DESTINATIONS.md). Click a row or press
 `Enter` to confirm. `Esc` cancels. The choice applies to this launch only.
+The first Sprite launch offers a dev machine profile. Approve a profile to choose a fresh
+task Sprite or reuse a machine. Review tool installs and project settings separately.
+Manage profiles and task machines in Settings. Save your work before removing a task Sprite.
+
 From the CLI, `rakumux new --cwd DIR` starts a local session directly.
 
 ### The list

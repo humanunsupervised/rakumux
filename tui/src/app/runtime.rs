@@ -34,10 +34,15 @@ pub enum AppEvent {
     SpriteStep(crate::sprites::Step),
     /// The Sprite's setup finished.
     SpriteSetUp(Result<crate::sprites::Connected, String>),
-    /// A folder's first session on the Sprite: copy its `.env` files?
-    SpriteEnvAsk {
+    ProfileScan(
+        u64,
+        Result<Vec<crate::sprites::provision::Installed>, String>,
+    ),
+    SpriteReview(Result<Box<super::sprite::Changes>, String>),
+    TaskRemoved(Result<String, String>),
+    ProjectReview {
         folder: session_core::model::ScopeRoot,
-        files: Vec<std::path::PathBuf>,
+        review: Box<super::project::Review>,
     },
     /// Its `.env` files couldn't be copied; the session is made without.
     SpriteEnvFailed(String),

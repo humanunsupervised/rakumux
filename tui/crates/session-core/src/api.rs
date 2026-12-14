@@ -464,6 +464,15 @@ pub enum Request {
     ResourceUsage,
 }
 
+/// Reviewed setup for a remote checkout that is already present.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CheckoutPrefill {
+    /// The sanitized origin of the local project.
+    pub origin: String,
+    /// A single line to type without Enter, in place of the initial clone.
+    pub text: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CreateSession {
     /// User clients: required. Session callers: omitted or their own scope
@@ -498,6 +507,9 @@ pub struct CreateSession {
     /// (capability `session.prefill`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prefill: Option<String>,
+    /// Only on a matching remote checkout (capability `session.checkout_prefill`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub existing_prefill: Option<CheckoutPrefill>,
     /// Typed into the session's agent once its prompt shows, never into its
     /// shell (capability `session.first_input`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -901,6 +913,8 @@ pub const MACHINE_CLIENT: &str = "machine";
 
 /// `CreateSession::prefill`: text typed into a new shell without Enter.
 pub const CAPABILITY_PREFILL: &str = "session.prefill";
+/// Verify the destination repository before prefilling an existing checkout.
+pub const CAPABILITY_CHECKOUT_PREFILL: &str = "session.checkout_prefill";
 
 /// `project_add`'s `create`: make the folder when it doesn't exist.
 pub const CAPABILITY_PROJECTS_CREATE: &str = "projects.create";
@@ -1617,6 +1631,7 @@ mod tests {
             rows: 24,
             machine: None,
             prefill: None,
+            existing_prefill: None,
             first_input: None,
             workspace: None,
         };

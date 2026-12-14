@@ -238,6 +238,7 @@ fn antigravitys_conversation_reaches_the_session_feed_places_questions_and_reviv
         rows: 30,
         machine: None,
         prefill: None,
+        existing_prefill: None,
         first_input: None,
         workspace: None,
     })) {

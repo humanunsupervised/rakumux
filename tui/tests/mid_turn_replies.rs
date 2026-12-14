@@ -265,6 +265,7 @@ fn a_session_asked_on_rakumux_com_to_be_renamed_takes_the_name_once() {
             rows: 24,
             machine: None,
             prefill: None,
+            existing_prefill: None,
             first_input: None,
             workspace: None,
         })
@@ -397,6 +398,7 @@ fn a_new_session_asked_on_rakumux_com_starts_its_agent_with_the_arguments() {
             rows: 24,
             machine: None,
             prefill: None,
+            existing_prefill: None,
             first_input: None,
             workspace: None,
         })
@@ -479,6 +481,7 @@ fn requests_from_rakumux_com_are_read_while_titles_and_uploads_are_slow() {
             rows: 24,
             machine: None,
             prefill: None,
+            existing_prefill: None,
             first_input: None,
             workspace: None,
         })
@@ -550,6 +553,7 @@ fn sessions_move_between_workspaces_asked_on_rakumux_com_only_when_signed() {
                 rows: 24,
                 machine: None,
                 prefill: None,
+                existing_prefill: None,
                 first_input: None,
                 workspace: workspace.cloned(),
             })
@@ -681,6 +685,7 @@ fn workspaces_are_renamed_and_deleted_from_rakumux_com_only_when_signed() {
             rows: 24,
             machine: None,
             prefill: None,
+            existing_prefill: None,
             first_input: None,
             workspace: Some(launch.id.clone()),
         })
@@ -1559,6 +1564,7 @@ impl World {
                 rows: 24,
                 machine: None,
                 prefill: None,
+                existing_prefill: None,
                 first_input: None,
                 workspace: None,
             })

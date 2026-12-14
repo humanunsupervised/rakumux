@@ -896,6 +896,7 @@ impl App {
             rows,
             machine: None,
             prefill: None,
+            existing_prefill: None,
             first_input: Some(FirstInput {
                 text: setup_prompt(&heartbeat),
                 submit: false,

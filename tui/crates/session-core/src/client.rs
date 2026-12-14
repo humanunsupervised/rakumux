@@ -2588,6 +2588,7 @@ mod tests {
             rows: 30,
             machine: None,
             prefill: None,
+            existing_prefill: None,
             first_input: None,
             workspace: None,
         };
@@ -2740,6 +2741,7 @@ mod tests {
             rows: 24,
             machine: None,
             prefill: None,
+            existing_prefill: None,
             first_input: None,
             workspace: None,
         };

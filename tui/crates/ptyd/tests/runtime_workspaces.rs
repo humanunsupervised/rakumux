@@ -85,6 +85,7 @@ fn create(
         rows: 24,
         machine: None,
         prefill: None,
+        existing_prefill: None,
         first_input: None,
         workspace: workspace.cloned(),
     }

@@ -41,8 +41,8 @@ secret/history audit. See `PUBLISHING.md` for that release boundary.
    name (`ptyd/src/git.rs`), and to let a heartbeat run's session start one in a linked worktree
    of its folder's repository (`git::repository`): regular files only, opened without waiting, and never a `.git`
    (or the git dir it names) another user owns, as git does. Users run git inside a session like any other program. The one
-   env-copy is your Sprite's: a folder's `.env` files go to it only when the user says so,
-   once per folder (component 11), and the clone that takes them is typed for the user to run.
+   env-copy is your Sprite's: a folder's `.env` files go to it only on explicit approval
+   for that launch (component 11), and the clone that takes them is typed for the user to run.
 3. **Sessions belong to folders.** A folder is a directory (canonical path; the wire calls it a
    scope, `ScopeRoot`, and keeps `project_*` requests and `ProjectView`). Every session belongs to
    the folder it was started in, and its cwd must be inside it when created. The TUI shows the
@@ -722,12 +722,16 @@ secret/history audit. See `PUBLISHING.md` for that release boundary.
    opens it. That session starts in the Sprite's home with `sprites::clone_command` typed: for
    a GitHub `origin` `gh auth status … || gh auth login && gh repo clone owner/repo ~/<name>`
    (a new Sprite has no SSH key), else `git clone <origin> ~/<name>`, then `&& cd ~/<name>`
-   (`rakumux new --sprite` types it too). A folder with `.env` files (`.env`, `.env.*`, up to
-   4 folders down, never in hidden ones, `node_modules`, `target` or a checkout of its own)
-   is asked about once (`SpriteState::Env`, `sessions.sprite_env_copy`); copied, they go to
-   the Sprite as one archive (`~/.rakumux/env/<name>.tar`, 0600, through the Sprites API)
-   before each of its sessions there, and the clone's command unpacks it into the clone
-   (`tar --skip-old-files`: never over a file the clone has).
+   (`rakumux new --sprite` types it too).
+   The TUI offers a first-run dev machine profile and a Settings editor. YAML is a draft
+   until approved. A profile enables separate task Sprites managed in `sprites/tasks.rs`.
+   Each has its own private connection record and provider ID. Removal needs explicit
+   confirmation and a check for live sessions. Compare and install tools only with review.
+   In `app/project.rs`, approve individual configuration keys on every launch. Remembered
+   names only suggest selections. After a successful create, stage selected values through
+   Fly in a unique private archive. A user-run command extracts without overwriting, then
+   optionally starts selected Compose services. Existing checkouts require a matching
+   origin for the alternate `existing_prefill` command (`session.checkout_prefill`).
    rakumux.com wakes a paused Sprite at its URL when a reply is written to it; a request runs a
    paused Sprite only while it lasts, so the account service, finding its tick late (paused or
    asleep), holds the Sprite up 20 s with a Fly task of its own (`refresh/awake.rs`,

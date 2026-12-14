@@ -97,7 +97,7 @@ fn new(
             .find(|project| project.path == *folder)
             .and_then(|project| project.git)
             .and_then(|git| git.origin)
-            .map(|origin| crate::sprites::clone_command(&origin, folder.path(), false)),
+            .map(|origin| crate::sprites::clone_command(&origin, folder.path())),
         _ => None,
     };
     let (cols, rows) = attach::terminal_size();
@@ -112,6 +112,7 @@ fn new(
         rows,
         machine,
         prefill,
+        existing_prefill: None,
         first_input: None,
         workspace: None,
     };

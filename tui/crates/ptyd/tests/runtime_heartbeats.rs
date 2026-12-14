@@ -206,6 +206,7 @@ fn a_run_is_its_command_with_the_prompt_as_the_last_argument() {
             rows: 30,
             machine: None,
             prefill: None,
+            existing_prefill: None,
             first_input: None,
             workspace: None,
         })
@@ -288,6 +289,7 @@ fn a_run_whose_command_takes_no_prompt_has_it_typed_once_its_agents_prompt_shows
             rows: 30,
             machine: None,
             prefill: None,
+            existing_prefill: None,
             first_input: Some(FirstInput {
                 text: "Heartbeat hb_X is empty".into(),
                 submit: false,

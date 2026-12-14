@@ -82,11 +82,13 @@ pub enum SpriteState {
         tools: Vec<String>,
         feed: crate::sprites::FeedSetUp,
     },
-    /// Copy this folder's `.env` files to the Sprite? Asked once per folder.
-    Env {
-        /// The files, as paths in the folder.
-        files: Vec<std::path::PathBuf>,
-    },
+    Profile(Box<super::profiles::Wizard>),
+    Project(Box<super::project::Review>),
+    Target(super::sprite::Targets),
+    RemoveTask(crate::sprites::tasks::Task),
+    Preparing(&'static str),
+    Changes(Box<super::sprite::Changes>),
+    Problem(String),
 }
 
 #[derive(Debug, Clone)]
@@ -435,15 +437,19 @@ pub enum SettingsItem {
     Account,
     /// The devices that sign what rakumux.com asks of this machine.
     Devices,
+    Profiles,
+    TaskSprites,
     /// Opt-in anonymous usage statistics (`usage-stats.json`).
     UsageStats,
 }
 
 impl SettingsItem {
     /// In Settings' order: signing in first, then the rest.
-    pub const ALL: [SettingsItem; 16] = [
+    pub const ALL: [SettingsItem; 18] = [
         SettingsItem::Account,
         SettingsItem::Devices,
+        SettingsItem::Profiles,
+        SettingsItem::TaskSprites,
         SettingsItem::Layout,
         SettingsItem::Icons,
         SettingsItem::Tips,
@@ -476,6 +482,7 @@ impl SettingsItem {
             | SettingsItem::TerminalPanel
             | SettingsItem::TerminalPlacement => "App",
             SettingsItem::Account | SettingsItem::Devices => "Account",
+            SettingsItem::Profiles | SettingsItem::TaskSprites => "Development",
         }
     }
 

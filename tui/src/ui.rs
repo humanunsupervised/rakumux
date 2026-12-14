@@ -607,8 +607,10 @@ mod tests {
             }
         }
         // The actions and their keys follow the settings.
-        let screen = render(&mut h.app, 160, 52);
+        let screen = render(&mut h.app, 160, 60);
         for hint in [
+            "Dev machine profiles",
+            "Task Sprites",
             "── Keys",
             "Modes",
             "Rakumux mode (from a session)",

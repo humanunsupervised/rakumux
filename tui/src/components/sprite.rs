@@ -9,7 +9,7 @@ use ratatui::{
     Frame,
 };
 
-use crate::app::sprite::TOKEN_PAGE;
+use crate::app::sprite::{Target, TOKEN_PAGE};
 use crate::app::types::{SpriteDialog, SpriteState};
 use crate::components::dialogs::{dialog_frame, draw_keys, error_line, key_rows, text_rows};
 use crate::components::phone_access::qr_lines;
@@ -25,9 +25,6 @@ const STEPS: [Step; 5] = [
     Step::Connect,
     Step::Feed,
 ];
-
-/// How many of a folder's `.env` files the question lists.
-const ENV_SHOWN: usize = 8;
 
 /// The ready card: the Sprite, what runs there and what's left to do in its
 /// first session in a folder.
@@ -50,10 +47,7 @@ fn ready_lines(
         there.push_str(&format!(" {names} {verb} installed."));
     }
     let agents: Vec<String> = tools.iter().filter(|t| *t != "gh").cloned().collect();
-    let mut steps = vec![
-        "Enter signs in to GitHub and clones it".to_owned(),
-        "Rakumux asks to copy your .env files".to_owned(),
-    ];
+    let mut steps = vec!["Review and run any suggested checkout command".to_owned()];
     if !agents.is_empty() {
         steps.push(format!("Sign in to your agent ({})", agents.join(", ")));
     }
@@ -180,32 +174,55 @@ pub fn draw_sprite(f: &mut Frame, area: Rect, dialog: &SpriteDialog) {
             ),
             vec![("Enter", "Open the session"), ("Esc", "Close")],
         ),
-        SpriteState::Env { files } => {
-            let name = crate::sprites::folder_name(dialog.folder.path());
-            let mut lines = vec![
-                Line::from(vec![
-                    Span::raw("Copy "),
-                    Span::styled(name, strong),
-                    Span::raw("'s .env files to your Sprite?"),
-                ]),
-                Line::from(""),
-            ];
-            lines.extend(
-                files
-                    .iter()
-                    .take(ENV_SHOWN)
-                    .map(|file| Line::from(format!("  {}", file.display()))),
-            );
-            if files.len() > ENV_SHOWN {
-                lines.push(Line::from(Span::styled(
-                    format!("  and {} more", files.len() - ENV_SHOWN),
-                    muted,
-                )));
+        SpriteState::Profile(wizard)=>return super::profiles::draw(f,area,wizard),
+        SpriteState::Project(review)=>return super::project::draw(f,area,review),
+        SpriteState::Target(t)=>{
+            let mut lines=vec![Line::styled(t.profile.clone(),strong),Line::from("")];
+            let count=usize::from(area.height.saturating_sub(13)).max(1);
+            let start=t.selected.saturating_sub(count-1);
+            for (i,target) in t.options.iter().enumerate().skip(start).take(count){
+                let name=match target{
+                    Target::Saved(name)=>format!("Saved Sprite · {name}"),
+                    Target::Fresh=>"New task Sprite".into(),
+                    Target::Task(task)=>task.name.clone(),
+                };
+                lines.push(if i==t.selected{Line::styled(format!("› {name}"),strong)}else{Line::from(format!("  {name}"))});
             }
-            (
-                lines,
-                vec![("y/Enter", "Copy"), ("n", "Don't copy"), ("Esc", "Cancel")],
-            )
+            let mut keys=vec![("↑↓","Choose"),("Enter","Continue")];
+            lines.push(Line::from(""));
+            match t.options.get(t.selected){
+                Some(Target::Fresh)=>{
+                    lines.push(Line::from("New Fly machine. Charges may apply."));
+                    lines.push(Line::from("Sleeps when idle. Remove it in Settings."));
+                }
+                Some(Target::Task(_))=>keys.push(("d","Remove")),
+                Some(Target::Saved(_))=>lines.push(Line::from("Sessions on this Sprite share its files.")),
+                None=>{keys.clear();lines.push(Line::from("No task Sprites yet."));}
+            }
+            keys.push(("Esc","Cancel"));
+            (lines,keys)
+        }
+        SpriteState::RemoveTask(task)=>(
+            vec![Line::styled(format!("Remove {}?",task.name),strong),Line::from(""),Line::from("This permanently deletes the machine on Fly, including files, databases and session history. Save your work elsewhere first.")],
+            vec![("Shift-D","Delete permanently"),("Esc","Keep")]),
+        SpriteState::Preparing(message)=>(vec![Line::from(format!("{} {message}…",get_spinner_char()))],vec![]),
+        SpriteState::Problem(message)=>(vec![Line::styled("Couldn't prepare the Sprite",strong),Line::from(message.clone())],vec![("Esc","Close")]),
+        SpriteState::Changes(c)=>{
+            let mut lines=vec![Line::styled(c.profile.clone(),strong),Line::from(c.plan.sprite.clone())];
+            let mut keys=vec![("↑↓","Scroll")];
+            if c.plan.actions.is_empty(){ keys.push(("Enter","Continue")); }
+            else {
+                lines.push(Line::from(""));
+                lines.push(Line::styled("Install on this Sprite?",strong));
+                lines.extend(c.plan.actions.iter().cloned().map(Line::from));
+                keys.extend([("y","Install"),("n","Skip")]);
+            }
+            if !c.plan.notes.is_empty(){
+                lines.push(Line::from(""));
+                lines.extend(c.plan.notes.iter().cloned().map(Line::from));
+            }
+            keys.push(("Esc","Cancel"));
+            (lines,keys)
         }
     };
     let width = popup_width(area.width, 60);
@@ -225,8 +242,15 @@ pub fn draw_sprite(f: &mut Frame, area: Rect, dialog: &SpriteDialog) {
     let popup = popup_area_fixed_height(area, 60, height.min(area.height));
     let inner = dialog_frame(f, popup, "Your Sprite", p.accent_primary);
     let above = draw_keys(f, inner, &keys);
+    let scroll = match &dialog.state {
+        SpriteState::Changes(c) => c
+            .scroll
+            .min(text_rows(&lines, above.width).saturating_sub(above.height)),
+        _ => 0,
+    };
     f.render_widget(
         Paragraph::new(lines)
+            .scroll((scroll, 0))
             .wrap(Wrap { trim: false })
             .style(Style::default().fg(p.text_primary)),
         above,
@@ -263,9 +287,8 @@ mod tests {
                  claude, codex and gh are installed.",
                 "",
                 "In its first session in a folder:",
-                " 1  Enter signs in to GitHub and clones it",
-                " 2  Rakumux asks to copy your .env files",
-                " 3  Sign in to your agent (claude, codex)",
+                " 1  Review and run any suggested checkout command",
+                " 2  Sign in to your agent (claude, codex)",
             ]
         );
         let bare = ready_lines(
@@ -276,6 +299,6 @@ mod tests {
             Style::default(),
         );
         assert_eq!(text(&bare)[2], "Rakumux runs there.");
-        assert_eq!(text(&bare).len(), 7, "no agent to sign in to");
+        assert_eq!(text(&bare).len(), 6, "no agent to sign in to");
     }
 }

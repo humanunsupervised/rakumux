@@ -120,12 +120,13 @@ fn handle_sprite_key(app: &mut App, key: KeyEvent) {
             KeyCode::Esc | KeyCode::Char('q') => app.mode = AppMode::Normal,
             _ => {}
         },
-        SpriteState::Env { .. } => match key.code {
-            KeyCode::Char('y') | KeyCode::Enter => app.sprite_env_chosen(true),
-            KeyCode::Char('n') => app.sprite_env_chosen(false),
-            KeyCode::Esc | KeyCode::Char('q') => app.mode = AppMode::Normal,
-            _ => {}
-        },
+        SpriteState::Profile(_) => app.profile_key(key),
+        SpriteState::Project(_) => app.project_key(key),
+        SpriteState::Target(_)
+        | SpriteState::RemoveTask(_)
+        | SpriteState::Changes(_)
+        | SpriteState::Problem(_) => app.sprite_action(key),
+        SpriteState::Preparing(_) => {}
     }
 }
 
@@ -162,7 +163,10 @@ fn dialog_busy(mode: &AppMode) -> bool {
         AppMode::FeedReply(d) => d.busy,
         AppMode::DaemonRestart(d) => d.restarting,
         AppMode::Upgrade(d) => d.installing,
-        AppMode::Sprite(d) => matches!(d.state, SpriteState::Working { .. }),
+        AppMode::Sprite(d) => matches!(
+            d.state,
+            SpriteState::Working { .. } | SpriteState::Preparing(_)
+        ),
         _ => false,
     }
 }

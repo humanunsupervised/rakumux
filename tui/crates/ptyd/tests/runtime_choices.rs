@@ -105,6 +105,7 @@ fn a_prompt_for_permission_is_read_off_the_screen_and_answered_by_its_number() {
             rows: 24,
             machine: None,
             prefill: None,
+            existing_prefill: None,
             first_input: None,
             workspace: None,
         })

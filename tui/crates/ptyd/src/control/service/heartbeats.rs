@@ -761,6 +761,7 @@ impl Inner {
             rows: 0,
             machine: None,
             prefill: None,
+            existing_prefill: None,
             first_input: typed.then(|| FirstInput {
                 text: heartbeat.prompt.clone(),
                 submit: true,

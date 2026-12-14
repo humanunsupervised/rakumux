@@ -10,6 +10,7 @@ mod icons;
 mod layout;
 mod naming;
 mod printable;
+mod profiles;
 mod qr;
 mod remote_access;
 mod restart;
