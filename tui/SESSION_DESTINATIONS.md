@@ -65,27 +65,68 @@ with **Default** used otherwise. The existing local launch still takes one Enter
 | Task | Profile revision, source revision, session history and selected outputs stored outside the worker | A reviewed change and a build artifact |
 | Sprite | Private writable files and processes for one task, retained only while needed | A temporary Linux worker for the change |
 
-### Building a profile as you work
+### The user approves every revision
 
-1. Offer to create **Default** from an opt-in, read-only inventory on a Mac or Linux
-   machine. Start with explicitly installed developer tools and agents. Let the user
-   review the list. A blank profile works too.
-2. Compare subsequent inventories with the previous inventory on **that machine**.
-   Collect additions and version changes for the next profile review. Show the originating
-   machine and offer **Add to profile**, **Keep local** or **Ignore**. A package missing
-   from one host never removes it from the shared profile. Use package metadata without
-   logging terminal commands, environment values or credentials.
-3. Before retiring a task Sprite, save its pending tool suggestions alongside the task
-   record. A one-off install can become part of a later revision even after the Sprite
-   is gone. Reviewing suggestions need not keep the worker running.
-4. Resolve approved changes to pinned versions per operating system and architecture.
-   Show incompatible requirements, such as Xcode on Linux, before placement. Offer to
-   apply a reviewed change list on existing machines. Keep local edits and active tasks
-   on their current versions until the user chooses to update them.
-5. Build a clean Linux image or checkpoint from the approved revision and project
-   requirements. Verify tools and setup before making it the default for new tasks.
-   Keep the previous working revision available. Never use a live task disk as the
-   shared template. Credentials, machine identity, sessions and edits stay out of it.
+**Only an explicit user approval can change the active profile.** A machine scan,
+an agent suggestion, an editor save or an incoming sync can never activate a change.
+The first revision follows the same rule. A user can create a blank profile and
+maintain it entirely by hand without enabling inventory.
+
+Use one editable YAML file per profile, for example
+`~/.rakumux/profiles/default.yaml`. See the [example profile](examples/dev-machine-profile.yaml).
+The file describes the desired tools and settings. The daemon keeps the last approved
+snapshot and its exact package versions separately. `schema` describes the file format.
+Rakumux assigns revision numbers, so users never need to edit them.
+
+In **Settings → Dev machine profiles → Default**, offer three ways to prepare a draft.
+
+| Action | Effect |
+|---|---|
+| **Edit YAML** | Open the file in the user's editor. Direct edits outside Rakumux work too. |
+| **Add manually** | Enter a tool, version or setting, including one absent from every connected machine. |
+| **Compare with machine** | Choose this computer, an enrolled machine or a saved task inventory. Select individual suggestions to include in the draft. |
+
+All three paths share one draft and one review. Preserve hand-written comments and
+unrelated edits. Report invalid YAML or unsupported fields with their locations.
+Leave the active revision usable while a draft is invalid, incomplete or awaiting review.
+
+### Compare with a machine
+
+Compare an opted-in, read-only inventory against the profile to find useful tools,
+including ones already installed before the first scan. Use the previous inventory
+of that same machine to highlight recent changes. Prefer explicitly installed tools
+over their dependencies. Never collect shell commands, environment values or credentials.
+
+```text
+  Default v12                       Compare with ubuntu-dev
+
+  [x] Add       ffmpeg              Recently installed
+  [ ] Add       poetry              Already on ubuntu-dev
+  [ ] Change    Node 22 → 24        Version differs
+
+  [Space] Select    [Enter] Add to draft    [Esc] Cancel
+```
+
+Start with every suggestion unchecked. The example shows one user selection.
+An absent package never implies removal. Ignore a suggestion on that machine or
+leave it for later. A retiring task Sprite may leave its opt-in inventory for review
+after deletion. Suggestions stay separate from the YAML until the user selects them.
+
+### Review and activate
+
+1. Show the full diff against the active revision, including manual additions,
+   removals, changed versions and compute settings. Resolve exact versions for each
+   supported platform before review. Reuse existing pins unless the user requests a
+   change. Show incompatible requirements such as Xcode on Linux.
+2. **Approve v13 for new tasks** authorizes the reviewed changes. **Save draft**
+   defers the decision. **Discard draft** leaves v12 active. A newer revision from
+   another machine is available for review and never replaces local edits silently.
+3. Build and verify the clean template for the approved revision before using it for
+   new tasks. If verification fails, keep v12 active. Exclude credentials, machine
+   identity, sessions and task edits from the template. Keep the previous working
+   revision available for a user-approved rollback.
+4. Existing tasks keep their recorded revision. Updating tools on the Mac or Ubuntu
+   server and granting project access each need a separate user decision.
 
 The daemon owns local inventory and placement. A later account sync can distribute
 approved revisions between machines. Keep private hosted implementation in Rakumux
@@ -227,6 +268,12 @@ that can restart from scratch. Sleeping can still incur storage charges. The bet
 requires a separate opt-in organization and uses a different API.
 
 ### First end-to-end trial
+
+Start from v12. Add a tool by hand, compare against Ubuntu and select just one
+suggestion. Save and reopen the draft. Verify new tasks still use v12 and the
+unselected suggestion stays out of the YAML. Check invalid edits, cancellation and
+a failed build. Only approval followed by successful verification should put v13
+on a new worker. Confirm a running v12 task stays on v12.
 
 Start two tasks from the same profile and commit. Verify matching tools, independent
 files and parallel builds. Close one client while its job runs. End one of two sessions

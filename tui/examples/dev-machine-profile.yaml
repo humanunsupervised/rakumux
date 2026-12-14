@@ -1,0 +1,20 @@
+# Proposed format. Saving edits creates a draft for review.
+schema: 1
+name: Default
+
+runtimes:
+  node: "24"
+  python: "3.13"
+
+agents:
+  - codex
+  - claude
+
+tools:
+  - gh
+  - ripgrep
+
+# Only used when provisioning a new worker.
+compute:
+  cpus: 4
+  memory_gib: 8
