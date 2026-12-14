@@ -26,9 +26,18 @@ When enrolled, the remote status service handles cloud feed and replies independ
 
 When a repository has an origin and needs a checkout, Rakumux types a clone command for
 review. You run it. GitHub access and agent sign-in belong to the remote environment. The
-existing per-folder decision about copying `.env` files is separate from choosing a machine.
-Use remote-specific credentials wherever possible. Services listening on local `localhost`
-are not available at the Sprite's `localhost`.
+[remote session](crates/ptyd/src/machines/mod.rs) uses the Sprite's own environment.
+
+**Configuration in v0.1.118.** For a folder with a repository origin, the
+[TUI](src/app/sprite.rs) offers to copy [matching files](src/sprites.rs) once per
+folder. It looks for `.env` and `.env.*`, including `.env.production`. It misses
+`config.env`. Once approved, the TUI can upload newly matching files on later
+launches without asking again. The decision is tied to the local folder alone.
+The Sprites API receives an archive stored at `~/.rakumux/env/<folder>.tar` with
+mode `0600`. The user-run clone command extracts missing files. Existing checkouts
+skip that command, so uploading an archive does not refresh a running project.
+Anyone running as the same remote user can read those files. Use development-only
+credentials and decline the copy if any matching file should stay on this machine.
 
 One configured Sprite is reused. Two sessions there may edit the same files and compete
 for the same CPU and memory. A local workspace ID has no meaning on the other machine.
@@ -84,6 +93,92 @@ Cloud. Record each task's profile revision and requested source commit separatel
 A user reviews and runs checkout commands. Each worker gets its own daemon, machine
 identity and individually authorized runtime credentials.
 
+## Project configuration and resource access
+
+Give each project named environments such as **Development** and **Test**. The
+dev machine profile selects a default environment. The environment records required
+files, key names, service dependencies and where to obtain them. Store approvals
+outside the repository under the user's control. A repository may request access,
+but a change to a project file cannot grant it.
+
+| Resource | Default on a fresh Sprite | Optional access |
+|---|---|---|
+| Tools and agents | Install from the approved profile | Select a compatible profile revision |
+| Source files | Independent checkout at the requested revision | Review any transfer of local changes separately |
+| App settings | Generate from approved development settings | Select a file or individual keys from a named source |
+| Credentials | No inherited secrets, shell environment, keychain or agent sign-ins | A scoped connector, short-lived grant or explicitly selected secret |
+| PostgreSQL, Redis and other services | A separate instance on the worker if requested | A named development endpoint or a dedicated tunnel to one host and port |
+| Home directory, private network, local CPU and GPU | No shared mounts, routes or devices | Place work on a suitable machine or explicitly authorize one service |
+
+### Review and reuse
+
+1. On an opted-in source machine, discover project-relative `.env`, `.env.*` and
+   `*.env` files, including `config.env`, within the existing traversal limits.
+   Let the user add other paths explicitly. Read key names locally as data without
+   executing shell code. Templates can suggest required names. A file's presence
+   never authorizes transfer. Leave production settings out of development.
+2. Show the project, source machine, environment, target, relative paths and key names.
+   Offer **Use once**, **Remember selection** and **Skip**. Default to no copy.
+   Record the exact selection for that source, project, environment and destination.
+   The user can explicitly authorize future Rakumux-managed task Sprites for this
+   project and environment in one Fly organization. Check each new worker's identity
+   and assignment. Other machines need separate approval. Reconfirm legacy folder-wide
+   choices before using the new flow.
+3. Compare later discoveries with that selection. Show new paths or keys unchecked,
+   and flag changes to the source, destination or service access. Keep changes on the
+   Sprite local unless reviewed. An approved secret reference can resolve its current
+   version on the next launch. Require renewed review for changed file copies. Never
+   silently overwrite a running task's files or choose between conflicting Mac and
+   Ubuntu values by timestamp.
+
+Example review after a developer adds a key on the Ubuntu server
+
+```text
+  rakumux · Development                 New task Sprite
+  Source   ubuntu-dev                   Default v13
+
+  api/config.env
+    ✓ LOG_LEVEL                         Project setting
+    ✓ DATABASE_URL                      Task PostgreSQL
+    + MAPS_API_KEY                      New · excluded
+  web/.env.production                   Excluded
+
+  [Enter] Use approved settings    [Space] Select    [Esc] Back
+```
+
+### Start an agent
+
+The initiating daemon resolves the selected sources after verifying the destination
+and checkout. A Mac can initiate a task using approved settings from an enrolled Ubuntu
+server. The source daemon enforces the grant. The worker cannot browse the source's
+filesystem. When a required source is offline, offer another approved source or a setup
+shell without secrets. A secret manager or an always-on server can serve launches
+while the laptop is closed. There is no implicit fallback to production.
+
+Prefer an authorized service call over handing the worker a long-lived API key.
+[Fly Connectors](https://docs.fly.io/sprites/concepts/connectors) are one option for
+compatible HTTP clients. Limit each grant to the operations the task needs. For example,
+an agent reading a repository can have read access while publishing requires a separate
+decision. Confirm provider and client support before making a connector a dependency.
+
+When the application requires a file, send only the approved values from the source
+to the authenticated worker over an encrypted channel after setup. Generate the
+expected path, such as `api/config.env`, from a private runtime file with restricted
+permissions. Prefer memory-backed storage where supported. A same-user agent can read
+any value exposed this way. Never include values in the profile, shared image, terminal
+prefill, logs, analytics or exported results. Avoid a persistent staging archive.
+See [OWASP guidance on secret delivery](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html).
+
+Resolve service addresses for the target. A database URL pointing at `localhost` on the
+Mac points at the Sprite itself when copied literally. Prefer a task-local database with
+test data. If a task requires the Ubuntu development database, explicitly authorize that
+service and use its reachable endpoint or a temporary authenticated tunnel. A tunnel
+depends on the source staying online. Never expose a whole private network by default.
+
+When the task ends, revoke grants, close tunnels and remove generated secret files before
+retaining a disk for recovery. Reauthorize on resume. Removing files cannot revoke a
+copied static key. Rotate such keys at the provider when access must end.
+
 ## Temporary Sprites for independent tasks
 
 Choosing **Sprite** for new independent work should allocate a clean worker from the
@@ -120,7 +215,7 @@ from its records. The worker cannot manage its own removal once asleep.
    handoff. Show the deletion time and offer **Resume**, **Keep** or **Delete now**.
    For explicitly disposable jobs, such as a test run, remove the worker immediately
    after delivering its required results. The user can choose a different policy.
-4. At expiry, check that the task is still finished, revoke worker credentials, remove
+4. At expiry, check that the task is still finished, revoke machine enrollment, remove
    the managed Sprite and confirm deletion before clearing its machine association.
    Retain the task record separately so history remains useful. If removal fails,
    show it as pending and retry. Do not wake sleeping workers just to list them.
@@ -139,6 +234,11 @@ on the same task and verify that the other still works. Exercise a failed export
 resume during recovery, then complete the handoff and test automatic removal. Verify
 the saved results, history and package suggestions after removal. Confirm the other
 task and an existing registered Sprite remain untouched.
+
+Use synthetic credentials to test configuration. Add a key to `config.env` and a new
+`.env.production` after approval. Verify neither addition is delivered, the correct
+development database is reached, and a second project with the same folder name receives
+nothing. Test an offline source and verify cleanup before recovery and reauthorization.
 
 ## Proposed TUI flow
 
@@ -206,8 +306,8 @@ Cross-machine delegation would need an explicit permission design.
    tool versions. Match the repository by origin as well as folder name. Show the remote
    branch and commit before work begins. For independent edits, use a separate checkout per
    task or a separate Sprite. Let users review and run checkout commands. Use a pushed
-   branch to hand work back. With multiple targets, scope environment file consent to
-   the project and destination together. A second machine needs its own decision.
+   branch to hand work back. Implement the configuration review and resource grants
+   before enabling unattended provisioning.
 4. **Try two independent tasks.** Keep the task-to-machine assignment in the daemon.
    Use the existing machine registry and `CreateSession.machine` to route sessions. Test
    the same environment on two machines before introducing automatic placement.
