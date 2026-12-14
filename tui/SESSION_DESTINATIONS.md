@@ -148,7 +148,7 @@ but a change to a project file cannot grant it.
 | Source files | Independent checkout at the requested revision | Review any transfer of local changes separately |
 | App settings | Generate from approved development settings | Select a file or individual keys from a named source |
 | Credentials | No inherited secrets, shell environment, keychain or agent sign-ins | A scoped connector, short-lived grant or explicitly selected secret |
-| PostgreSQL, Redis and other services | A separate instance on the worker if requested | A named development endpoint or a dedicated tunnel to one host and port |
+| PostgreSQL, Redis and other services | Show the project's connection URL and any matching Compose service | Choose an approved endpoint or tunnel to a specific host and port |
 | Home directory, private network, local CPU and GPU | No shared mounts, routes or devices | Place work on a suitable machine or explicitly authorize one service |
 
 ### Review and reuse
@@ -180,12 +180,45 @@ Example review after a developer adds a key on the Ubuntu server
 
   api/config.env
     ✓ LOG_LEVEL                         Project setting
-    ✓ DATABASE_URL                      Task PostgreSQL
+    ✓ DATABASE_URL                      postgresql://db:5432/rakumux_dev
     + MAPS_API_KEY                      New · excluded
   web/.env.production                   Excluded
 
   [Enter] Use approved settings    [Space] Select    [Esc] Back
 ```
+
+### Show the connection the app will use
+
+Start with the project's existing `DATABASE_URL` and `compose.yaml`. Keep container
+definitions in Compose and database setup in the project's scripts. The profile needs
+no database modes or duplicate service definitions. The URL tells the application
+where to connect. The image reference tells the container runtime what to start.
+
+For an app running alongside a service named `db` on the same Compose network, the
+review could show the following. The URL preview omits credentials and query parameters.
+
+```text
+  api/config.env
+  DATABASE_URL    postgresql://db:5432/rakumux_dev
+  Start           compose.yaml → db
+  Image           docker.io/library/postgres:17
+
+  [Enter] Review startup    [E] Edit URL
+```
+
+For an app running directly on the Sprite, show the actual published host port,
+for example `postgresql://127.0.0.1:5433/rakumux_dev` if Compose maps host port 5433
+to container port 5432. See [Compose networking](https://docs.docker.com/compose/how-tos/networking/).
+Offer startup only when the worker supports the project's container runtime. If the
+project has no Compose file, allow a URL alone. A URL never implies permission to
+start a service, copy data or run a migration.
+
+For an existing Ubuntu database, show the reachable endpoint instead. For example,
+`postgresql://ubuntu-dev:5432/rakumux_dev` requires the worker to resolve and reach
+`ubuntu-dev`. Show no container startup for that connection. If a tunnel is needed,
+show both the local URL the app will use and the actual host and port at the other end.
+Changing the endpoint clears any proposed startup steps for the previous target.
+Keep credentials in the project's approved secret sources.
 
 ### Start an agent
 
@@ -210,11 +243,9 @@ any value exposed this way. Never include values in the profile, shared image, t
 prefill, logs, analytics or exported results. Avoid a persistent staging archive.
 See [OWASP guidance on secret delivery](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html).
 
-Resolve service addresses for the target. A database URL pointing at `localhost` on the
-Mac points at the Sprite itself when copied literally. Prefer a task-local database with
-test data. If a task requires the Ubuntu development database, explicitly authorize that
-service and use its reachable endpoint or a temporary authenticated tunnel. A tunnel
-depends on the source staying online. Never expose a whole private network by default.
+Flag a source machine's `localhost` URL during review. It points to the application's
+own host or container on the worker. Require explicit approval for a tunnel to the
+source machine, which must stay online. Limit access to the selected service.
 
 When the task ends, revoke grants, close tunnels and remove generated secret files before
 retaining a disk for recovery. Reauthorize on resume. Removing files cannot revoke a
@@ -359,7 +390,8 @@ Cross-machine delegation would need an explicit permission design.
    Use the existing machine registry and `CreateSession.machine` to route sessions. Test
    the same environment on two machines before introducing automatic placement.
 5. **Automate cleanup.** Prove handoff, sleep, recovery and removal with managed
-   workers before enabling automatic deletion. Preserve existing registered machines.
+   workers before enabling automatic deletion. Preserve existing registered machines
+   and external databases.
 6. **Expose actual capacity.** Extend the daemon's machine view additively with timestamped
    CPU quota, free memory, free disk, device availability and active jobs. Show unknown
    values as unknown. Sample while connected so listing a paused Sprite does not wake it.
