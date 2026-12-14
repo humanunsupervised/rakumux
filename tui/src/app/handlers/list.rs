@@ -180,8 +180,8 @@ pub fn handle_list_key(app: &mut App, key: KeyEvent) -> AppResult {
             app.open_new_session();
         }
         KeyCode::Char('N') => {
-            app.record_action(KeyAction::SpriteToggle, ActionVia::Key);
-            app.toggle_sprite();
+            app.record_action(KeyAction::NewSpriteSession, ActionVia::Key);
+            app.open_sprite_picker();
         }
         KeyCode::Char('T') => {
             app.record_action(KeyAction::TerminalPanel, ActionVia::Key);

@@ -2,7 +2,9 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use crate::app::types::{AccountDialogState, AppMode, AppResult, PairingState, SpriteState};
+use crate::app::types::{
+    AccountDialogState, AppMode, AppResult, Destination, PairingState, SpriteState,
+};
 use crate::app::App;
 
 pub async fn handle_dialog_key(app: &mut App, key: KeyEvent) -> AppResult {
@@ -37,6 +39,7 @@ pub async fn handle_dialog_key(app: &mut App, key: KeyEvent) -> AppResult {
         AppMode::PhoneOffer => handle_phone_offer_key(app, key),
         AppMode::UsageOffer => handle_usage_offer_key(app, key),
         AppMode::Link(_) => handle_link_key(app, key),
+        AppMode::NewSession(_) => handle_destination_key(app, key),
         AppMode::Sprite(_) => handle_sprite_key(app, key),
         AppMode::Pairing(_) => handle_pairing_key(app, key),
         AppMode::Account(_) => handle_account_key(app, key),
@@ -46,6 +49,28 @@ pub async fn handle_dialog_key(app: &mut App, key: KeyEvent) -> AppResult {
         }
     }
     AppResult::Continue
+}
+
+fn handle_destination_key(app: &mut App, key: KeyEvent) {
+    let AppMode::NewSession(dialog) = &mut app.mode else {
+        return;
+    };
+    match key.code {
+        KeyCode::Up | KeyCode::Char('k') => dialog.destination = Destination::Local,
+        KeyCode::Down | KeyCode::Char('j') => dialog.destination = Destination::Sprite,
+        KeyCode::Tab | KeyCode::BackTab => {
+            dialog.destination = match dialog.destination {
+                Destination::Local => Destination::Sprite,
+                Destination::Sprite => Destination::Local,
+            }
+        }
+        KeyCode::Enter => {
+            let destination = dialog.destination;
+            app.confirm_destination(destination);
+        }
+        KeyCode::Esc | KeyCode::Char('q') => app.mode = AppMode::Normal,
+        _ => {}
+    }
 }
 
 /// The Sprite dialog: a found token is used (`y`/Enter) or another pasted

@@ -141,8 +141,7 @@ pub struct SessionsConfig {
         skip_serializing_if = "Option::is_none"
     )]
     pub feed_width: Option<u16>,
-    /// Folders whose new sessions run on your Sprite (the `☁ Sprite` toggle
-    /// on `+ New session`, `N`); left out when none.
+    /// Legacy folder preferences, preserved for older clients. This TUI asks on every launch.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sprite_folders: Vec<std::path::PathBuf>,
     /// Whether each folder's `.env` files are copied to your Sprite for its

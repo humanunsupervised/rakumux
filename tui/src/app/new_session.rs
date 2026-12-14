@@ -1,4 +1,4 @@
-//! Immediate session creation in the current folder. The daemon chooses the
+//! Local session creation in the current folder. The daemon chooses the
 //! name and starts the login shell; custom names/commands remain CLI options.
 
 use std::path::PathBuf;

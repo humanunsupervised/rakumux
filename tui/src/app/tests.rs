@@ -15,8 +15,8 @@ use super::testing::{
     FakeApi, Harness,
 };
 use super::types::{
-    AppMode, AppResult, ConfirmAction, DaemonRestartDialog, Focus, NewFolder, PickerRow,
-    PickerStage, SettingsItem,
+    AppMode, AppResult, ConfirmAction, DaemonRestartDialog, Destination, Focus, NewFolder,
+    PickerRow, PickerStage, SettingsItem,
 };
 use super::*;
 use crate::help::{KeyAction, ModalState, ModalTab};
@@ -1583,10 +1583,11 @@ async fn dead_session_shows_saved_output_and_enter_revives() {
 // ---------------------------------------------------------------- dialogs
 
 #[tokio::test]
-async fn new_session_creates_immediately_and_focuses_the_shell_without_a_dialog() {
+async fn new_session_waits_for_confirmation_then_focuses_the_local_shell() {
     let mut h = harness(vec![view("A", "a", 10)]);
 
     h.press(KeyCode::Char('n')).await;
+    h.press(KeyCode::Enter).await;
     assert!(matches!(h.app.mode, AppMode::Normal));
 
     // The folder and the login shell: no command, no startup input.
@@ -1612,8 +1613,9 @@ async fn new_session_creates_immediately_and_focuses_the_shell_without_a_dialog(
 }
 
 #[tokio::test]
-async fn enter_on_new_session_generates_a_name_and_goes_straight_into_session_mode() {
+async fn enter_on_new_session_then_enter_generates_a_name_and_enters_session_mode() {
     let mut h = harness(vec![]);
+    h.press(KeyCode::Enter).await;
     h.press(KeyCode::Enter).await;
     assert!(matches!(h.app.mode, AppMode::Normal));
     let create = h.fake.creates().pop().unwrap();
@@ -1668,10 +1670,12 @@ async fn create_errors_are_shown_without_a_modal_and_allow_retry() {
     let options = options(&fake, scope, &home);
     let mut h = start(options, fake, home);
     h.press(KeyCode::Enter).await; // "+ New session" row
+    h.press(KeyCode::Enter).await;
     assert!(matches!(h.app.mode, AppMode::Normal));
     assert!(h.app.status().unwrap().contains("name taken"));
     assert!(!h.app.creating_session);
     h.press(KeyCode::Char('n')).await;
+    h.press(KeyCode::Enter).await;
     assert_eq!(h.app.focus, Focus::Session);
 }
 
@@ -1850,6 +1854,8 @@ async fn settings_runs_the_selected_action() {
     for _ in 0..row(crate::help::KeyAction::NewSession) {
         h.press(KeyCode::Down).await;
     }
+    h.press(KeyCode::Enter).await;
+    assert!(matches!(h.app.mode, AppMode::NewSession(_)));
     h.press(KeyCode::Enter).await;
     assert!(matches!(h.app.mode, AppMode::Normal));
     assert_eq!(h.app.focus, Focus::Session);
@@ -2412,6 +2418,14 @@ async fn clicking_new_session_creates_once_and_enters_the_shell_without_a_keyboa
                     area.x + 3,
                     area.y + 1,
                 ));
+                assert!(matches!(h.app.mode, AppMode::NewSession(_)));
+                assert!(h.fake.creates().is_empty());
+                terminal
+                    .draw(|frame| crate::ui::draw(frame, &mut h.app))
+                    .unwrap();
+                let (x, y) = hit_at(&h, Hit::Destination(Destination::Local)).unwrap();
+                h.app
+                    .handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), x, y));
                 assert!(h.app.creating_session);
                 // Repeated presses while the create result is pending cannot
                 // create duplicates or route input to the previous session.
@@ -3719,6 +3733,7 @@ async fn typing_a_folder_adds_or_creates_it_and_shows_it() {
     assert!(h.app.list.visible().is_empty());
     assert_eq!(h.app.detail.view, DetailView::Empty);
     h.press(KeyCode::Char('n')).await;
+    h.press(KeyCode::Enter).await;
     assert_eq!(created_folder(&h), other);
     h.rakumux().await;
 
@@ -3989,6 +4004,7 @@ async fn new_sessions_go_in_the_current_folder() {
     // 1. The selected session's folder: web-one is the most recent.
     assert_eq!(h.selected().as_deref(), Some("W1"));
     h.press(KeyCode::Char('n')).await;
+    h.press(KeyCode::Enter).await;
     assert_eq!(created_folder(&h), web);
     let create = h.fake.creates().pop().unwrap();
     assert_eq!(create.scope, Some(web.clone()));
@@ -4006,6 +4022,7 @@ async fn new_sessions_go_in_the_current_folder() {
     h.press(KeyCode::Down).await;
     assert_eq!(h.selected().as_deref(), Some("R1"));
     h.press(KeyCode::Char('n')).await;
+    h.press(KeyCode::Enter).await;
     assert_eq!(created_folder(&h), scope());
     h.rakumux().await;
     // 2. On a folder's header, that folder: `n` or Enter.
@@ -4013,21 +4030,25 @@ async fn new_sessions_go_in_the_current_folder() {
         .list
         .select(session_list::Selection::FolderHeader(api.clone()));
     h.press(KeyCode::Char('n')).await;
+    h.press(KeyCode::Enter).await;
     assert_eq!(created_folder(&h), api);
     h.rakumux().await;
     h.app
         .list
         .select(session_list::Selection::FolderHeader(api.clone()));
     h.press(KeyCode::Enter).await;
+    h.press(KeyCode::Enter).await;
     assert_eq!(created_folder(&h), api);
     h.rakumux().await;
     // 4. Neutral rows retain the last selected section, not the launch folder.
     h.press(KeyCode::Home).await;
     h.press(KeyCode::Char('n')).await;
+    h.press(KeyCode::Enter).await;
     assert_eq!(created_folder(&h), api);
     h.rakumux().await;
     h.press(KeyCode::End).await;
     assert_eq!(h.app.list.selection(), &session_list::Selection::NewSession);
+    h.press(KeyCode::Enter).await;
     h.press(KeyCode::Enter).await;
     assert_eq!(created_folder(&h), api);
     h.rakumux().await;
@@ -4036,12 +4057,14 @@ async fn new_sessions_go_in_the_current_folder() {
     h.app.show_folders(vec![web.clone()]);
     h.press(KeyCode::End).await;
     h.press(KeyCode::Char('n')).await;
+    h.press(KeyCode::Enter).await;
     assert_eq!(created_folder(&h), web);
     h.rakumux().await;
     // Several folders shown: keep the current section, not the hidden launch folder.
     h.app.show_folders(vec![api.clone(), web.clone()]);
     h.press(KeyCode::End).await;
     h.press(KeyCode::Char('n')).await;
+    h.press(KeyCode::Enter).await;
     assert_eq!(created_folder(&h), web);
     let new_id = h.app.list.selected_id().cloned().unwrap();
     assert_eq!(h.app.list.get(&new_id).unwrap().scope, web);
@@ -4064,6 +4087,7 @@ async fn new_session_folder_follows_keyboard_navigation_in_both_layouts() {
             }
             assert_eq!(h.app.current_folder(), expected);
             h.press(KeyCode::Char('n')).await;
+            h.press(KeyCode::Enter).await;
             assert_eq!(created_folder(&h), expected);
             assert_eq!(h.app.focus, Focus::Session);
         }
@@ -4076,6 +4100,7 @@ async fn new_session_folder_follows_keyboard_navigation_in_both_layouts() {
         } else {
             h.press(KeyCode::Char('n')).await;
         }
+        h.press(KeyCode::Enter).await;
         let create = h.fake.creates().pop().unwrap();
         assert_eq!(create.scope, Some(folder("/web")));
         assert_eq!(create.cwd.as_deref(), Some(folder("/web").path()));
@@ -4113,6 +4138,7 @@ async fn clicking_new_session_keeps_the_clicked_sections_folder() {
         area.y + 1,
     ));
     h.app.process_pending();
+    h.press(KeyCode::Enter).await;
     assert_eq!(h.fake.creates().len(), 1);
     assert_eq!(h.selected().as_deref(), Some("N1"));
     assert_eq!(h.app.focus, Focus::Session);
@@ -4130,6 +4156,7 @@ async fn a_folder_without_sessions_picked_alone_takes_new_sessions() {
     h.app.show_folders(vec![empty.clone()]);
     assert!(h.app.list.visible().is_empty());
     h.press(KeyCode::End).await;
+    h.press(KeyCode::Enter).await;
     h.press(KeyCode::Enter).await;
     assert_eq!(created_folder(&h), empty);
     let create = h.fake.creates().pop().unwrap();
@@ -4703,6 +4730,7 @@ async fn a_session_that_leaves_the_filter_stays_while_it_is_selected() {
     // A new session (a shell) the filter doesn't show is shown while
     // selected, in the current folder.
     h.press(KeyCode::Char('n')).await;
+    h.press(KeyCode::Enter).await;
     let new_id = h.app.list.selected_id().cloned().unwrap();
     assert_eq!(created_folder(&h), scope());
     assert_eq!(visible_ids(&h), [new_id.to_string()]);
@@ -6006,38 +6034,39 @@ async fn session_rows_line_up_with_their_headers_text() {
 }
 
 #[tokio::test]
-async fn new_sessions_go_to_the_sprite_once_its_folder_is_toggled() {
+async fn destination_picker_keeps_the_selected_worktree_while_open() {
     let mut h = harness(vec![view("A", "a", 10)]);
-    h.press(KeyCode::Char('N')).await;
-    assert!(h.app.runs_on_sprite(&scope()));
-    assert_eq!(
-        h.app.settings.sessions.sprite_folders,
-        vec![scope().path().to_path_buf()]
-    );
-
-    // No Sprite set up yet: the dialog asks for a token, nothing is created.
-    h.press(KeyCode::Char('n')).await;
-    assert!(matches!(
-        h.app.mode,
-        AppMode::Sprite(crate::app::types::SpriteDialog {
-            state: crate::app::types::SpriteState::Paste { .. }
-        })
-    ));
-    assert!(h.fake.creates().is_empty());
+    let root = scope().path().join("worktrees/feature");
+    h.app
+        .list
+        .select(Selection::WorktreeHeader(scope(), root.clone()));
+    h.app.open_new_session();
+    h.app.list.select(Selection::NewSession);
     h.press(KeyCode::Enter).await;
-    assert!(
-        matches!(
-            &h.app.mode,
-            AppMode::Sprite(crate::app::types::SpriteDialog {
-                state: crate::app::types::SpriteState::Paste { error: Some(_), .. }
-            })
-        ),
-        "an empty token is refused"
-    );
-    h.press(KeyCode::Esc).await;
-    assert!(matches!(h.app.mode, AppMode::Normal));
+    assert_eq!(h.fake.creates()[0].cwd, Some(root));
+}
 
-    // Set up: the session runs there, in the machine's own environment.
+#[tokio::test]
+async fn click_sprite_in_picker_or_cancel_outside_without_creating() {
+    let mut h = harness(vec![view("A", "a", 10)]);
+    let machine = connect_fake_sprite(&mut h);
+    h.press(KeyCode::Char('n')).await;
+    draw(&mut h);
+    h.app
+        .handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 0, 0));
+    assert!(matches!(h.app.mode, AppMode::Normal));
+    assert!(h.fake.creates().is_empty());
+    h.press(KeyCode::Char('n')).await;
+    draw(&mut h);
+    let (x, y) = hit_at(&h, Hit::Destination(Destination::Sprite)).unwrap();
+    h.app
+        .handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), x, y));
+    h.app.process_pending();
+    assert_eq!(h.fake.creates().len(), 1);
+    assert_eq!(h.fake.creates()[0].machine, Some(machine));
+}
+
+fn connect_fake_sprite(h: &mut Harness) -> session_core::ids::MachineId {
     let home = h
         .app
         .config_path
@@ -6066,17 +6095,66 @@ async fn new_sessions_go_to_the_sprite_once_its_folder_is_toggled() {
         error: None,
         added_at: 1,
     }];
+    machine
+}
+
+#[tokio::test]
+async fn destination_is_per_session_and_ignores_the_legacy_folder_toggle() {
+    let mut h = harness(vec![view("A", "a", 10)]);
+    h.app
+        .settings
+        .sessions
+        .sprite_folders
+        .push(scope().path().to_path_buf());
     h.press(KeyCode::Char('n')).await;
+    assert!(matches!(&h.app.mode, AppMode::NewSession(d) if d.destination == Destination::Local));
+    assert!(h.fake.creates().is_empty());
+    h.press(KeyCode::Down).await;
+    h.press(KeyCode::Esc).await;
+    assert!(matches!(h.app.mode, AppMode::Normal));
+    assert!(h.fake.creates().is_empty());
+    assert_eq!(h.selected().as_deref(), Some("A"));
+
+    // The explicit Sprite shortcut also waits for confirmation.
+    h.press(KeyCode::Char('N')).await;
+    assert!(matches!(&h.app.mode, AppMode::NewSession(d) if d.destination == Destination::Sprite));
+    h.press(KeyCode::Enter).await;
+    assert!(matches!(
+        h.app.mode,
+        AppMode::Sprite(crate::app::types::SpriteDialog {
+            state: crate::app::types::SpriteState::Paste { .. },
+            ..
+        })
+    ));
+    assert!(h.fake.creates().is_empty());
+    h.press(KeyCode::Enter).await;
+    assert!(
+        matches!(
+            &h.app.mode,
+            AppMode::Sprite(crate::app::types::SpriteDialog {
+                state: crate::app::types::SpriteState::Paste { error: Some(_), .. },
+                ..
+            })
+        ),
+        "an empty token is refused"
+    );
+    h.press(KeyCode::Esc).await;
+    assert!(matches!(h.app.mode, AppMode::Normal));
+
+    // Set up: the session runs there, in the machine's own environment.
+    let machine = connect_fake_sprite(&mut h);
+    h.press(KeyCode::Char('n')).await;
+    h.press(KeyCode::Down).await;
+    h.press(KeyCode::Enter).await;
     let create = h.fake.creates().pop().expect("created on the Sprite");
     assert_eq!(create.machine, Some(machine));
     assert_eq!(create.scope, Some(scope()));
     assert!(create.env.is_empty(), "the Sprite's own environment");
 
-    // Toggled off (from the list): back to this machine.
-    h.app.focus = Focus::List;
-    h.press(KeyCode::Char('N')).await;
-    assert!(!h.app.runs_on_sprite(&scope()));
+    // Choosing a Sprite once never changes the next default.
+    h.rakumux().await;
     h.press(KeyCode::Char('n')).await;
+    h.press(KeyCode::Enter).await;
     assert_eq!(h.fake.creates().pop().unwrap().machine, None);
 }
 
@@ -6136,7 +6214,7 @@ async fn a_sprite_session_types_the_clone_and_asks_once_about_env_files() {
     assert!(matches!(
         &h.app.mode,
         AppMode::Sprite(crate::app::types::SpriteDialog {
-            state: crate::app::types::SpriteState::Env { files, .. }
+            state: crate::app::types::SpriteState::Env { files, .. }, ..
         }) if *files == [std::path::PathBuf::from(".env")]
     ));
     assert!(h.fake.creates().is_empty(), "asked first");
@@ -6163,7 +6241,9 @@ async fn a_sprite_session_types_the_clone_and_asks_once_about_env_files() {
 #[tokio::test]
 async fn a_sprite_set_up_shows_whats_there_then_enter_opens_the_session() {
     let mut h = harness(vec![view("A", "a", 10)]);
+    let machine = connect_fake_sprite(&mut h);
     h.app.mode = AppMode::Sprite(crate::app::types::SpriteDialog {
+        folder: folder("/original"),
         state: crate::app::types::SpriteState::Working {
             step: crate::sprites::Step::Feed,
         },
@@ -6184,13 +6264,15 @@ async fn a_sprite_set_up_shows_whats_there_then_enter_opens_the_session() {
     assert!(matches!(
         &h.app.mode,
         AppMode::Sprite(crate::app::types::SpriteDialog {
-            state: crate::app::types::SpriteState::Ready { sprite, tools, .. }
+            state: crate::app::types::SpriteState::Ready { sprite, tools, .. }, ..
         }) if sprite == "my-sprite" && *tools == ["claude", "gh"]
     ));
     assert!(h.fake.creates().is_empty(), "the card waits");
     h.press(KeyCode::Enter).await;
     assert!(matches!(h.app.mode, AppMode::Normal));
     assert_eq!(h.fake.creates().len(), 1, "then the session");
+    assert_eq!(h.fake.creates()[0].machine, Some(machine));
+    assert_eq!(h.fake.creates()[0].scope, Some(folder("/original")));
 }
 
 /// A session `name`d after its id, pinned.

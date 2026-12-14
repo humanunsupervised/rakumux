@@ -27,6 +27,7 @@ pub enum AppEvent {
     /// A new session should run on the Sprite, but none is set up yet: a
     /// Sprites token found on this computer, and where, if any.
     SpriteNeeded {
+        folder: session_core::model::ScopeRoot,
         found: Option<(String, &'static str)>,
     },
     /// The Sprite's setup reached a step.

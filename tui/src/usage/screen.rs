@@ -50,6 +50,7 @@ pub enum Screen {
     PairingDialog,
     AccountDialog,
     DevicesDialog,
+    NewSessionDialog,
     SpriteDialog,
 }
 
@@ -92,6 +93,7 @@ impl Screen {
             Self::PairingDialog => "pairing_dialog",
             Self::AccountDialog => "account_dialog",
             Self::DevicesDialog => "devices_dialog",
+            Self::NewSessionDialog => "new_session_dialog",
             Self::SpriteDialog => "sprite_dialog",
         }
     }
@@ -152,6 +154,7 @@ pub fn derive_screen(app: &App) -> Option<Screen> {
         AppMode::Pairing(_) => Some(Screen::PairingDialog),
         AppMode::Account(_) => Some(Screen::AccountDialog),
         AppMode::Devices(_) => Some(Screen::DevicesDialog),
+        AppMode::NewSession(_) => Some(Screen::NewSessionDialog),
         AppMode::Sprite(_) => Some(Screen::SpriteDialog),
         AppMode::Auth(_) | AppMode::AuthEmail(_) | AppMode::AuthCode(_) => None,
     }

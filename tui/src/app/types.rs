@@ -35,9 +35,24 @@ pub enum Focus {
     Terminal,
 }
 
+/// One launch at a time. A Sprite is never the default for the next session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Destination {
+    Local,
+    Sprite,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewSessionDialog {
+    pub destination: Destination,
+    pub folder: ScopeRoot,
+    pub cwd: Option<PathBuf>,
+}
+
 /// The Sprite dialog (`AppMode::Sprite`).
 #[derive(Debug, Clone)]
 pub struct SpriteDialog {
+    pub folder: ScopeRoot,
     pub state: SpriteState,
 }
 
@@ -69,7 +84,6 @@ pub enum SpriteState {
     },
     /// Copy this folder's `.env` files to the Sprite? Asked once per folder.
     Env {
-        folder: ScopeRoot,
         /// The files, as paths in the folder.
         files: Vec<std::path::PathBuf>,
     },
@@ -698,6 +712,7 @@ pub enum AppMode {
     /// Settings → Paired devices: the devices that sign what rakumux.com
     /// asks of this machine, and pairing one.
     Devices(DevicesDialog),
+    NewSession(NewSessionDialog),
     /// Setting up your Sprite for a new session.
     Sprite(SpriteDialog),
     /// The Folders modal: the folder filter.

@@ -168,8 +168,7 @@ fn cell_lines(content: Vec<Vec<Span<'_>>>, height: u16, indent: usize) -> Vec<Li
     lines
 }
 
-/// At the right of `+ New session`: the current folder's new sessions run
-/// on your Sprite while it's lit (`N`).
+/// Opens the new session picker with Sprite preselected (`N`).
 pub const SPRITE_CHIP: &str = "☁ Sprite";
 
 /// Before the name of a session that runs on another machine.
@@ -996,10 +995,9 @@ pub fn draw_session_list(f: &mut Frame, app: &App, area: Rect, hits: &mut Vec<(R
             ListRow::NewSession => {
                 // The `+` in the gutter, its words where the sessions' names
                 // start; at the right the current folder's `☁ Sprite`
-                // toggle, lit while its new sessions run on the Sprite.
+                // shortcut.
                 let room = width_of(0).saturating_sub(GUTTER);
                 let label = truncate("New session", room);
-                let on = app.runs_on_sprite(&app.current_folder());
                 let mut spans = vec![
                     Span::styled(
                         format!("{:<GUTTER$}", "+"),
@@ -1022,16 +1020,7 @@ pub fn draw_session_list(f: &mut Frame, app: &App, area: Rect, hits: &mut Vec<(R
                 let gap = room.saturating_sub(str_width(&label) + chip_width);
                 if gap >= 2 {
                     spans.push(Span::raw(" ".repeat(gap)));
-                    spans.push(Span::styled(
-                        SPRITE_CHIP,
-                        if on {
-                            Style::default()
-                                .fg(p.accent_primary)
-                                .add_modifier(Modifier::BOLD)
-                        } else {
-                            Style::default().fg(p.text_muted)
-                        },
-                    ));
+                    spans.push(Span::styled(SPRITE_CHIP, Style::default().fg(p.text_muted)));
                     let x = row_area.x as usize + row_indent(0) + GUTTER + str_width(&label) + gap;
                     if let Ok(x) = u16::try_from(x) {
                         row_hits.push((
@@ -1041,7 +1030,7 @@ pub fn draw_session_list(f: &mut Frame, app: &App, area: Rect, hits: &mut Vec<(R
                                 width: u16::try_from(chip_width).unwrap_or(0),
                                 height: 1,
                             },
-                            Hit::SpriteToggle,
+                            Hit::NewSpriteSession,
                         ));
                     }
                 }

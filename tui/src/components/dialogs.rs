@@ -140,6 +140,64 @@ pub(crate) fn draw_keys(f: &mut Frame, inner: Rect, pairs: &[(&str, &str)]) -> R
     }
 }
 
+/// The default is local even after a session on a Sprite.
+pub fn draw_destination(
+    f: &mut Frame,
+    area: Rect,
+    dialog: &crate::app::types::NewSessionDialog,
+    hits: &mut Vec<(Rect, crate::app::Hit)>,
+) {
+    use crate::app::{types::Destination, Hit};
+    let p = palette();
+    let keys = [("↑↓", "Choose"), ("Enter", "Start"), ("Esc", "Cancel")];
+    let width = area.width.saturating_sub(2).min(46);
+    let height = (7 + key_rows(&keys, width)).min(area.height);
+    let popup = Rect {
+        x: area.x + (area.width - width) / 2,
+        y: area.y + (area.height - height) / 2,
+        width,
+        height,
+    };
+    let inner = dialog_frame(f, popup, "New session", p.accent_primary);
+    let body = if inner.height >= 2 + key_rows(&keys, width) {
+        draw_keys(f, inner, &keys)
+    } else {
+        inner
+    };
+    let start = body.y + body.height.saturating_sub(2) / 2;
+    for (index, (place, label)) in [
+        (Destination::Local, "This machine"),
+        (Destination::Sprite, "Sprite"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let y = start + index as u16;
+        if y >= body.bottom() {
+            break;
+        }
+        let row = Rect {
+            y,
+            height: 1,
+            ..body
+        };
+        let (prefix, style) = if place == dialog.destination {
+            (
+                " › ",
+                Style::default()
+                    .fg(p.text_bright)
+                    .bg(p.selection)
+                    .add_modifier(Modifier::BOLD),
+            )
+        } else {
+            ("   ", Style::default().fg(p.text_unselected))
+        };
+        f.render_widget(Paragraph::new(format!("{prefix}{label}")).style(style), row);
+        hits.push((row, Hit::Destination(place)));
+    }
+    hits.push((popup, Hit::DestinationMenu));
+}
+
 /// Rows `lines` take word-wrapped to `width` columns.
 pub(crate) fn text_rows(lines: &[Line], width: u16) -> u16 {
     let rows: usize = lines

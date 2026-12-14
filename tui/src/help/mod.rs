@@ -215,8 +215,8 @@ pub enum KeyAction {
     ScrollBack,
     ScrollForward,
     NewSession,
-    /// `N`: the current folder's new sessions on your Sprite, or here.
-    SpriteToggle,
+    /// `N`: new session with Sprite preselected.
+    NewSpriteSession,
     /// `P`: the Folders modal (the folder filter).
     FilterFolders,
     Rename,
@@ -296,7 +296,7 @@ impl KeyAction {
         KeyAction::ScrollBack,
         KeyAction::ScrollForward,
         KeyAction::NewSession,
-        KeyAction::SpriteToggle,
+        KeyAction::NewSpriteSession,
         KeyAction::FilterFolders,
         KeyAction::Rename,
         KeyAction::Pin,
@@ -353,7 +353,7 @@ impl KeyAction {
             | KeyAction::ScrollBack
             | KeyAction::ScrollForward => "Moving around",
             KeyAction::NewSession
-            | KeyAction::SpriteToggle
+            | KeyAction::NewSpriteSession
             | KeyAction::FilterFolders
             | KeyAction::Rename
             | KeyAction::Pin
@@ -410,7 +410,7 @@ impl KeyAction {
             KeyAction::ScrollBack => "scroll_back",
             KeyAction::ScrollForward => "scroll_forward",
             KeyAction::NewSession => "new_session",
-            KeyAction::SpriteToggle => "sprite_toggle",
+            KeyAction::NewSpriteSession => "new_sprite_session",
             KeyAction::FilterFolders => "filter_folders",
             KeyAction::Rename => "rename",
             KeyAction::Pin => "pin",
@@ -474,7 +474,7 @@ impl KeyAction {
             KeyAction::ScrollBack => "Scroll back",
             KeyAction::ScrollForward => "Scroll forward",
             KeyAction::NewSession => "New session",
-            KeyAction::SpriteToggle => "New sessions here on your Sprite",
+            KeyAction::NewSpriteSession => "New session on your Sprite",
             KeyAction::FilterFolders => "Filter by folder",
             KeyAction::Rename => "Rename session",
             KeyAction::Pin => "Pin or unpin session",
@@ -549,7 +549,7 @@ impl KeyAction {
             KeyAction::ScrollBack => plain(&["Ctrl-y", "PgUp"]),
             KeyAction::ScrollForward => plain(&["Ctrl-e", "PgDn"]),
             KeyAction::NewSession => plain(&["n"]),
-            KeyAction::SpriteToggle => plain(&["N"]),
+            KeyAction::NewSpriteSession => plain(&["N"]),
             KeyAction::FilterFolders => plain(&["P"]),
             KeyAction::Rename => plain(&["r"]),
             KeyAction::Pin => plain(&["p"]),
@@ -601,8 +601,8 @@ impl KeyAction {
             ),
             KeyAction::GoIn => "A dead session is revived, an exited one restarted. On the \
                  tabs at the top it opens the active tab's modal (Statuses, Folders or \
-                 Agents) or a section's bar its modal; on + New session, creates a \
-                 generated-name session and enters its shell immediately."
+                 Agents) or a section's bar its modal; on + New session, choose this \
+                 machine or your Sprite."
                 .into(),
             KeyAction::LastSession => {
                 "Into the session you worked in before the current one.".into()
@@ -1904,8 +1904,8 @@ fn overview(doc: &mut Doc, ctx: &ModalContext, k: &KeyNames) {
     doc.heading("Quick start");
     doc.step(
         1,
-        "Press `n` to start a session with a generated name. You're working in it straight \
-         away; use `r` in Rakumux mode to rename it later.",
+        "Press `n`, then Enter to start a session on this machine. Use `r` in Rakumux mode \
+         to change its generated name later.",
     );
     doc.step(
         2,
@@ -2123,8 +2123,9 @@ fn sessions(doc: &mut Doc, k: &KeyNames) {
          rename it any time with `r` in Rakumux mode (`{p} r` from inside it)."
     ));
     doc.text(
-        "`n` (or + New session) creates immediately, selects the new session and enters its \
-         login-shell prompt without a naming dialog. It goes in the current folder. Selecting a session or \
+        "`n` (or + New session) opens a picker. Press Enter for this machine, or ↓ then Enter \
+         for your Sprite. `N` opens it with Sprite selected. Esc cancels. The new session \
+         opens at a login-shell prompt without a naming dialog. It goes in the current folder. Selecting a session or \
          folder header sets this folder; moving to + New session or the folder filter keeps \
          it. A single-folder filter takes precedence. Without folder context, the launch \
          folder is used. For another folder, a command or startup commands, \

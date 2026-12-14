@@ -1,7 +1,4 @@
-//! New sessions on your own Fly Sprite: the `☁ Sprite` toggle on
-//! `+ New session` (`N`), per folder, and the dialog that sets the Sprite up
-//! the first time (`AppMode::Sprite`). The work happens off the UI thread,
-//! through `crate::sprites` and the daemon.
+//! New sessions on a Fly Sprite. Setup, connection and creation run off the UI thread.
 
 use std::sync::Arc;
 
@@ -20,43 +17,6 @@ use crate::sprites::{self, Step};
 pub const TOKEN_PAGE: &str = "https://sprites.dev/account";
 
 impl App {
-    /// Whether new sessions in `folder` run on the Sprite.
-    pub fn runs_on_sprite(&self, folder: &ScopeRoot) -> bool {
-        self.settings
-            .sessions
-            .sprite_folders
-            .iter()
-            .any(|path| path == folder.path())
-    }
-
-    /// `N`, or the `☁ Sprite` toggle: new sessions in the current folder run
-    /// on the Sprite, or here again.
-    pub fn toggle_sprite(&mut self) {
-        self.record_feature(crate::usage::Feature::Sprite);
-        let folder = self.current_folder();
-        let folders = &mut self.settings.sessions.sprite_folders;
-        let on = match folders.iter().position(|path| path == folder.path()) {
-            Some(at) => {
-                folders.remove(at);
-                false
-            }
-            None => {
-                folders.push(folder.path().to_path_buf());
-                true
-            }
-        };
-        if let Err(error) = self.save_settings() {
-            self.set_status(format!("Couldn't save the setting: {error}"));
-            return;
-        }
-        let name = folder_name(&folder);
-        self.set_status(if on {
-            format!("New sessions in {name} run on your Sprite.")
-        } else {
-            format!("New sessions in {name} run here.")
-        });
-    }
-
     /// Create a session on the Sprite for `folder`, or open the dialog that
     /// sets the Sprite up first.
     /// Signed off once, a folder with `.env` files has them copied (they
@@ -124,13 +84,18 @@ impl App {
                     }
                 }
                 Ok(None) => AppEvent::SpriteNeeded {
+                    folder,
                     found: sprites::found_token(&home, cli.as_deref()),
                 },
                 Err(error) => AppEvent::Created { result: Err(error) },
             });
     }
 
-    pub(super) fn on_sprite_needed(&mut self, found: Option<(String, &'static str)>) {
+    pub(super) fn on_sprite_needed(
+        &mut self,
+        folder: ScopeRoot,
+        found: Option<(String, &'static str)>,
+    ) {
         self.creating_session = false;
         self.set_status("");
         let state = match found {
@@ -140,7 +105,7 @@ impl App {
                 error: None,
             },
         };
-        self.mode = AppMode::Sprite(SpriteDialog { state });
+        self.mode = AppMode::Sprite(SpriteDialog { folder, state });
     }
 
     /// Set the Sprite up with `token`, then create the session. Signed in,
@@ -150,9 +115,10 @@ impl App {
             self.set_status("Not connected to the daemon.");
             return;
         };
-        self.mode = AppMode::Sprite(SpriteDialog {
-            state: SpriteState::Working { step: Step::Create },
-        });
+        let AppMode::Sprite(dialog) = &mut self.mode else {
+            return;
+        };
+        dialog.state = SpriteState::Working { step: Step::Create };
         let signed_in = matches!(self.account, AccountStatus::SignedIn(_));
         let account = self.account_access.clone();
         let events = self.exec.events();
@@ -170,6 +136,7 @@ impl App {
     pub(super) fn on_sprite_step(&mut self, step: Step) {
         if let AppMode::Sprite(SpriteDialog {
             state: SpriteState::Working { step: at },
+            ..
         }) = &mut self.mode
         {
             *at = step;
@@ -177,32 +144,31 @@ impl App {
     }
 
     pub(super) fn on_sprite_set_up(&mut self, result: Result<sprites::Connected, String>) {
-        if !matches!(self.mode, AppMode::Sprite(_)) {
+        let AppMode::Sprite(dialog) = &mut self.mode else {
             return;
-        }
-        match result {
-            Ok(connected) => {
-                self.mode = AppMode::Sprite(SpriteDialog {
-                    state: SpriteState::Ready {
-                        sprite: connected.machine.name,
-                        tools: connected.tools,
-                        feed: connected.feed,
-                    },
-                });
-            }
-            Err(message) => {
-                self.mode = AppMode::Sprite(SpriteDialog {
-                    state: SpriteState::Failed { message },
-                })
-            }
-        }
+        };
+        dialog.state = match result {
+            Ok(connected) => SpriteState::Ready {
+                sprite: connected.machine.name,
+                tools: connected.tools,
+                feed: connected.feed,
+            },
+            Err(message) => SpriteState::Failed { message },
+        };
     }
 
-    /// Set up and shown what's there: Enter goes on to the session it was set
-    /// up for.
+    /// Continue the original request without asking for a destination again.
     pub fn sprite_ready_done(&mut self) {
+        let AppMode::Sprite(dialog) = &self.mode else {
+            return;
+        };
+        let folder = dialog.folder.clone();
         self.mode = AppMode::Normal;
-        self.open_new_session();
+        let Some(api) = self.connection.api() else {
+            self.set_status("Not connected to the daemon.");
+            return;
+        };
+        self.open_new_sprite_session(folder, api);
     }
 
     /// A folder with `.env` files gets its first session on the Sprite: ask
@@ -211,7 +177,8 @@ impl App {
         self.creating_session = false;
         self.set_status("");
         self.mode = AppMode::Sprite(SpriteDialog {
-            state: SpriteState::Env { folder, files },
+            folder,
+            state: SpriteState::Env { files },
         });
     }
 
@@ -219,7 +186,8 @@ impl App {
     /// then its session.
     pub fn sprite_env_chosen(&mut self, copy: bool) {
         let AppMode::Sprite(SpriteDialog {
-            state: SpriteState::Env { folder, .. },
+            folder,
+            state: SpriteState::Env { .. },
         }) = &self.mode
         else {
             return;
@@ -247,12 +215,12 @@ impl App {
 
     /// Back to the token field after a failure, or to paste another one.
     pub fn sprite_paste_token(&mut self) {
-        self.mode = AppMode::Sprite(SpriteDialog {
-            state: SpriteState::Paste {
+        if let AppMode::Sprite(dialog) = &mut self.mode {
+            dialog.state = SpriteState::Paste {
                 input: TextInput::default(),
                 error: None,
-            },
-        });
+            };
+        }
     }
 
     /// The Rakumux home: where `config.json` is.
@@ -299,12 +267,4 @@ fn copy_env_files(
 ) -> Result<(), String> {
     let archive = sprites::env_archive(folder.path(), files)?;
     sprites::stage_env(home, &sprites::folder_name(folder.path()), archive)
-}
-
-fn folder_name(folder: &ScopeRoot) -> String {
-    folder
-        .path()
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| folder.path().display().to_string())
 }

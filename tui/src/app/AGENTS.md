@@ -237,7 +237,7 @@ new-session flow, and code boundaries.
   A press the session's (or the focused panel's) program takes holds the mouse until it's let
   go (`mouse_held_by_program`, `App::mouse_grab`): its drags and release go to that program
   wherever they are, at the pane's nearest cell (`TerminalView::held_mouse_bytes`).
-  Clicking "+ New session" creates and enters its shell immediately at any width,
+  Clicking "+ New session" opens the destination picker at any width,
   using the current folder; pending creation ignores repeated clicks.
   A click on the previewed session's terminal goes in. On a phone a
   tap on a session row (or "+ New session") opens it, and a tap on a tab switches session in
@@ -298,8 +298,10 @@ new-session flow, and code boundaries.
     `terminal_view::key_to_bytes` / `mouse_to_bytes` / `paste_to_bytes` to the attach stream;
   - own Promote/Demote go through `Attachment::change_role`, so their `RoleChanged` answers aren't
     taken for another client's takeover;
-  - new session (`new_session.rs`) creates immediately with a generated name in
-    `App::current_folder`, selects it and enters its login shell. There is no naming dialog.
+  - new session (`AppMode::NewSession`, `sessions.rs`, `handlers/dialogs.rs`, `components/dialogs.rs`)
+    captures the current folder and worktree. Enter or a row click starts a generated-name session
+    locally (`new_session.rs`) or on the Sprite (`sprite.rs`). Only `N` or the Sprite shortcut
+    preselects Sprite. Esc cancels. Sprite setup retains the folder through to creation.
     A hidden destination folder is added to the filter; input cannot reach the old session while creation/attach is pending.
   - dialogs: the Folders modal (`AppMode::Folders`, `handlers/folders.rs`), the App and Status
     modals (`AppMode::Sections`, `handlers/sections.rs`), rename, delete confirmation, upgrade, daemon-restart consent,

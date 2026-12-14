@@ -153,6 +153,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         AppMode::PhoneOffer => crate::components::phone_access::draw_phone_offer(f, modal_area),
         AppMode::UsageOffer => crate::components::usage_stats::draw_usage_offer(f, modal_area),
         AppMode::Link(link) => crate::components::links::draw_link(f, *link, modal_area),
+        AppMode::NewSession(dialog) => {
+            crate::components::dialogs::draw_destination(f, modal_area, dialog, &mut menu_hits)
+        }
         AppMode::Sprite(dialog) => crate::components::sprite::draw_sprite(f, modal_area, dialog),
         AppMode::Pairing(dialog) => {
             crate::components::phone_access::draw_pairing(f, dialog, modal_area)
@@ -1060,10 +1063,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn new_sessions_show_the_terminal_immediately_without_a_name_modal() {
+    async fn new_sessions_show_the_destination_then_the_shell_without_a_name_modal() {
         let mut h = harness_with_folders(three_folders(), &known(), SessionLayout::Sidebar);
         // The most recent session is frontend, in /code/web.
         h.press(KeyCode::Char('n')).await;
+        for (width, height) in [(30, 12), (40, 20), (80, 24), (160, 48)] {
+            let screen = render(&mut h.app, width, height);
+            assert!(screen.contains("› This machine"), "{screen}");
+            assert!(screen.contains("   Sprite"), "{screen}");
+            assert!(screen.contains("[Enter] Start"), "{screen}");
+        }
+        h.press(KeyCode::Tab).await;
+        assert!(render(&mut h.app, 40, 20).contains("› Sprite"));
+        h.press(KeyCode::Up).await;
+        assert!(h.fake.creates().is_empty());
+        h.press(KeyCode::Enter).await;
         assert_eq!(h.app.focus, Focus::Session);
         assert!(matches!(h.app.mode, AppMode::Normal));
         for (width, height) in [(40, 20), (80, 24), (160, 48)] {
@@ -1077,12 +1091,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn immediate_creation_uses_the_last_visited_folder_section() {
+    async fn confirmed_creation_uses_the_last_visited_folder_section() {
         let mut h = harness_with_folders(three_folders(), &known(), SessionLayout::Sidebar);
         h.app
             .list
             .select(crate::app::Selection::FolderHeader(folder("/code/api")));
         h.press(KeyCode::End).await;
+        h.press(KeyCode::Enter).await;
         h.press(KeyCode::Enter).await;
         assert_eq!(
             h.fake.creates().last().unwrap().scope,

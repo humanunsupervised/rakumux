@@ -73,7 +73,7 @@ fn card(app: &App, index: usize) -> (&'static str, Vec<String>) {
                 "`Enter` goes into the selected session. `Esc` goes back to the one you came \
                  from, and `Tab` to the one before that."
                     .into(),
-                "`n` starts a new session, and `1` to `9` jump straight into one.".into(),
+                "`n` then Enter starts a local session. `1` to `9` jump into one.".into(),
             ],
         ),
         4 => (

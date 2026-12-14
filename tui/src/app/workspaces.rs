@@ -937,6 +937,7 @@ mod tests {
         assert_eq!(h.app.workspace_name(), "Research");
         assert!(shown(&h).is_empty());
         h.press(KeyCode::Char('n')).await;
+        h.press(KeyCode::Enter).await;
         let creates = h.fake.state.lock().unwrap().creates.clone();
         let research = h
             .app

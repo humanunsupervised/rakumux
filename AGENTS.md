@@ -706,8 +706,7 @@ secret/history audit. See `PUBLISHING.md` for that release boundary.
    there (a checkout, or any folder when there's nothing to clone), else in its home itself,
    nothing made, with the machine's own environment and the `prefill` (the clone, typed,
    never run). **Your Sprite**: `rakumux sprite
-   connect` (or the TUI's `☁ Sprite` toggle on `+ New session`, `N`, per folder:
-   `sessions.sprite_folders`) sets up a Fly.io Sprite with the user's own Sprites token
+   connect` (or choosing Sprite in the TUI's New session picker) sets up a Fly.io Sprite with the user's own Sprites token
    (`SPRITES_TOKEN`, `~/.rakumux/sprites.json` (0600), or the `sprite` CLI's: macOS's
    keychain, read with `/usr/bin/security` as the CLI writes it, else its keyring files; it
    never leaves this computer): created when missing (`my-sprite`), Rakumux installed with `install.sh`
@@ -1492,7 +1491,7 @@ accidents; they don't stop a hostile process running as the same user.
   its services restarting in place with it, once idle, see
   "Updates"; Settings → Update automatically; only false is written), sidebar_width (dragged divider),
   feed_width (the docked drawer's width, set by dragging the line left of it; left out until
-  dragged), sprite_folders (folders whose new sessions run on your Sprite), sprite_env_copy
+  dragged), sprite_folders (legacy setting preserved for older clients, ignored by the picker), sprite_env_copy
   ({folder path: bool}: whether its `.env` files are copied to your Sprite; asked once),
   stacked_list_percent (the list's share of the height on narrow screens, set by dragging the
   divider under it, so the split follows a phone keyboard coming and going;
@@ -1792,7 +1791,7 @@ and offers a restart: in place when the daemon has `daemon.restart` (sessions ke
 - **Machine**: another computer running Rakumux whose sessions this daemon lists and uses
   (`machine_add`); a session there shows `☁` before its name.
 - **Sprite**: a Fly.io VM that pauses when idle; with your own Sprites token, Rakumux sets one
-  up as a machine (`rakumux sprite connect`, the `☁ Sprite` toggle).
+  up as a machine (`rakumux sprite connect`, the New session picker).
 - **MCP server**: `rakumux-mcp`, the tools coding agents call to see and drive sessions (one
   agent prompting the agents in other sessions); a client of the external API.
 - **User caller / session caller**: a client authenticated with the daemon's user token, or with a
@@ -1869,7 +1868,7 @@ that no shortcut uses is ignored, so Ctrl-↑ from a phone's key bar moves and A
 folder header, a new session there), `Esc` (after cancelling a pending key or the filter) or
 `Ctrl-\` back to the session you came from (with none, as after a start or a UI reload, into the
 running session in view), `Tab` last session, `1`-`9` go into that session,
-`n` new, `N` new sessions in this folder on your Sprite or here (the `☁ Sprite` toggle), `r` rename, `s` a new AI title for the session, `p` pin, `w` workspaces (below: switch, add, rename, delete), `W` move the session to another workspace, `J`/`K` move the session down/up, `x` close, `d`/`dd` delete (`H` the session history), `D` pair a browser or phone (`rakumux devices pair`), `z` full
+`n` new session with This machine selected, `N` with Sprite selected, `r` rename, `s` a new AI title for the session, `p` pin, `w` workspaces (below: switch, add, rename, delete), `W` move the session to another workspace, `J`/`K` move the session down/up, `x` close, `d`/`dd` delete (`H` the session history), `D` pair a browser or phone (`rakumux devices pair`), `z` full
 screen, `b` hide Master detail's list beside the session and show it again (below), `T` the
 terminal panel where it was last placed, `|` it beside the session, `-` below (below), `P` the Folders modal (Enter on the tabs: the active tab's), `/` filter, `Ctrl-y`/`Ctrl-e`/
 PgUp/PgDn scroll the preview, `\` send `Ctrl-\` to the session, `t` rtop (below), `?` Help, `,`/`o` Settings, `a` sign in (signed in: the account dialog; in the sign-in dialog `c` copies the link to the clipboard over OSC 52), `U` Update, `R`
@@ -2161,11 +2160,11 @@ modal from any tab and a folder picked there makes the Repos tab active. New ses
 in `App::current_folder` (a selected repository's bar: the folder of its first session); a
 folder filter only counts while the Repos tab is active.
 
-New session (`n`, "+ New session", Enter on a folder header) creates immediately with the generated name
-(`New session`, `New session 2`, … within its folder, until its AI title or the user names it),
-selects the new session and enters session mode at its login-shell prompt, without a naming modal.
-A single click on "+ New session" creates and enters it on desktop and phones; it never just selects
-the action row. The
+New session (`n`, "+ New session", Enter on a folder header) opens a destination picker with
+This machine selected. `N` or the `☁ Sprite` shortcut opens it with Sprite selected. Arrow keys,
+`j`/`k` or Tab change the destination. Enter or a row click confirms. Esc cancels. Only this
+launch is affected. Confirmation creates a generated-name session, after Sprite setup if needed,
+selects it and enters its login shell. The
 session goes in the current folder (`App::current_folder`: the selected session's or header's
 folder, retained on the folder filter and "+ New session" rows; a single-folder filter takes
 precedence; without folder context, the launch folder). A session made in a folder the filter

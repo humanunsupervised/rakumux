@@ -67,6 +67,7 @@ impl World {
             session_core::env::SESSION_ID,
             session_core::env::SESSION_TOKEN,
             session_core::env::SOCKET,
+            "SPRITES_TOKEN",
             "XDG_RUNTIME_DIR",
         ] {
             command.env_remove(name);
@@ -306,6 +307,39 @@ fn footer(text: &str) -> &str {
 }
 
 #[test]
+fn first_sprite_setup_keeps_the_token_visible_in_a_short_terminal() {
+    let world = World::new();
+    let screen = start_tui(&world);
+    // The list is drawn before the daemon connects. Wait for the ready screen.
+    screen.shows("Press n to start one in work");
+    screen.send("n", &[]);
+    screen.shows("› This machine");
+    screen.keys(&["down", "enter"]);
+    let tall = screen.shows("paste your token");
+    assert!(tall.contains("▀▀▀"), "{tall}");
+
+    let _small = screen
+        .api
+        .attach(AttachRequest {
+            id: screen.id.clone(),
+            role: Role::Controller,
+            cols: 80,
+            rows: 24,
+        })
+        .unwrap();
+    let short = screen.until("compact Sprite setup", |text| {
+        text.contains("paste your token") && !text.contains("▀▀▀")
+    });
+    assert!(short.contains("https://sprites.dev/account"), "{short}");
+    screen.keys(&["enter"]);
+    screen.shows("Paste your Sprites token first.");
+    screen.keys(&["esc"]);
+    screen.until("setup dismissed", |text| !text.contains("Your Sprite"));
+    screen.send("n", &[]);
+    screen.shows("› This machine");
+}
+
+#[test]
 fn the_session_list_shows_the_running_agent_beside_the_workspace() {
     let world = World::new();
     let agent = world.root.join("codex");
@@ -437,6 +471,16 @@ fn the_left_columns_tabs_switch_and_help_is_searched_in_the_real_tui() {
     screen.until("help closed", |text| !text.contains("1 Overview"));
     // A session keeps the workspace there; a click on it is the way out.
     screen.send("n", &[]);
+    screen.shows("› This machine");
+    screen.keys(&["down"]);
+    screen.shows("› Sprite");
+    screen.keys(&["esc"]);
+    screen.until("cancel the destination picker", |text| {
+        !text.contains("› Sprite")
+    });
+    screen.send("n", &[]);
+    screen.shows("› This machine");
+    screen.keys(&["enter"]);
     // Its shell at its prompt: going into the new session is over, so the
     // click isn't followed by it.
     let session = screen.until("a session at its prompt", |text| {

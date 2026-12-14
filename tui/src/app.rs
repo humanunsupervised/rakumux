@@ -178,8 +178,10 @@ pub enum Hit {
     TerminalPanelNewTab,
     /// Session list row (0 = the tabs; headers count).
     ListRow(usize),
-    /// The `☁ Sprite` toggle on `+ New session`.
-    SpriteToggle,
+    /// The `☁ Sprite` shortcut on `+ New session`.
+    NewSpriteSession,
+    Destination(types::Destination),
+    DestinationMenu,
     /// The pin left of a hovered session row's name (that list row):
     /// pins or unpins its session.
     PinToggle(usize),
@@ -1345,7 +1347,7 @@ impl App {
             AppEvent::FolderAdded { result } => self.on_folder_added(result),
             AppEvent::Pinned { id, pinned, result } => self.on_pinned(id, pinned, result),
             AppEvent::Created { result } => self.on_created(result),
-            AppEvent::SpriteNeeded { found } => self.on_sprite_needed(found),
+            AppEvent::SpriteNeeded { folder, found } => self.on_sprite_needed(folder, found),
             AppEvent::SpriteStep(step) => self.on_sprite_step(step),
             AppEvent::SpriteSetUp(result) => self.on_sprite_set_up(result),
             AppEvent::SpriteEnvAsk { folder, files } => self.on_sprite_env_ask(folder, files),

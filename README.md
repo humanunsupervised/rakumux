@@ -68,10 +68,10 @@ cd ~/code/my-app
 rakumux
 ```
 
-1. Press `n` to start a session. You're in its shell, so run `claude`, `codex`, `opencode` or
+1. Press `n`, then `Enter` to start a session on this machine. In its shell, run `claude`, `codex`, `opencode` or
    anything else.
 2. Press `Ctrl-\` to switch to Rakumux mode. The footer turns orange.
-3. Use `↑`/`↓` to pick a session, `Enter` to go back in, and `n` to start another.
+3. Use `↑`/`↓` to pick a session, `Enter` to go back in, and `n` to choose where to start another.
 4. Press `q` to quit. Your sessions keep running, and `rakumux` brings them back.
 
 ### Two modes, one key
@@ -93,7 +93,8 @@ itself to the program, press `\` in Rakumux mode. To use another key, set
 | `Enter` | Go into it (also restarts or revives an ended one) |
 | `Esc` | Back to the session you came from |
 | `Tab` / `1`–`9` | Last session / that session |
-| `n` | New session in the current folder |
+| `n` | New session. Press `Enter` for this machine or `↓` then `Enter` for your Sprite |
+| `N` | Open the same picker with Sprite selected |
 | `←` `→` | Switch tabs: Pinned, Status, Repos, Agent |
 | `*` / `f` / `t` | Your pinned sessions / show, focus or hide the inbox / rtop |
 | `P` / `/` | Filter by folder / by text |
@@ -115,8 +116,11 @@ The mouse works too: click to select, drag to reorder, and drag the divider to r
 
 ## How sessions work
 
-A session is a folder and a terminal. `n` starts one in the current folder, and from the CLI
-`rakumux new --cwd DIR` starts one anywhere.
+A session is a folder and a terminal. Press `n` or click **+ New session** to choose where
+it runs. **This machine** starts in the current folder or selected worktree. **Sprite** uses
+your [remote development environment](tui/SESSION_DESTINATIONS.md). Click a row or press
+`Enter` to confirm. `Esc` cancels. The choice applies to this launch only.
+From the CLI, `rakumux new --cwd DIR` starts a local session directly.
 
 ### The list
 

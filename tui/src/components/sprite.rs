@@ -91,10 +91,10 @@ pub fn draw_sprite(f: &mut Frame, area: Rect, dialog: &SpriteDialog) {
     let strong = Style::default()
         .fg(p.text_bright)
         .add_modifier(Modifier::BOLD);
-    let (lines, keys): (Vec<Line>, Vec<(&str, &str)>) = match &dialog.state {
+    let (mut lines, keys): (Vec<Line>, Vec<(&str, &str)>) = match &dialog.state {
         SpriteState::Found { source, .. } => (
             vec![
-                Line::from("New sessions in this folder run on your own Fly Sprite."),
+                Line::from("Set up your Fly Sprite for this session."),
                 Line::from(""),
                 Line::from(vec![
                     Span::raw("Set it up with the Sprites token from "),
@@ -110,7 +110,7 @@ pub fn draw_sprite(f: &mut Frame, area: Rect, dialog: &SpriteDialog) {
         ),
         SpriteState::Paste { input, error } => {
             let mut lines = vec![
-                Line::from("New sessions in this folder run on your own Fly Sprite."),
+                Line::from("Set up your Fly Sprite for this session."),
                 Line::from(""),
                 Line::from(vec![
                     Span::raw("Sign up with Fly.io and make a token at "),
@@ -119,10 +119,6 @@ pub fn draw_sprite(f: &mut Frame, area: Rect, dialog: &SpriteDialog) {
                 ]),
                 Line::from(""),
             ];
-            if let Some(qr) = Qr::encode(TOKEN_PAGE) {
-                lines.extend(qr_lines(&qr));
-                lines.push(Line::from(""));
-            }
             let shown = if input.is_empty() {
                 Span::styled("paste your token", muted)
             } else {
@@ -184,8 +180,8 @@ pub fn draw_sprite(f: &mut Frame, area: Rect, dialog: &SpriteDialog) {
             ),
             vec![("Enter", "Open the session"), ("Esc", "Close")],
         ),
-        SpriteState::Env { folder, files } => {
-            let name = crate::sprites::folder_name(folder.path());
+        SpriteState::Env { files } => {
+            let name = crate::sprites::folder_name(dialog.folder.path());
             let mut lines = vec![
                 Line::from(vec![
                     Span::raw("Copy "),
@@ -213,7 +209,19 @@ pub fn draw_sprite(f: &mut Frame, area: Rect, dialog: &SpriteDialog) {
         }
     };
     let width = popup_width(area.width, 60);
-    let height = text_rows(&lines, width.saturating_sub(2)) + key_rows(&keys, width) + 3;
+    let inner_width = width.saturating_sub(2);
+    let mut height = text_rows(&lines, inner_width) + key_rows(&keys, width) + 3;
+    // Keep the token field and validation visible even in a 24-row terminal.
+    if matches!(dialog.state, SpriteState::Paste { .. }) {
+        if let Some(qr) = Qr::encode(TOKEN_PAGE) {
+            let with_code = height + 1 + qr.height();
+            if qr.width() <= inner_width && with_code <= area.height {
+                lines.push(Line::from(""));
+                lines.extend(qr_lines(&qr));
+                height = with_code;
+            }
+        }
+    }
     let popup = popup_area_fixed_height(area, 60, height.min(area.height));
     let inner = dialog_frame(f, popup, "Your Sprite", p.accent_primary);
     let above = draw_keys(f, inner, &keys);

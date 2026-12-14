@@ -1174,6 +1174,7 @@ impl App {
             AppMode::AuthCode(dialog) => dialog.input.insert_str(text),
             AppMode::Sprite(super::types::SpriteDialog {
                 state: super::types::SpriteState::Paste { input, .. },
+                ..
             }) => input.insert_str(text.trim()),
             AppMode::Normal if self.focus == Focus::Terminal => self.paste_terminal_panel(text),
             AppMode::Normal if self.focus == Focus::Session => {
@@ -1211,6 +1212,29 @@ impl App {
             self.mouse_grab = None;
             // A dialog opened: a held session or divider is let go.
             self.end_session_drag();
+            if let AppMode::NewSession(dialog) = &mut self.mode {
+                match event.kind {
+                    MouseEventKind::ScrollUp => dialog.destination = Destination::Local,
+                    MouseEventKind::ScrollDown => dialog.destination = Destination::Sprite,
+                    MouseEventKind::Down(MouseButton::Left) => {
+                        let hit = self
+                            .hits
+                            .iter()
+                            .find(|(a, _)| {
+                                (a.x..a.right()).contains(&event.column)
+                                    && (a.y..a.bottom()).contains(&event.row)
+                            })
+                            .map(|(_, hit)| *hit);
+                        match hit {
+                            Some(Hit::Destination(place)) => self.confirm_destination(place),
+                            Some(Hit::DestinationMenu) => {}
+                            _ => self.mode = AppMode::Normal,
+                        }
+                    }
+                    _ => {}
+                }
+                return;
+            }
             if matches!(self.mode, AppMode::Folders(_)) {
                 self.folder_picker_mouse(event);
                 return;
@@ -1353,12 +1377,12 @@ impl App {
                 return;
             }
             match hit {
-                Some(Hit::SpriteToggle) => {
+                Some(Hit::NewSpriteSession) => {
                     self.record_action(
-                        crate::help::KeyAction::SpriteToggle,
+                        crate::help::KeyAction::NewSpriteSession,
                         crate::usage::ActionVia::Click,
                     );
-                    self.toggle_sprite();
+                    self.open_sprite_picker();
                     return;
                 }
                 Some(Hit::TerminalPanelHide) => {
@@ -1427,7 +1451,7 @@ impl App {
                     }
                     self.list.select_row(row);
                     // New session is an action, not a preview selection:
-                    // a click creates and enters it at every screen width.
+                    // a click opens the destination picker at every width.
                     if self.list.selection() == &Selection::NewSession {
                         self.activate_selected();
                         return;
@@ -1666,6 +1690,8 @@ impl App {
                     | Hit::SectionMenu
                     | Hit::SectionRow(_)
                     | Hit::HistoryMenu
+                    | Hit::DestinationMenu
+                    | Hit::Destination(_)
                     | Hit::HistoryRow(_)
                     | Hit::WorkspaceMenu
                     | Hit::WorkspaceRow(_)
@@ -2149,8 +2175,15 @@ impl App {
 
     // ------------------------------------------------------------ actions
 
-    /// Create immediately in the current folder, then enter its shell.
     pub fn open_new_session(&mut self) {
+        self.pick_destination(Destination::Local);
+    }
+
+    pub fn open_sprite_picker(&mut self) {
+        self.pick_destination(Destination::Sprite);
+    }
+
+    fn pick_destination(&mut self, destination: Destination) {
         if self.creating_session {
             return;
         }
@@ -2158,23 +2191,33 @@ impl App {
             self.set_status("Not connected to the daemon yet.");
             return;
         }
+        self.mode = AppMode::NewSession(NewSessionDialog {
+            folder: self.current_folder(),
+            cwd: self.list.new_session_cwd().map(Path::to_path_buf),
+            destination,
+        });
+    }
+
+    /// Only confirmation starts work. Keep the folder and worktree the picker opened on.
+    pub fn confirm_destination(&mut self, destination: Destination) {
+        let AppMode::NewSession(dialog) = &self.mode else {
+            return;
+        };
+        let folder = dialog.folder.clone();
+        let cwd = dialog.cwd.clone();
+        self.mode = AppMode::Normal;
         let Some(api) = self.connection.api() else {
             self.set_status("Not connected to the daemon.");
             return;
         };
-        let folder = self.current_folder();
-        if self.runs_on_sprite(&folder) {
+        if destination == Destination::Sprite {
+            self.record_feature(crate::usage::Feature::Sprite);
             return self.open_new_sprite_session(folder, api);
         }
-        let mut request = super::new_session::request(
-            folder,
-            self.list.new_session_cwd().map(Path::to_path_buf),
-            env_snapshot(),
-            self.terminal_size(),
-        );
+        let mut request =
+            super::new_session::request(folder, cwd, env_snapshot(), self.terminal_size());
         request.workspace = self.new_session_workspace();
         self.creating_session = true;
-        self.mode = AppMode::Normal;
         self.set_status("Creating session...");
         self.exec.job(move || AppEvent::Created {
             result: std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| api.create(request)))
