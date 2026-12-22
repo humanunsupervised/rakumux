@@ -401,6 +401,66 @@ fn the_session_list_shows_the_running_agent_beside_the_workspace() {
 }
 
 #[test]
+fn a_new_session_renamed_then_moved_by_another_client_leaves_one_preview() {
+    let world = World::new();
+    world.ok(
+        "inner",
+        &[
+            "new",
+            "--detach",
+            "--name",
+            "first",
+            "--",
+            "/bin/bash",
+            "-c",
+            "echo FIRST_SCREEN; read -r -t 120",
+        ],
+    );
+    world.ok("inner", &["workspace", "move", "first", "Launch"]);
+    let screen = start_tui(&world);
+    screen.shows("FIRST_SCREEN");
+    screen.send("w", &[]);
+    screen.shows("+ Add new workspace");
+    screen.keys(&["down", "enter"]);
+    screen.shows("▾ Launch");
+    screen.send("n", &["enter"]);
+    screen.until("controlling the second shell", |text| {
+        footer(text).contains("Ctrl-\\") && footer(text).contains("New session")
+    });
+    let sessions = || {
+        let list: Value =
+            serde_json::from_str(&world.ok("inner", &["ls", "--all", "--json"])).unwrap();
+        list["sessions"].as_array().unwrap().clone()
+    };
+    let created = sessions();
+    assert_eq!(created.len(), 2);
+    let new = created.iter().find(|s| s["name"] == "New session").unwrap();
+    let id = new["id"].as_str().unwrap();
+    world.ok("inner", &["rename", id, "second"]);
+    let renamed = screen.until("the current session's new name", |text| {
+        footer(text).contains("● second")
+    });
+    // The sidebar and footer agree. Only the permanent action still says
+    // "New session" after the generated name has been replaced.
+    assert_eq!(renamed.matches("second ").count(), 2, "{renamed}");
+    assert_eq!(renamed.matches("New session").count(), 1, "{renamed}");
+    assert!(renamed.contains("+ New session"), "{renamed}");
+    assert!(!renamed.contains("FIRST_SCREEN"), "{renamed}");
+    assert_eq!(sessions().len(), 2);
+
+    // The previous terminal is a preview again. Its controller can be
+    // elsewhere, and this window must not claim to be typing in it.
+    world.ok("inner", &["workspace", "move", id, "--none"]);
+    let previous = screen.shows("FIRST_SCREEN");
+    assert!(footer(&previous).contains("? Help"), "{previous}");
+    assert!(!previous.contains("second "), "{previous}");
+    screen.keys(&["enter"]);
+    screen.until("controlling the first shell", |text| {
+        footer(text).contains("Ctrl-\\") && footer(text).contains("● first")
+    });
+}
+
+#[test]
 fn the_left_columns_tabs_switch_and_help_is_searched_in_the_real_tui() {
     let world = World::new();
     let screen = start_tui(&world);

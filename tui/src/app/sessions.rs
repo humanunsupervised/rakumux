@@ -176,11 +176,14 @@ impl App {
             }
             Some(RunPeek::Listed(_)) | None => {}
         }
-        let selected = self.list.selected_session().cloned();
         let shown = self.shown_session();
-        // Session mode needs its session selected; without it, back to
-        // Rakumux mode, observing again.
-        let lost_focus = self.focus == Focus::Session && selected.is_none();
+        // Removing a session or moving it out of this workspace can select
+        // its neighbour. That session is a preview until the user enters it.
+        let lost_focus = self.focus == Focus::Session
+            && self
+                .list
+                .selected_session()
+                .is_none_or(|session| self.detail.session_id() != Some(&session.id));
         let retarget = lost_focus
             || match (&shown, &self.detail.view) {
                 (None, DetailView::Empty) => false,
@@ -2253,7 +2256,9 @@ impl App {
                     // this one too.
                     self.sync();
                 }
-                self.set_status(format!("Created {}", session.name));
+                // The footer already names the session and follows renames.
+                // A separate creation message would keep the temporary name.
+                self.status = None;
                 self.list.upsert(session.clone());
                 // Hidden by a filter (its folder, or the text): show it.
                 self.reveal(&id);

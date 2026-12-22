@@ -845,7 +845,14 @@ impl SessionList {
     pub fn replace_all(&mut self, sessions: Vec<SessionView>, listed: Listed) {
         let first = !self.loaded || std::mem::take(&mut self.reselect);
         self.loaded = true;
-        let (here, elsewhere) = sessions.into_iter().partition(|s| self.is_here(s));
+        // As with live updates, one row per session ID. Keep the first
+        // occurrence across all workspaces so a rename can't leave a second
+        // copy with the generated name.
+        let mut seen = HashSet::new();
+        let (here, elsewhere) = sessions
+            .into_iter()
+            .filter(|s| seen.insert(s.id.clone()))
+            .partition(|s| self.is_here(s));
         self.sessions = here;
         self.elsewhere = elsewhere;
         self.listed = listed;
@@ -2094,6 +2101,24 @@ mod tests {
         assert_eq!(names(&list), ["a", "b", "c"]);
         assert_eq!(list.selected_id().unwrap().as_str(), "B");
         assert_eq!(list.selected_row(), 3);
+    }
+
+    #[test]
+    fn a_repeated_session_id_in_a_snapshot_leaves_one_row_after_rename() {
+        let mut new = view("A", "New session", 1);
+        new.auto_named = true;
+        let other = view_in(&folder("/other"), "B", "New session", 2);
+        let mut list = loaded(vec![new.clone(), other, new]);
+        list.apply(&envelope(
+            "A",
+            SessionEvent::Updated {
+                session: view("A", "Build docs", 3),
+            },
+        ));
+        assert_eq!(names(&list), ["Build docs", "New session"]);
+        assert_eq!(ids(&list), ["A", "B"]);
+        list.apply(&envelope("A", SessionEvent::Removed));
+        assert_eq!(ids(&list), ["B"]);
     }
 
     #[test]
