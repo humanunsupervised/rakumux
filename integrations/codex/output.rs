@@ -2,14 +2,14 @@
 use super::{contains, first_line, prompt_line, tool_line, Step};
 use crate::host::ProcessInfo;
 use serde_json::Value;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// A shared app server writes many threads. Only follow a binding or a
-/// unique named, open TUI thread in the foreground process's directory.
+/// unique named, open TUI thread in this folder or a linked worktree.
 #[derive(Debug, PartialEq)]
 pub(super) enum Target {
     Bound(String),
-    Named(String),
+    Named { name: String, folder: String },
 }
 
 impl Target {
@@ -17,7 +17,7 @@ impl Target {
         if let Some(id) = bound {
             return Some(Self::Bound(id.to_owned()));
         }
-        let (name, _) = title.rsplit_once(" | ")?;
+        let (name, folder) = title.rsplit_once(" | ")?;
         let name = name
             .trim_start_matches(|c: char| matches!(c, '⠁'..='⣿' | '✳' | '✓' | ' '))
             .trim();
@@ -27,7 +27,10 @@ impl Target {
             .strip_prefix("[ ! ] Action Required | ")
             .or_else(|| name.strip_prefix("[ . ] Action Required | "))
             .unwrap_or(name);
-        (!name.is_empty()).then(|| Self::Named(name.to_owned()))
+        (!name.is_empty()).then(|| Self::Named {
+            name: name.to_owned(),
+            folder: folder.to_owned(),
+        })
     }
 
     pub(super) fn log(&self, process: &ProcessInfo) -> Option<PathBuf> {
@@ -35,7 +38,7 @@ impl Target {
         let db = crate::resume::codex_state(&home)?;
         let cwd = crate::procinfo::cwd_of(process.pid)?;
         let path = self.lookup(&db, &cwd)?;
-        if matches!(self, Self::Named(_)) {
+        if matches!(self, Self::Named { .. }) {
             let pid_file = std::fs::read(home.join("app-server-daemon/daemon.pid")).ok()?;
             let pid = serde_json::from_slice::<Value>(&pid_file).ok()?["pid"].as_u64()?;
             if !crate::procinfo::open_files(pid.try_into().ok()?).contains(&path) {
@@ -45,7 +48,7 @@ impl Target {
         Some(path)
     }
 
-    fn lookup(&self, db: &rusqlite::Connection, cwd: &std::path::Path) -> Option<PathBuf> {
+    fn lookup(&self, db: &rusqlite::Connection, cwd: &Path) -> Option<PathBuf> {
         let (id, path): (String, String) = match self {
             Self::Bound(id) => db
                 .query_row(
@@ -54,15 +57,27 @@ impl Target {
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .ok()?,
-            Self::Named(name) => db
-                .query_row(
-                    "SELECT min(id), min(rollout_path) FROM threads
-                 WHERE cwd=?1 AND name=?2 AND originator='codex-tui'
-                   AND thread_source='user' AND archived=0 HAVING count(*)=1",
-                    [cwd.to_str()?, name.as_str()],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .ok()?,
+            Self::Named { name, folder } => {
+                let mut query = db
+                    .prepare(
+                        "SELECT id, rollout_path, cwd FROM threads
+                         WHERE name=?1 AND originator='codex-tui'
+                           AND thread_source='user' AND archived=0",
+                    )
+                    .ok()?;
+                let mut rows = query.query([name]).ok()?;
+                let mut found = None;
+                while let Some(row) = rows.next().ok()? {
+                    let dir = PathBuf::from(row.get::<_, String>(2).ok()?);
+                    if dir == cwd || resumed_in_worktree(cwd, &dir, folder) {
+                        if found.is_some() {
+                            return None;
+                        }
+                        found = Some((row.get(0).ok()?, row.get(1).ok()?));
+                    }
+                }
+                found?
+            }
         };
         let path = PathBuf::from(path);
         (path
@@ -71,6 +86,18 @@ impl Target {
             .ends_with(&format!("-{id}.jsonl"))
             && crate::resume::codex_rollout_thread(&path)? == id)
             .then_some(path)
+    }
+}
+
+/// On resume the TUI can stay in the launching worktree while the title
+/// shows the thread's original folder. A name alone can't identify a chat.
+fn resumed_in_worktree(cwd: &Path, dir: &Path, folder: &str) -> bool {
+    if !dir.is_absolute() || dir.file_name().and_then(|s| s.to_str()) != Some(folder) {
+        return false;
+    }
+    match (crate::git::repository(cwd), crate::git::repository(dir)) {
+        (Some(here), Some(there)) => (here.linked || there.linked) && here.common == there.common,
+        _ => false,
     }
 }
 
@@ -241,48 +268,93 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    fn threads() -> rusqlite::Connection {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE threads (id TEXT, rollout_path TEXT, name TEXT, cwd TEXT, originator TEXT, thread_source TEXT, archived INTEGER)").unwrap();
+        db
+    }
+
+    fn review(db: &rusqlite::Connection, root: &Path, id: &str, cwd: &Path) -> PathBuf {
+        let path = root.join(format!("rollout-date-{id}.jsonl"));
+        std::fs::write(
+            &path,
+            json!({"type":"session_meta","payload":{"id":id,"source":"vscode"}}).to_string(),
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO threads VALUES (?1, ?2, 'Review', ?3, 'codex-tui', 'user', 0)",
+            [id, path.to_str().unwrap(), cwd.to_str().unwrap()],
+        )
+        .unwrap();
+        path
+    }
+
     #[test]
     fn shared_threads_need_an_exact_binding_or_unique_title_in_this_folder() {
         let dir = tempfile::tempdir().unwrap();
-        let db = rusqlite::Connection::open_in_memory().unwrap();
-        db.execute_batch("CREATE TABLE threads (id TEXT, rollout_path TEXT, name TEXT, cwd TEXT, originator TEXT, thread_source TEXT, archived INTEGER)").unwrap();
-        let add = |id: &str| {
-            let path = dir.path().join(format!("rollout-date-{id}.jsonl"));
-            std::fs::write(
-                &path,
-                json!({"type":"session_meta","payload":{"id":id,"source":"vscode"}}).to_string(),
-            )
-            .unwrap();
-            db.execute(
-                "INSERT INTO threads VALUES (?1, ?2, 'Review', '/repo', 'codex-tui', 'user', 0)",
-                [id, path.to_str().unwrap()],
-            )
-            .unwrap();
-            path
-        };
-        let first = add("first");
+        let db = threads();
+        let cwd = Path::new("/repo");
+        let first = review(&db, dir.path(), "first", cwd);
         let target = Target::from_screen(None, "⠏ Review | repo").unwrap();
         assert_eq!(
             Target::from_screen(None, "[ ! ] Action Required | Review | repo"),
-            Some(Target::Named("Review".into()))
+            Target::from_screen(None, "Review | repo")
         );
         assert_eq!(
             Target::from_screen(None, "[ ! ] Action Required | Review | UI | repo"),
-            Some(Target::Named("Review | UI".into()))
+            Some(Target::Named {
+                name: "Review | UI".into(),
+                folder: "repo".into()
+            })
         );
         assert_eq!(
             Target::from_screen(None, "[ . ] Action Required | Review | repo"),
-            Some(Target::Named("Review".into()))
+            Target::from_screen(None, "Review | repo")
         );
-        let cwd = std::path::Path::new("/repo");
         assert_eq!(target.lookup(&db, cwd), Some(first));
-        assert!(target
-            .lookup(&db, std::path::Path::new("/elsewhere"))
-            .is_none());
-        let second = add("second");
+        assert!(target.lookup(&db, Path::new("/elsewhere")).is_none());
+        let second = review(&db, dir.path(), "second", cwd);
         assert!(target.lookup(&db, cwd).is_none());
         let exact = Target::from_screen(Some("second"), "").unwrap();
         assert_eq!(exact.lookup(&db, cwd), Some(second));
+    }
+
+    #[test]
+    fn a_resumed_chat_needs_a_unique_folder_in_the_same_repository() {
+        use std::fs;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let repo = root.join("repo");
+        let work = root.join("work");
+        fs::create_dir_all(repo.join(".git/worktrees/work")).unwrap();
+        fs::create_dir(&work).unwrap();
+        fs::write(work.join(".git"), "gitdir: ../repo/.git/worktrees/work\n").unwrap();
+        let db = threads();
+        let add = |id: &str, cwd: &Path| review(&db, root, id, cwd);
+        let target = Target::from_screen(None, "Review | repo").unwrap();
+        let other = root.join("other/repo");
+        fs::create_dir_all(other.join(".git")).unwrap();
+        add("unrelated", &other);
+        assert_eq!(target.lookup(&db, &work), None);
+        let main = add("main", &repo);
+        assert_eq!(target.lookup(&db, &work), Some(main.clone()));
+        let different = Target::from_screen(None, "Review | docs").unwrap();
+        assert_ne!(target, different);
+        assert_eq!(different.lookup(&db, &work), None);
+        let docs = repo.join("docs");
+        fs::create_dir(&docs).unwrap();
+        let second = add("docs", &docs);
+        assert_eq!(target.lookup(&db, &work), Some(main));
+        assert_eq!(different.lookup(&db, &work), Some(second));
+        // A thread's folder in a title cannot redirect to a different rollout.
+        fs::write(
+            root.join("rollout-date-docs.jsonl"),
+            r#"{"payload":{"id":"other"}}"#,
+        )
+        .unwrap();
+        assert_eq!(different.lookup(&db, &work), None);
+        add("duplicate", &repo);
+        assert_eq!(target.lookup(&db, &work), None);
     }
 
     #[test]

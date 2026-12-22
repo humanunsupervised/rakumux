@@ -952,14 +952,12 @@ fn fixture_screen(name: &str) -> String {
 
 // Shared Codex threads are found through the app server's open files on Linux.
 #[cfg(target_os = "linux")]
-#[test]
-fn a_codex_async_question_keeps_the_shared_thread_and_accepts_a_guarded_reply() {
-    use session_core::api::ErrorCode;
-    use session_core::model::Lifecycle;
-    use std::fs;
-    use std::os::unix::fs::PermissionsExt;
+const REVIEW_THREAD: &str = "019a1b2c-3d4e-7f60-8a9b-0c1d2e3f4a5b";
 
-    let home = TestHome::new();
+#[cfg(target_os = "linux")]
+fn shared_codex(home: &TestHome, folder: &std::path::Path) -> (std::path::PathBuf, std::fs::File) {
+    use std::fs;
+
     let codex = home.dir.path().join("codex");
     fs::create_dir_all(codex.join("app-server-daemon")).unwrap();
     // This process plays the shared app server, holding the thread log
@@ -969,16 +967,18 @@ fn a_codex_async_question_keeps_the_shared_thread_and_accepts_a_guarded_reply() 
         serde_json::json!({"pid": std::process::id()}).to_string(),
     )
     .unwrap();
-    let path = codex.join("rollout-date-review.jsonl");
+    let path = codex.join(format!("rollout-date-{REVIEW_THREAD}.jsonl"));
+    let meta =
+        serde_json::json!({"type":"session_meta","payload":{"id":REVIEW_THREAD,"source":"vscode"}});
     fs::write(
         &path,
-        concat!(
-            "{\"type\":\"session_meta\",\"payload\":{\"id\":\"review\",\"source\":\"vscode\"}}\n",
+        format!("{meta}\n") + concat!(
             "{\"type\":\"event_msg\",\"payload\":{\"type\":\"user_message\",\"message\":\"Check docs\"}}\n",
+            "{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Checking now\"}]}}\n",
         ),
     )
     .unwrap();
-    let _open = fs::File::open(&path).unwrap();
+    let open = fs::File::open(&path).unwrap();
     let db = rusqlite::Connection::open(codex.join("state_5.sqlite")).unwrap();
     db.execute_batch(
         "CREATE TABLE threads (id TEXT, rollout_path TEXT, name TEXT, cwd TEXT,
@@ -986,11 +986,73 @@ fn a_codex_async_question_keeps_the_shared_thread_and_accepts_a_guarded_reply() 
     )
     .unwrap();
     db.execute(
-        "INSERT INTO threads VALUES ('review', ?1, 'Review', ?2, 'codex-tui', 'user', 0)",
-        [path.to_str().unwrap(), home.work.to_str().unwrap()],
+        "INSERT INTO threads VALUES (?1, ?2, 'Review', ?3, 'codex-tui', 'user', 0)",
+        [
+            REVIEW_THREAD,
+            path.to_str().unwrap(),
+            folder.to_str().unwrap(),
+        ],
     )
     .unwrap();
+    (codex, open)
+}
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_shared_codex_chat_resumed_from_a_linked_worktree_has_a_transcript() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = TestHome::new();
+    let repo = home.dir.path().join("repo");
+    let git_dir = repo.join(".git/worktrees/work");
+    fs::create_dir_all(&git_dir).unwrap();
+    fs::write(git_dir.join("commondir"), "../..\n").unwrap();
+    fs::write(
+        home.work.join(".git"),
+        "gitdir: ../repo/.git/worktrees/work\n",
+    )
+    .unwrap();
+    let (codex, _open) = shared_codex(&home, &repo);
+    let script = home.work.join("codex");
+    fs::write(
+        &script,
+        "#!/bin/bash\nprintf '\\033]0;Review | repo\\007'\nread -r -t 60\n",
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let (mut daemon, reg) = start_daemon_with(&home, &launcher(&home), &[("CODEX_HOME", &codex)]);
+    let mut client = TestClient::connect(&reg.socket);
+    client.hello(&reg.token);
+    let id = create(&mut client, &home, &["exec ./codex"]).id;
+    wait_session(&mut client, &id, "following the resumed thread", |s| {
+        s.user_prompt.as_deref() == Some("Check docs")
+    });
+    let response = client.request(&Request::SessionTranscript {
+        id,
+        after: None,
+        max_bytes: None,
+        subagents: false,
+    });
+    let Response::Transcript { transcript } = response else {
+        panic!("{response:?}");
+    };
+    assert_eq!(transcript.conversation_id, REVIEW_THREAD);
+    assert_eq!(transcript.messages.len(), 2);
+    assert_eq!(client.request(&Request::DaemonShutdown), Response::Ok);
+    assert_eq!(wait_exit(&mut daemon), Some(0));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_codex_async_question_keeps_the_shared_thread_and_accepts_a_guarded_reply() {
+    use session_core::api::ErrorCode;
+    use session_core::model::Lifecycle;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = TestHome::new();
+    let (codex, _open) = shared_codex(&home, &home.work);
     let script = home.work.join("codex");
     fs::write(
         home.work.join("working"),

@@ -33,8 +33,10 @@ Reference: <https://developers.openai.com/codex/hooks>.
 When Codex holds its own rollout open, Rakumux reads that file. With a shared server it looks
 up the thread reported by a hook or binding in Codex's local state database. On Linux, without
 a binding, the terminal title and folder must identify a single unarchived user thread created
-by the Codex TUI, and the shared server must have that rollout open. Duplicate titles in a
-folder are ambiguous. Give the chat a unique name or start Codex with `--no-daemon` on
+by the Codex TUI, and the shared server must have that rollout open. When a chat is resumed
+from another worktree, its original folder must match the folder in the terminal title and
+share the same Git directory with the launching worktree. Multiple matches are ambiguous.
+Give the chat a unique name or start Codex with `--no-daemon` on
 versions that support it.
 
 Pending async questions flash an Action Required prefix on the terminal title. Both
