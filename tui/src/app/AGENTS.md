@@ -103,7 +103,8 @@ new-session flow, and code boundaries.
 - `feed/`: Catchup (`FeedStore`: state only, entries newest first by `finished_at`,
   capped at 500, filtered via `open_sessions` (`sync_feed_open_sessions`) to currently open
   (`SessionStatus::Live`), non-heartbeat (`run_session().is_none()`) sessions. Each open question or
-  permission prompt in an online, non-private session gets its own `Card::Request`. Enter opens
+  permission prompt in a live, online, non-private session gets its own `Card::Request`,
+  including a heartbeat run or one of its children. Enter opens
   its session. Visiting a session marks turns read and leaves requests alone. In `latest_cards()`
   requests come first, followed by the latest turn per other `(machine, session_id)`,
   partitioned into `CatchupFilter::Unread` and `CatchupFilter::Read` via `read_keys` (a card

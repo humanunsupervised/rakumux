@@ -136,7 +136,9 @@ you're on Machines, the list returns to Status. Pinned sessions appear once, at 
 Press `f` to open **Catchup**. Each unanswered agent question or permission prompt
 has its own card, even when one agent asks several questions together. Press `Enter`
 on a request to open its session. Opening the session leaves the request in Catchup
-until you answer or dismiss the prompt. Other sessions show their latest turn.
+until you answer or dismiss the prompt. Catchup includes questions from heartbeat
+runs and sessions they start. Routine heartbeat updates stay in Heartbeats.
+Other sessions show their latest turn.
 Press `Esc` or `f` to return to the session list.
 
 `B` shows your **Heartbeats**: commands Rakumux runs on a clock, such as `claude

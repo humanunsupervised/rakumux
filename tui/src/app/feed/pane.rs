@@ -407,34 +407,32 @@ impl App {
         self.set_status(place);
     }
 
-    /// Keep Catchup restricted to currently open (`SessionStatus::Live`), non-heartbeat sessions.
+    /// Catchup skips routine heartbeat turns. A live agent waiting on the
+    /// user needs attention even if a heartbeat started its session.
     pub fn sync_feed_open_sessions(&mut self) {
-        let local_machine = self.feed.machine().to_owned();
+        let local_machine = self.feed.machine();
+        let mut open = std::collections::HashSet::new();
         let mut requests = Vec::new();
-        let open: std::collections::HashSet<(String, String)> = self
-            .list
-            .every_session()
-            .filter(|session| {
-                session.status == session_core::model::SessionStatus::Live
-                    && session.run_session().is_none()
-            })
-            .map(|session| {
-                let machine = session
-                    .machine
-                    .as_ref()
-                    .map(|m| m.name.clone())
-                    .unwrap_or_else(|| local_machine.clone());
-                let online = session.machine.as_ref().is_none_or(|peer| {
-                    self.online_peers
-                        .iter()
-                        .any(|key| matches!(key, MachineKey::Remote { id, .. } if *id == peer.id))
-                });
-                if online && !session.private {
-                    WaitingRequest::collect(session, &machine, &mut requests);
-                }
-                (machine, session.id.as_str().to_owned())
-            })
-            .collect();
+        for session in self.list.every_session() {
+            if session.status != session_core::model::SessionStatus::Live {
+                continue;
+            }
+            let machine = session
+                .machine
+                .as_ref()
+                .map_or(local_machine, |peer| peer.name.as_str());
+            if session.run_session().is_none() {
+                open.insert((machine.to_owned(), session.id.as_str().to_owned()));
+            }
+            let online = session.machine.as_ref().is_none_or(|peer| {
+                self.online_peers
+                    .iter()
+                    .any(|key| matches!(key, MachineKey::Remote { id, .. } if *id == peer.id))
+            });
+            if online && !session.private {
+                WaitingRequest::collect(session, machine, &mut requests);
+            }
+        }
         self.feed.set_open_sessions(open);
         self.feed.set_requests(requests);
         self.mark_feed_session_read();

@@ -727,7 +727,7 @@ async fn going_into_a_session_marks_its_catchup_cards_read() {
 }
 
 #[tokio::test]
-async fn catchup_only_shows_currently_open_non_heartbeat_sessions() {
+async fn catchup_limits_ordinary_turns_to_currently_open_non_heartbeat_sessions() {
     use session_core::heartbeat::{HeartbeatRunParent, HeartbeatRunRef};
     use session_core::ids::{HeartbeatId, SessionId};
     use session_core::model::SessionStatus;
@@ -781,6 +781,78 @@ async fn catchup_only_shows_currently_open_non_heartbeat_sessions() {
     });
     assert!(card_ids(&h.app.feed).is_empty());
     assert_eq!(h.app.feed.unread_count(), 0);
+}
+
+#[tokio::test]
+async fn catchup_opens_waiting_heartbeat_runs_and_their_children_but_skips_routine_turns() {
+    use super::Card;
+    use session_core::api::SessionEvent;
+    use session_core::heartbeat::{HeartbeatRunParent, HeartbeatRunRef};
+    use session_core::ids::HeartbeatId;
+    use session_core::model::{Lifecycle, QuestionPreview, SessionStatus};
+
+    let heartbeat = HeartbeatId::from_string("01J000000000000000000000HB");
+    let mut run = view("RUN", "nightly", 20);
+    run.heartbeat = Some(HeartbeatRunRef {
+        heartbeat: heartbeat.clone(),
+        run: 1,
+    });
+    run.lifecycle = Lifecycle::Blocked;
+    let mut child = view("CHILD", "helper", 10);
+    child.heartbeat_run = Some(HeartbeatRunParent {
+        heartbeat,
+        run: 1,
+        session: run.id.clone(),
+    });
+    child.lifecycle = Lifecycle::Working;
+    child
+        .terminal
+        .as_mut()
+        .unwrap()
+        .questions
+        .push(QuestionPreview {
+            call_id: "request".into(),
+            index: 0,
+            question: "Which branch?".into(),
+            asynchronous: true,
+        });
+    let (mut h, account) = feed_harness_with(
+        FakeAccount::with_feed(),
+        SessionLayout::Sidebar,
+        vec![run.clone(), child.clone()],
+    );
+    account.queue_feed(page(
+        1,
+        1,
+        vec![
+            entry("ER", "RUN", 4_000, Some(3)),
+            entry("EC", "CHILD", 2_000, Some(2)),
+        ],
+        false,
+    ));
+    show_feed(&mut h).await;
+    assert_eq!(h.app.feed.unread_count(), 2);
+    assert!(h
+        .app
+        .feed
+        .cards()
+        .iter()
+        .all(|c| matches!(c, Card::Request(_))));
+    assert!(matches!(h.app.feed.selected_card(), Some(Card::Request(q)) if q.session_id == "RUN"));
+    draw(&mut h);
+    h.press(KeyCode::Enter).await;
+    assert_eq!(h.selected().as_deref(), Some("RUN"));
+    assert_eq!(h.app.focus, Focus::Session);
+    assert_eq!(h.app.feed.unread_count(), 2);
+    run.lifecycle = Lifecycle::Working;
+    h.event("RUN", SessionEvent::Updated { session: run });
+    assert_eq!(h.app.feed.unread_count(), 1);
+    assert!(
+        matches!(h.app.feed.selected_card(), Some(Card::Request(q)) if q.question == "Which branch?")
+    );
+    child.status = SessionStatus::Exited;
+    h.event("CHILD", SessionEvent::Updated { session: child });
+    assert!(h.app.feed.latest_cards().is_empty());
 }
 
 #[tokio::test]
