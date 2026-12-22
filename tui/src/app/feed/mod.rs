@@ -63,11 +63,78 @@ pub enum TurnState {
     Unavailable,
 }
 
+/// A live question or permission prompt, derived locally from the daemon.
+/// It can precede the very first feed entry and never goes into the reply queue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaitingRequest {
+    key: String,
+    machine: String,
+    session_id: String,
+    session_name: String,
+    agent: String,
+    pub at: i64,
+    pub question: String,
+    pub detail: Option<String>,
+}
+
+impl WaitingRequest {
+    fn collect(session: &session_core::model::SessionView, machine: &str, out: &mut Vec<Self>) {
+        let blocked = session.lifecycle == session_core::model::Lifecycle::Blocked;
+        let Some(terminal) = session.terminal.as_ref() else {
+            return;
+        };
+        let chat = session
+            .agent_turn
+            .as_ref()
+            .and_then(|turn| turn.conversation_id.as_deref())
+            .unwrap_or_default();
+        let mut add = |key: String, question: &str, detail: Option<&str>| {
+            out.push(Self {
+                key: format!("request:{}:{chat}:{key}", session.id),
+                machine: machine.to_owned(),
+                session_id: session.id.to_string(),
+                session_name: session.name.clone(),
+                agent: session
+                    .agent
+                    .as_ref()
+                    .map(|a| a.kind.clone())
+                    .or_else(|| terminal.foreground_process.clone())
+                    .unwrap_or_default(),
+                at: session.last_message_at.unwrap_or(session.last_active_at),
+                question: plain(question),
+                detail: detail.map(plain),
+            });
+        };
+        if let Some(choice) = terminal.choice.as_ref().filter(|_| blocked) {
+            add(
+                format!("choice:{}", choice.key),
+                &choice.question,
+                choice.detail.as_deref().or(choice.title.as_deref()),
+            );
+        } else if blocked && terminal.questions.iter().all(|q| q.asynchronous) {
+            let turn = session.agent_turn.as_ref().map_or(0, |turn| turn.id);
+            add(
+                format!("terminal:{turn}"),
+                "Review the prompt in the terminal.",
+                None,
+            );
+        }
+        for q in &terminal.questions {
+            add(
+                format!("question:{}:{}", q.call_id, q.index),
+                &q.question,
+                None,
+            );
+        }
+    }
+}
+
 /// One card of the feed: a finished turn (its prompt, when known, and its
 /// answer), or a prompt still waiting for its answer. A prompt's card
 /// becomes its answer's when that arrives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Card<'a> {
+    Request(&'a WaitingRequest),
     Entry(&'a FeedEntry),
     Open(&'a OpenTurn),
 }
@@ -78,6 +145,7 @@ impl<'a> Card<'a> {
         match self {
             Card::Entry(entry) => entry.id.clone(),
             Card::Open(open) => format!("open:{}", open.prompt.id),
+            Card::Request(request) => request.key.clone(),
         }
     }
 
@@ -87,13 +155,14 @@ impl<'a> Card<'a> {
         match self {
             Card::Entry(entry) => entry.finished_at,
             Card::Open(open) => open.prompt.at.unwrap_or(i64::MAX),
+            Card::Request(request) => request.at.saturating_mul(1000),
         }
     }
 
     pub fn entry(&self) -> Option<&'a FeedEntry> {
         match self {
             Card::Entry(entry) => Some(entry),
-            Card::Open(_) => None,
+            Card::Open(_) | Card::Request(_) => None,
         }
     }
 
@@ -101,6 +170,7 @@ impl<'a> Card<'a> {
         match self {
             Card::Entry(entry) => entry.prompt.as_ref(),
             Card::Open(open) => Some(&open.prompt),
+            Card::Request(_) => None,
         }
     }
 
@@ -108,6 +178,7 @@ impl<'a> Card<'a> {
         match self {
             Card::Entry(entry) => &entry.machine,
             Card::Open(open) => &open.machine,
+            Card::Request(request) => &request.machine,
         }
     }
 
@@ -115,6 +186,7 @@ impl<'a> Card<'a> {
         match self {
             Card::Entry(entry) => &entry.session_id,
             Card::Open(open) => &open.session_id,
+            Card::Request(request) => &request.session_id,
         }
     }
 
@@ -122,6 +194,7 @@ impl<'a> Card<'a> {
         match self {
             Card::Entry(entry) => &entry.session_name,
             Card::Open(open) => &open.session_name,
+            Card::Request(request) => &request.session_name,
         }
     }
 
@@ -129,6 +202,7 @@ impl<'a> Card<'a> {
         match self {
             Card::Entry(entry) => &entry.agent,
             Card::Open(open) => &open.agent,
+            Card::Request(request) => &request.agent,
         }
     }
 
@@ -137,6 +211,7 @@ impl<'a> Card<'a> {
         match self {
             Card::Entry(entry) => entry.folder.as_deref(),
             Card::Open(open) => open.folder.as_deref(),
+            Card::Request(_) => None,
         }
     }
 
@@ -145,6 +220,7 @@ impl<'a> Card<'a> {
         match self {
             Card::Entry(entry) => entry.branch.as_deref(),
             Card::Open(open) => open.branch.as_deref(),
+            Card::Request(_) => None,
         }
     }
 }
@@ -207,6 +283,7 @@ pub struct FeedStore {
     entries: Vec<FeedEntry>,
     /// Prompts still waiting for their answers, as the service last said.
     open: Vec<OpenTurn>,
+    requests: Vec<WaitingRequest>,
     /// Replies written back to entries, by when they were written.
     replies: Vec<FeedReply>,
     /// `None` until the service first answered.
@@ -266,6 +343,7 @@ impl FeedStore {
             machine,
             entries: Vec::new(),
             open: Vec::new(),
+            requests: Vec::new(),
             replies: Vec::new(),
             status: None,
             generation: None,
@@ -306,14 +384,41 @@ impl FeedStore {
     /// Entries that arrived since the feed was last on screen: finished in
     /// this window's run and never shown, belonging to currently open non-heartbeat sessions.
     pub fn unseen(&self) -> usize {
-        self.entries
+        let requests = self
+            .requests
             .iter()
-            .filter(|entry| {
-                entry.finished_at > self.since
-                    && !self.seen.contains(&entry.id)
-                    && self.allows_session(&entry.machine, &entry.session_id)
-            })
-            .count()
+            .filter(|request| !self.read_keys.contains(&request.key))
+            .count();
+        requests
+            + self
+                .entries
+                .iter()
+                .filter(|entry| {
+                    !self
+                        .requests
+                        .iter()
+                        .any(|r| r.machine == entry.machine && r.session_id == entry.session_id)
+                        && entry.finished_at > self.since
+                        && !self.seen.contains(&entry.id)
+                        && self.allows_session(&entry.machine, &entry.session_id)
+                })
+                .count()
+    }
+
+    fn set_requests(&mut self, mut requests: Vec<WaitingRequest>) {
+        // A working agent's next tool call must not re-order its open requests.
+        for request in &mut requests {
+            if let Some(previous) = self.requests.iter().find(|old| old.key == request.key) {
+                request.at = previous.at;
+            }
+        }
+        requests.sort_by_key(|q| Reverse(q.at));
+        if requests == self.requests {
+            return;
+        }
+        let index = self.selected_index();
+        self.requests = requests;
+        self.reconcile_selection_after_move(index);
     }
 
     /// Restrict Catchup cards, working state, and unseen counts to currently open
@@ -426,11 +531,16 @@ impl FeedStore {
         cards
     }
 
-    /// At most one Catchup card per currently open non-heartbeat session: the newest
-    /// turn or open prompt for each allowed `(machine, session_id)` pair, newest first.
+    /// Each waiting item gets its own card before ordinary turns, with no
+    /// redundant working or older turn card from the same session.
     pub fn latest_cards(&self) -> Vec<Card<'_>> {
         let mut seen_sessions: HashSet<(&str, &str)> = HashSet::new();
         let mut latest = Vec::new();
+        for request in &self.requests {
+            let card = Card::Request(request);
+            seen_sessions.insert((card.machine(), card.session_id()));
+            latest.push(card);
+        }
         for card in self.all_cards() {
             if !self.allows_session(card.machine(), card.session_id()) {
                 continue;
@@ -452,7 +562,7 @@ impl FeedStore {
         if self.filter != filter {
             self.filter = filter;
             self.selected = None;
-            self.scroll_to_bottom();
+            self.reset_scroll();
             self.reading = false;
         }
     }
@@ -547,10 +657,10 @@ impl FeedStore {
     }
 
     fn reconcile_selection_after_move(&mut self, before_index: Option<usize>) {
-        self.scroll_to_bottom();
         let deck = self.cards();
         if deck.is_empty() {
             self.selected = None;
+            self.reset_scroll();
             return;
         }
         if let Some(current) = &self.selected {
@@ -560,6 +670,7 @@ impl FeedStore {
         }
         let next_idx = before_index.unwrap_or(0).min(deck.len() - 1);
         self.selected = Some(deck[next_idx].key());
+        self.reset_scroll();
     }
 
     /// The cards shown in the active Catchup deck (`Unread` or `Read`), deduplicated to
@@ -571,7 +682,7 @@ impl FeedStore {
             .into_iter()
             .filter(|card| self.read_keys.contains(&card.key()) == want_read)
             .collect();
-        cards.truncate(self.visible_limit);
+        cards.truncate(self.visible_limit + self.requests.len());
         cards
     }
 
@@ -590,7 +701,8 @@ impl FeedStore {
         if shown > 0 && selected.saturating_add(LOAD_AHEAD) < shown {
             return None;
         }
-        while deck_total > self.visible_limit
+        while self.visible_limit < MAX_LOADED_ENTRIES
+            && deck_total > self.visible_limit
             && selected.saturating_add(LOAD_AHEAD) >= self.visible_limit
         {
             self.visible_limit = (self.visible_limit + PAGE_SIZE).min(MAX_LOADED_ENTRIES);
@@ -656,7 +768,7 @@ impl FeedStore {
             self.entries.clear();
             self.open.clear();
             self.replies.clear();
-            self.scroll_to_bottom();
+            self.reset_scroll();
             self.visible_limit = PAGE_SIZE;
             self.has_older = page.has_older;
             self.fetched_older = false;
@@ -767,6 +879,7 @@ impl FeedStore {
             return None;
         }
         match card {
+            Card::Request(_) => None,
             Card::Entry(entry) => self
                 .can_reply(entry)
                 .then(|| ReplyTo::Entry(entry.id.clone())),
@@ -870,9 +983,9 @@ impl FeedStore {
         };
         let key = cards[index.min(last)].key();
         if self.selected.as_ref() != Some(&key) {
-            self.scroll_to_bottom();
+            self.selected = Some(key);
+            self.reset_scroll();
         }
-        self.selected = Some(key);
     }
 
     /// Move the selection `delta` entries, stopping at either end.
@@ -886,9 +999,13 @@ impl FeedStore {
         self.max_scroll.set(Some(max));
     }
 
-    /// Anchor the active card at its bottom (`0` rows up from the bottom).
-    pub fn scroll_to_bottom(&mut self) {
-        self.scroll = 0;
+    /// Read a request from the question at the top. For a turn show its latest response.
+    pub fn reset_scroll(&mut self) {
+        self.scroll = if matches!(self.selected_card(), Some(Card::Request(_))) {
+            usize::MAX
+        } else {
+            0
+        };
         self.max_scroll.set(None);
     }
 

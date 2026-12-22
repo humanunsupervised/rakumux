@@ -323,6 +323,15 @@ fn parse_base(url: &str) -> io::Result<(bool, String, u16)> {
     Ok((tls, host, port))
 }
 
+/// A Sprite wakes when its URL is visited. Leave those connections on
+/// demand while monitoring the paired development machines.
+pub(super) fn follow_when_listed(url: &str) -> bool {
+    parse_base(url).is_ok_and(|(_, host, _)| {
+        let host = host.trim_end_matches('.').to_ascii_lowercase();
+        !host.ends_with(".sprites.app") && !host.ends_with(".sprites.dev")
+    })
+}
+
 /// Check a machine URL without connecting.
 pub fn check_url(url: &str) -> io::Result<()> {
     parse_base(url).map(|_| ())

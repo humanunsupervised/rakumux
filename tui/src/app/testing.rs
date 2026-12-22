@@ -73,6 +73,7 @@ pub fn view(id: &str, name: &str, last_active_at: i64) -> SessionView {
             controlled: false,
             alternate_screen: false,
             choice: None,
+            questions: Vec::new(),
         }),
         machine: None,
         heartbeat: None,
@@ -680,6 +681,7 @@ impl SessionApi for FakeApi {
         if !state.all_unsupported {
             capabilities.extend([
                 session_core::api::CAPABILITY_SESSIONS_ALL,
+                session_core::api::CAPABILITY_MACHINES,
                 session_core::api::CAPABILITY_TERMINAL_PANE,
                 session_core::api::CAPABILITY_WORKING_DIRECTORY,
                 session_core::api::CAPABILITY_AGENT_OUTPUT,

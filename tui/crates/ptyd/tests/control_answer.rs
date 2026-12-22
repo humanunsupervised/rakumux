@@ -510,6 +510,15 @@ fn answer(question: &str, choices: &[&str], text: Option<&str>) -> QuestionAnswe
 #[test]
 fn three_questions_are_answered_through_the_dialog_and_its_result_read() {
     let claude = Claude::asking(vec![COLOUR, FRUITS, PET], None);
+    let questions = claude.h.get(&claude.id).terminal.unwrap().questions;
+    assert_eq!(
+        questions
+            .iter()
+            .map(|q| q.question.as_str())
+            .collect::<Vec<_>>(),
+        [COLOUR.question, FRUITS.question, PET.question]
+    );
+    assert_eq!((&*questions[1].call_id, questions[1].index), ("toolu_1", 1));
     let answered = claude.answer(
         "toolu_1",
         vec![
@@ -519,6 +528,13 @@ fn three_questions_are_answered_through_the_dialog_and_its_result_read() {
         ],
     );
     assert_eq!(answered, Response::Ok);
+    assert!(claude
+        .h
+        .get(&claude.id)
+        .terminal
+        .unwrap()
+        .questions
+        .is_empty());
     let stand = claude.stand.lock().unwrap();
     assert!(stand.closed);
     assert_eq!(

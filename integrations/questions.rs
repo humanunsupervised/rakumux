@@ -41,12 +41,15 @@
 use super::LogAgent;
 use serde_json::Value;
 use session_core::api::{QuestionAnswer, MAX_ANSWER_TEXT_CHARS};
+use session_core::model::QuestionPreview;
 use std::collections::VecDeque;
 
 #[path = "antigravity/questions.rs"]
 mod antigravity;
 #[path = "claude-code/questions.rs"]
 mod claude;
+#[path = "codex/questions.rs"]
+mod codex;
 #[path = "copilot/questions.rs"]
 mod copilot;
 #[path = "droid/questions.rs"]
@@ -147,12 +150,17 @@ const MAX_ANSWERED: usize = 8;
 pub struct Asked {
     open: Option<OpenQuestion>,
     answered: VecDeque<String>,
+    codex: codex::Pending,
 }
 
 impl Asked {
     /// Note what `entry` of `agent`'s log says.
     pub fn note(&mut self, agent: LogAgent, entry: &Value) {
-        self.apply(logged(agent, entry));
+        if matches!(agent, LogAgent::Codex) {
+            self.codex.note(entry);
+        } else {
+            self.apply(logged(agent, entry));
+        }
     }
 
     /// Note what a conversation's log (or OpenCode's database) says, in order.
@@ -183,6 +191,21 @@ impl Asked {
     /// The log followed is another conversation's now: no question of it is open.
     pub fn switched(&mut self) {
         self.open = None;
+        self.codex = codex::Pending::default();
+    }
+
+    /// Preview a blocking dialog only while it is on screen. Codex also
+    /// has independent questions it can leave open while working.
+    pub fn previews(&self, blocked: bool) -> Vec<QuestionPreview> {
+        if let Some(open) = self.open().filter(|_| blocked) {
+            return open
+                .questions
+                .iter()
+                .enumerate()
+                .map(|(index, q)| preview(&open.call_id, index, &q.question, false))
+                .collect();
+        }
+        self.codex.previews(blocked)
     }
 
     /// The newest question asked without a result yet.
@@ -193,6 +216,20 @@ impl Asked {
     /// Whether the log showed the result of question call `call_id` lately.
     pub fn answered(&self, call_id: &str) -> bool {
         self.answered.iter().any(|answered| answered == call_id)
+    }
+}
+
+fn preview(call_id: &str, index: usize, question: &str, asynchronous: bool) -> QuestionPreview {
+    QuestionPreview {
+        asynchronous,
+        call_id: call_id.to_owned(),
+        index,
+        question: question
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control() || *c == '\n')
+            .take(session_core::model::MAX_CHOICE_DETAIL_CHARS)
+            .collect(),
     }
 }
 

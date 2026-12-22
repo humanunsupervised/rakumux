@@ -166,7 +166,7 @@ impl App {
             self.feed.reading = false;
             if tab == LeftTab::Inbox {
                 self.sync_feed_open_sessions();
-                self.feed.scroll_to_bottom();
+                self.feed.reset_scroll();
             }
             self.hovered_row = None;
         }

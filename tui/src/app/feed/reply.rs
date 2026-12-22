@@ -33,24 +33,27 @@ impl App {
             self.set_status("Select a reply to answer.");
             return;
         };
-        if let Card::Entry(entry) = card {
-            if entry.seq.is_none() {
-                self.set_status("It's still being sent; answer it in a moment.");
+        let shown = match card {
+            Card::Request(_) => {
+                self.go_into_feed_session();
                 return;
             }
-            if entry.conversation_id.is_none() {
-                self.set_status("Its agent's chat isn't known, so it can't be answered.");
-                return;
+            Card::Entry(entry) => {
+                if entry.seq.is_none() {
+                    self.set_status("It's still being sent; answer it in a moment.");
+                    return;
+                }
+                if entry.conversation_id.is_none() {
+                    self.set_status("Its agent's chat isn't known, so it can't be answered.");
+                    return;
+                }
+                &entry.text
             }
-        }
+            Card::Open(open) => &open.prompt.text,
+        };
         let Some(to) = self.feed.reply_to(card) else {
             self.set_status("Only a session's newest message can be answered: reply to that one.");
             return;
-        };
-        // What the card shows: the answer, or the prompt still waiting for one.
-        let shown = match card {
-            Card::Entry(entry) => &entry.text,
-            Card::Open(open) => &open.prompt.text,
         };
         let answering = super::plain(shown)
             .lines()

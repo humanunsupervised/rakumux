@@ -88,7 +88,8 @@ new-session flow, and code boundaries.
   rows (`PickerRow::Suggestion`): `↑`/`↓` choose, Tab or `→` completes, Enter adds, a click
   completes.
 - `grouping.rs`: the list tabs, pure derivations over `SessionView` (no drawing). `Grouping`
-  (Workspaces, Status, Agent: `ALL` is the top row's order; `Folder`, the folders' grouping,
+  (`tabs` orders Workspaces, Status, Agent and, when another daemon is connected, Machines.
+  `MachineKey` uses the local machine or a peer's id and name. `Folder`, the folders' grouping,
   is no tab, only the session tab bar's order; `step` for ←/→, no wrap; the
   default, where every start opens, is Status), `AppKey::of` (agent kind, else a
   non-shell foreground program while live, else a non-shell `launch.argv[0]`, else `shell`;
@@ -97,12 +98,14 @@ new-session flow, and code boundaries.
   status marks, `components::format::status_glyph`: waiting for you, unread (a `done` turn not yet looked at),
   working, waiting for response by activity phase, running, exited, dead, unknown, done (`idle`);
   display order = enum order; `saved_name` keeps the old `status:done`/`status:idle` keys), `Section`
-  (an app, a status, or a workspace) and `sort_sections` (agents first, then programs, then `shell`, by name).
+  (an app, a status, a workspace or a machine) and `sort_sections` (agents first, then programs, then `shell`, by name).
   `is_shell` is the one shell list (`format.rs` uses it too).
 - `feed/`: Catchup (`FeedStore`: state only, entries newest first by `finished_at`,
   capped at 500, filtered via `open_sessions` (`sync_feed_open_sessions`) to currently open
-  (`SessionStatus::Live`), non-heartbeat (`run_session().is_none()`) sessions, deduplicated to the
-  latest card per `(machine, session_id)` in `latest_cards()`,
+  (`SessionStatus::Live`), non-heartbeat (`run_session().is_none()`) sessions. Each open question or
+  permission prompt in an online, non-private session gets its own `Card::Request`. Enter opens
+  its session. Visiting a session marks turns read and leaves requests alone. In `latest_cards()`
+  requests come first, followed by the latest turn per other `(machine, session_id)`,
   partitioned into `CatchupFilter::Unread` and `CatchupFilter::Read` via `read_keys` (a card
   marked read, or one of the session the user is in: `mark_feed_session_read` in session mode, on
   going in and after every event, so a turn that finishes while they're in it is read too),
@@ -167,7 +170,7 @@ new-session flow, and code boundaries.
   this window's; a text filter shows every section open), and ends with "+ New session". Pinned
   sessions always appear at the top of every tab in a collapsible `Pin` section (`Section::Pin`,
   `★ Pin`), in one order of their own (`pinned()`, `section_order["pinned"]`, `PINNED_ORDER`), and
-  are omitted from their workspace, status, or agent section below (dropping empty regular
+  are omitted from their workspace, status, agent or machine section below (dropping empty regular
   sections). Under Workspaces and
   Agent `in_section_order` sorts a section's sessions by status and `push_sessions` adds a selectable `ListRow::StatusHeader` (`Selection::StatusHeader`) before each status; `J`/`K` and drags stay inside it.
   The order never changes by itself: sessions follow the user's order

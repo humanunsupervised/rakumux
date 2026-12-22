@@ -1839,3 +1839,140 @@ async fn cards_show_ten_lines_of_an_answer_and_expand_to_show_all_they_say() {
         "{second:#?}"
     );
 }
+
+#[tokio::test]
+async fn catchup_shows_each_request_before_turns_and_opens_the_asking_session() {
+    use super::Card;
+    use session_core::api::SessionEvent;
+    use session_core::model::{Lifecycle, QuestionPreview};
+
+    let mut asking = view("B", "build", 10);
+    asking.lifecycle = Lifecycle::Working;
+    asking.terminal.as_mut().unwrap().questions = ["Which machine?", "Which folder?"]
+        .iter()
+        .enumerate()
+        .map(|(index, question)| QuestionPreview {
+            call_id: "call".into(),
+            index,
+            question: question.to_string(),
+            asynchronous: true,
+        })
+        .collect();
+    let (mut h, account) = feed_harness_with(
+        FakeAccount::with_feed(),
+        SessionLayout::Sidebar,
+        vec![view("A", "another", 12), asking.clone()],
+    );
+    account.queue_feed(page(
+        1,
+        1,
+        vec![
+            entry("EB", "B", 2_000, Some(2)),
+            entry("EA", "A", 1_000, Some(1)),
+        ],
+        false,
+    ));
+    show_feed(&mut h).await;
+    assert_eq!(h.app.feed.unread_count(), 3);
+    let cards = h.app.feed.cards();
+    assert!(matches!(cards[0], Card::Request(q) if q.question == "Which machine?"));
+    assert!(matches!(cards[1], Card::Request(q) if q.question == "Which folder?"));
+    assert_eq!(cards[2].key(), "EA");
+    assert_ne!(cards[0].key(), cards[1].key());
+    assert!(h.app.feed.reply_to(cards[0]).is_none());
+    assert_eq!(h.app.feed.scroll, usize::MAX);
+    h.press(KeyCode::Char('d')).await;
+    assert_eq!(h.app.feed.unread_count(), 2);
+    assert_eq!(h.app.feed.read_count(), 1);
+    draw(&mut h);
+    h.press(KeyCode::Enter).await;
+    assert_eq!(h.selected().as_deref(), Some("B"));
+    assert_eq!(h.app.focus, Focus::Session);
+    // Just visiting doesn't resolve an item. An update from the daemon does.
+    assert_eq!(h.app.feed.unread_count(), 2);
+    asking.terminal.as_mut().unwrap().questions.pop();
+    h.event(
+        "B",
+        SessionEvent::Updated {
+            session: asking.clone(),
+        },
+    );
+    assert_eq!(h.app.feed.unread_count(), 1);
+    assert_eq!(h.app.feed.read_count(), 1);
+    asking.terminal.as_mut().unwrap().questions.clear();
+    h.event("B", SessionEvent::Updated { session: asking });
+    assert_eq!(
+        h.app
+            .feed
+            .latest_cards()
+            .iter()
+            .map(Card::key)
+            .collect::<Vec<_>>(),
+        ["EB", "EA"]
+    );
+}
+
+#[tokio::test]
+async fn catchup_offers_the_blocking_choice_without_an_entry_or_inline_send() {
+    use super::Card;
+    use session_core::api::SessionEvent;
+    use session_core::model::{ChoicePrompt, Lifecycle};
+
+    let mut asking = view("A", "approval", 10);
+    asking.lifecycle = Lifecycle::Blocked;
+    asking.terminal.as_mut().unwrap().choice = Some(ChoicePrompt {
+        key: "allow".into(),
+        title: Some("Bash".into()),
+        detail: Some("npm test".into()),
+        question: "Proceed?".into(),
+        options: Vec::new(),
+    });
+    let mut private = asking.clone();
+    private.private = true;
+    private.id = session_core::ids::SessionId::from_string("PRIVATE");
+    let (mut h, account) = feed_harness_with(
+        FakeAccount::with_feed(),
+        SessionLayout::Sidebar,
+        vec![asking.clone(), private],
+    );
+    account.queue_feed(page(1, 1, Vec::new(), false));
+    show_feed(&mut h).await;
+    assert_eq!(h.app.feed.unread_count(), 1);
+    assert!(
+        matches!(h.app.feed.selected_card(), Some(Card::Request(q)) if q.question == "Proceed?" && q.detail.as_deref() == Some("npm test"))
+    );
+    draw(&mut h);
+    assert!(!h.app.hits.iter().any(|(_, hit)| *hit == Hit::FeedReply));
+    asking
+        .terminal
+        .as_mut()
+        .unwrap()
+        .questions
+        .push(session_core::model::QuestionPreview {
+            call_id: "earlier".into(),
+            index: 0,
+            question: "Which branch?".into(),
+            asynchronous: true,
+        });
+    h.event(
+        "A",
+        SessionEvent::Updated {
+            session: asking.clone(),
+        },
+    );
+    assert_eq!(h.app.feed.unread_count(), 2);
+    asking.terminal.as_mut().unwrap().questions.clear();
+    asking.terminal.as_mut().unwrap().choice = None;
+    h.event(
+        "A",
+        SessionEvent::Updated {
+            session: asking.clone(),
+        },
+    );
+    assert!(
+        matches!(h.app.feed.selected_card(), Some(Card::Request(q)) if q.question.contains("terminal"))
+    );
+    asking.lifecycle = Lifecycle::Working;
+    h.event("A", SessionEvent::Updated { session: asking });
+    assert_eq!(h.app.feed.unread_count(), 0);
+}

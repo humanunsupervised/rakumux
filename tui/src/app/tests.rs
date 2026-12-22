@@ -6066,6 +6066,69 @@ async fn click_sprite_in_picker_or_cancel_outside_without_creating() {
     assert_eq!(h.fake.creates()[0].machine, Some(machine));
 }
 
+#[tokio::test]
+async fn machines_follow_connected_peers_not_the_filtered_list_or_cached_sessions() {
+    use grouping::{Grouping, MachineKey, Section};
+    use session_core::model::{MachineRef, MachineState};
+
+    let mut h = harness(vec![view("A", "local", 1)]);
+    let machine = connect_fake_sprite(&mut h);
+    h.app.show_tab(Grouping::App);
+    h.app.switch_tab(1);
+    assert_eq!(h.app.list.grouping(), Grouping::App);
+    draw(&mut h);
+    assert!(hit_at(&h, Hit::ListTab(Grouping::Machine)).is_none());
+
+    // A connected host counts even before its first session.
+    h.app.refresh_machines();
+    h.app.process_pending();
+    h.app.switch_tab(1);
+    assert_eq!(h.app.list.grouping(), Grouping::Machine);
+    assert_eq!(h.app.picker_sections(Grouping::Machine).len(), 2);
+    draw(&mut h);
+    assert!(hit_at(&h, Hit::ListTab(Grouping::Machine)).is_some());
+    let peer = Section::Machine(MachineKey::Remote {
+        id: machine.clone(),
+        name: "rakumux".into(),
+    });
+    let mut remote = view("B", "remote", 2);
+    remote.machine = Some(MachineRef {
+        id: machine,
+        name: "rakumux".into(),
+        scope: "/remote".into(),
+    });
+    let mut pinned = remote.clone();
+    pinned.id = id("P");
+    pinned.pinned = true;
+    h.app.list.upsert(remote);
+    h.app.list.upsert(pinned);
+    let rows = visible_ids(&h);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0], "P");
+    assert_eq!(h.app.list.header_section_counts(&peer), (1, 1));
+    assert_eq!(peer.key(), "machine:M1");
+    h.app.show_sections(Grouping::Machine, vec![peer.clone()]);
+    assert_eq!(visible_ids(&h), ["P", "B"]);
+    assert_eq!(h.app.filter_label(), "rakumux");
+    h.app.show_tab(Grouping::Status);
+    assert_eq!(visible_ids(&h).len(), 3);
+    h.app.show_tab(Grouping::Machine);
+    assert_eq!(h.app.list.section_filter(Grouping::Machine), [peer]);
+    h.app.open_tab_picker();
+    assert!(
+        matches!(&h.app.mode, AppMode::Sections(picker) if picker.grouping == Grouping::Machine)
+    );
+    // A cached remote row alone must not keep the tab or picker around.
+    h.fake.state.lock().unwrap().machines[0].state = MachineState::Unreachable;
+    h.app.on_tick(Instant::now() + Duration::from_secs(12));
+    h.app.process_pending();
+    assert!(matches!(h.app.mode, AppMode::Normal));
+    assert_eq!(h.app.list.grouping(), Grouping::Status);
+    assert!(!h.app.grouping_tabs().contains(&Grouping::Machine));
+    assert!(h.app.list.section_filter(Grouping::Machine).is_empty());
+    assert_eq!(visible_ids(&h).len(), 3);
+}
+
 fn connect_fake_sprite(h: &mut Harness) -> session_core::ids::MachineId {
     let home = h
         .app
@@ -6307,7 +6370,7 @@ async fn pinned_sessions_appear_in_pin_section_at_top_of_every_tab_and_can_reord
         view("C", "c", 30),
     ]);
     // Every tab shows Pin at the very top with A, B, R and without repeating them below.
-    for grouping in Grouping::ALL {
+    for &grouping in Grouping::tabs(false) {
         h.app.show_tab(grouping);
         assert_eq!(visible_ids(&h), ["A", "B", "R", "C"], "{grouping:?}");
         let headers: Vec<String> = h

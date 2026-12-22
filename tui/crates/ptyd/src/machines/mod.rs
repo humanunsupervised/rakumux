@@ -273,13 +273,27 @@ impl Machines {
             .ok_or_else(|| ApiError::new(ErrorCode::Internal, "the machine was not saved"))
     }
 
+    /// Follow directly paired listeners while their machine list is in use.
+    /// Even a peer with no saved sessions needs an event stream for its first
+    /// session. Sleeping Sprites stay on demand.
     pub fn list(&self) -> Vec<MachineView> {
-        let state = lock(&self.shared.state);
-        state
-            .records
-            .iter()
-            .map(|record| machine_view(record, state.live.get(&record.id)))
-            .collect()
+        let mut machines: Vec<_> = {
+            let state = lock(&self.shared.state);
+            state
+                .records
+                .iter()
+                .map(|record| machine_view(record, state.live.get(&record.id)))
+                .collect()
+        };
+        for machine in &mut machines {
+            if pipe::follow_when_listed(&machine.url) {
+                self.ensure_watch(&machine.id);
+                if machine.state == MachineState::Idle {
+                    machine.state = MachineState::Connecting;
+                }
+            }
+        }
+        machines
     }
 
     fn view(&self, id: &MachineId) -> Option<MachineView> {
@@ -1411,6 +1425,27 @@ mod tests {
         }
         drop(state);
         machines
+    }
+
+    #[test]
+    fn listing_empty_peers_follows_direct_machines_without_waking_sprites() {
+        assert!(pipe::follow_when_listed("https://work.example:443"));
+        assert!(!pipe::follow_when_listed("https://a.Sprites.app:443/"));
+        let home = tempfile::tempdir().unwrap();
+        let machines = machines(home.path());
+        {
+            let mut state = lock(&machines.shared.state);
+            state.records[0].url = "http://127.0.0.1:7337".into();
+            state.records[1].url = "https://b.sprites.app".into();
+            // Keep the test offline with the direct event reader already starting.
+            state.live.entry(a()).or_default().watching = true;
+        }
+        let views = machines.list();
+        assert_eq!(views[0].state, MachineState::Connecting);
+        assert_eq!(views[1].state, MachineState::Idle);
+        let state = lock(&machines.shared.state);
+        assert!(state.live[&a()].last_used.is_some());
+        assert!(!state.live.contains_key(&b()));
     }
 
     fn a() -> MachineId {

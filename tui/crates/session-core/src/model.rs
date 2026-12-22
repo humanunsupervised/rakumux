@@ -467,6 +467,22 @@ pub struct TerminalView {
     /// prompts for permission and its plan to approve. Absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub choice: Option<ChoicePrompt>,
+    /// Unanswered questions in this terminal's current agent conversation.
+    /// A Codex question may still be open while its agent works.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub questions: Vec<QuestionPreview>,
+}
+
+/// Enough to identify and display one pending item, without tool inputs,
+/// options, answers or any authority to send input to the terminal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionPreview {
+    pub call_id: String,
+    pub index: usize,
+    pub question: String,
+    /// Stays open independently of a dialog in the terminal.
+    #[serde(default)]
+    pub asynchronous: bool,
 }
 
 /// A prompt an agent shows on its screen that is answered by picking one of

@@ -40,8 +40,8 @@ use session_core::workspace::Workspace;
 use super::config::{SectionOrder, SessionOrder};
 use super::folders::compare_folders;
 use super::grouping::{
-    linked_worktree, sort_sections, worktree_label, AppKey, Grouping, ReadPeriod, Section,
-    StatusGroup, WorkspaceKey,
+    linked_worktree, sort_sections, worktree_label, AppKey, Grouping, MachineKey, ReadPeriod,
+    Section, StatusGroup, WorkspaceKey,
 };
 use super::text_input::TextInput;
 
@@ -185,6 +185,8 @@ pub struct SessionList {
     workspace_filter: Vec<WorkspaceKey>,
     /// The App tab's filter: the apps shown, or every app when empty.
     apps: Vec<AppKey>,
+    /// The Machines tab keeps its filter while other tabs are active.
+    machine_filter: Vec<MachineKey>,
     /// The Status tab's filter: the statuses shown, or every one when empty.
     statuses: Vec<StatusGroup>,
     /// Known workspaces by id, for grouping sessions under `Grouping::Workspace`.
@@ -249,6 +251,7 @@ impl SessionList {
             folders: Vec::new(),
             workspace_filter: Vec::new(),
             apps: Vec::new(),
+            machine_filter: Vec::new(),
             statuses: Vec::new(),
             workspaces: HashMap::new(),
             collapsed: HashSet::new(),
@@ -355,7 +358,7 @@ impl SessionList {
         }
         match self.grouping {
             Grouping::Folder => self.groups.contains(&session.scope),
-            Grouping::Workspace | Grouping::App | Grouping::Status => self
+            Grouping::Workspace | Grouping::App | Grouping::Machine | Grouping::Status => self
                 .section_of(self.grouping, session)
                 .is_some_and(|section| self.section_shown(&section)),
         }
@@ -521,7 +524,7 @@ impl SessionList {
     fn active_folder_filter(&self) -> &[ScopeRoot] {
         match self.grouping {
             Grouping::Folder => &self.folders,
-            Grouping::Workspace | Grouping::App | Grouping::Status => &[],
+            Grouping::Workspace | Grouping::App | Grouping::Machine | Grouping::Status => &[],
         }
     }
 
@@ -553,6 +556,12 @@ impl SessionList {
                 .map(Section::Workspace)
                 .collect(),
             Grouping::App => self.apps.iter().cloned().map(Section::App).collect(),
+            Grouping::Machine => self
+                .machine_filter
+                .iter()
+                .cloned()
+                .map(Section::Machine)
+                .collect(),
             Grouping::Status => self.statuses.iter().copied().map(Section::Status).collect(),
         }
     }
@@ -569,6 +578,15 @@ impl SessionList {
                     .into_iter()
                     .filter_map(|section| match section {
                         Section::Workspace(ws) => Some(ws),
+                        _ => None,
+                    })
+                    .collect();
+            }
+            Grouping::Machine => {
+                self.machine_filter = sections
+                    .into_iter()
+                    .filter_map(|section| match section {
+                        Section::Machine(machine) => Some(machine),
                         _ => None,
                     })
                     .collect();
@@ -629,7 +647,7 @@ impl SessionList {
             // A lone folder still gets its header: its name and branch.
             Grouping::Folder => !self.groups.is_empty(),
             // A lone workspace (or lone Pin) still gets its bar.
-            Grouping::Workspace => !self.sections.is_empty(),
+            Grouping::Workspace | Grouping::Machine => !self.sections.is_empty(),
             Grouping::App | Grouping::Status => {
                 self.sections.len() > 1 || self.sections.contains(&Section::Pin)
             }
@@ -1097,7 +1115,7 @@ impl SessionList {
                     visible.extend(self.in_folder_order(group).into_iter().filter(matching));
                 }
             }
-            Grouping::Workspace | Grouping::App | Grouping::Status => {
+            Grouping::Workspace | Grouping::App | Grouping::Machine | Grouping::Status => {
                 for section in &self.sections {
                     if section == &Section::Pin {
                         visible.extend(
@@ -1228,6 +1246,9 @@ impl SessionList {
                 self.workspace_filter.is_empty() || self.workspace_filter.contains(ws)
             }
             Section::App(app) => self.apps.is_empty() || self.apps.contains(app),
+            Section::Machine(machine) => {
+                self.machine_filter.is_empty() || self.machine_filter.contains(machine)
+            }
             Section::Status(status) => self.statuses.is_empty() || self.statuses.contains(status),
         }
     }

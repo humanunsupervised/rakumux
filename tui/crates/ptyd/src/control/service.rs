@@ -3708,6 +3708,16 @@ impl Inner {
                             controlled: info.controlled,
                             alternate_screen: info.alternate_screen,
                             choice: live.choice.clone(),
+                            questions: if record.private {
+                                Vec::new()
+                            } else {
+                                // A numbered choice already describes the current dialog.
+                                // Earlier, asynchronous questions remain independent of it.
+                                live.questions.previews(
+                                    live.choice.is_none()
+                                        && live.tracker.current() == Lifecycle::Blocked,
+                                )
+                            },
                         }),
                     },
                     TerminalState::Exited { code } => Runtime {

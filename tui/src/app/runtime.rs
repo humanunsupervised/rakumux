@@ -24,6 +24,10 @@ const PUMP_POLL: Duration = Duration::from_millis(100);
 
 /// Everything that happens outside the UI thread.
 pub enum AppEvent {
+    Machines {
+        generation: u64,
+        result: Result<Vec<session_core::model::MachineView>, ApiError>,
+    },
     /// A new session should run on the Sprite, but none is set up yet: a
     /// Sprites token found on this computer, and where, if any.
     SpriteNeeded {

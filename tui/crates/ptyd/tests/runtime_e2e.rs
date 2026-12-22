@@ -1105,6 +1105,68 @@ read -r -t 60
     assert_eq!(wait_exit(&mut daemon), Some(0));
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_working_codex_session_reports_only_unanswered_items_in_its_live_view() {
+    use serde_json::json;
+    use std::fs;
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = TestHome::new();
+    let (codex, _open) = shared_codex(&home, &home.work);
+    let path = codex.join(format!("rollout-date-{REVIEW_THREAD}.jsonl"));
+    let mut log = fs::OpenOptions::new().append(true).open(path).unwrap();
+    let input = json!({"questions":[{"title":"Branch?"},{"title":"Folder?"}]});
+    let tool = "request_user_input_async";
+    for payload in [
+        json!({"type":"function_call","name":tool,"call_id":"call_1","arguments":input.to_string()}),
+        json!({"type":"function_call_output","call_id":"call_1","output":"{\"accepted\":true}"}),
+    ] {
+        writeln!(log, "{}", json!({"type":"response_item","payload":payload})).unwrap();
+    }
+    fs::write(
+        home.work.join("working"),
+        fixture_screen("codex_async_working"),
+    )
+    .unwrap();
+    let script = home.work.join("codex");
+    fs::write(
+        &script,
+        r#"#!/bin/bash
+printf '\033]0;[ ! ] Action Required | Review | repo\007\033[2J\033[H'
+cat working
+while sleep 0.25; do printf '\033[0m'; done
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let (mut daemon, reg) = start_daemon_with(&home, &launcher(&home), &[("CODEX_HOME", &codex)]);
+    let mut client = TestClient::connect(&reg.socket);
+    client.hello(&reg.token);
+    let id = create(&mut client, &home, &["exec ./codex"]).id;
+    let first = wait_session(&mut client, &id, "showing both questions", |s| {
+        s.terminal
+            .as_ref()
+            .is_some_and(|terminal| terminal.questions.len() == 2)
+    });
+    assert_eq!(first.lifecycle, session_core::model::Lifecycle::Working);
+    let selection = json!([{"question":"Folder?", "answer":"src",
+        "questionItemId":json!([tool,"call_1",1]).to_string()}]);
+    for (text, remaining) in [
+        (format!("<send_user_message_question_reply>\n{selection}\n</send_user_message_question_reply>"),1),
+        ("Use main".to_string(),0),
+    ] {
+        writeln!(log,"{}",json!({"type":"event_msg","payload":{"type":"user_message","message":text}})).unwrap();
+        wait_session(&mut client,&id,"updating Catchup after the answer", |s| {
+            s.terminal.as_ref().is_some_and(|terminal| terminal.questions.len() == remaining &&
+                terminal.questions.iter().all(|q| q.question == "Branch?" && q.index == 0))
+        });
+    }
+    assert_eq!(client.request(&Request::DaemonShutdown), Response::Ok);
+    assert_eq!(wait_exit(&mut daemon), Some(0));
+}
+
 #[test]
 fn a_reply_never_answers_a_prompt_its_agent_opened_after_the_paste() {
     let home = TestHome::new();

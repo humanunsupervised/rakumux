@@ -1,4 +1,4 @@
-//! The tabs on the session list's top row (Workspaces, Status and Agent;
+//! The tabs on the session list's top row (Workspaces, Status, Agent and Machines;
 //! `grouping`) and the Workspaces, App and Status modals. ←/→, or a click, switch tabs;
 //! Enter on the top row, or a click on the active tab, opens the active
 //! tab's modal (the Folders modal for Folders, `folders.rs`). Choosing
@@ -9,12 +9,82 @@
 //! (after ticking, the ticked ones) and makes the tab active, Esc closes
 //! without changes.
 
-use super::grouping::{sort_sections, Grouping, Section, StatusGroup};
+use std::time::{Duration, Instant};
+
+use session_core::api::{ApiError, CAPABILITY_MACHINES};
+use session_core::model::{MachineState, MachineView};
+
+use super::grouping::{sort_sections, Grouping, MachineKey, Section, StatusGroup};
+use super::runtime::AppEvent;
 use super::session_list::Selection;
 use super::types::{AppMode, SectionPicker, SectionRow};
 use super::App;
 
 impl App {
+    pub fn grouping_tabs(&self) -> &'static [Grouping] {
+        Grouping::tabs(!self.online_peers.is_empty())
+    }
+
+    /// A machine can connect with no sessions, or go away without any session
+    /// being deleted. Read the daemon's connection states off the UI thread.
+    pub(super) fn refresh_machines(&mut self) {
+        self.machines_due = None;
+        let Some(api) = self.api() else { return };
+        if !api
+            .daemon_capabilities()
+            .is_some_and(|caps| caps.iter().any(|c| c == CAPABILITY_MACHINES))
+        {
+            self.apply_peers(Vec::new());
+            return;
+        }
+        let generation = self.sync_generation;
+        self.exec.job(move || AppEvent::Machines {
+            generation,
+            result: api.machines(),
+        });
+    }
+
+    pub(super) fn machine_timers(&mut self, now: Instant) {
+        if self.machines_due.is_some_and(|due| now >= due) {
+            self.refresh_machines();
+        }
+    }
+
+    pub(super) fn on_machines(&mut self, result: Result<Vec<MachineView>, ApiError>) {
+        self.machines_due = Some(Instant::now() + Duration::from_secs(10));
+        let Ok(machines) = result else { return };
+        if machines.iter().any(|m| m.state == MachineState::Connecting) {
+            self.machines_due = Some(Instant::now() + Duration::from_secs(1));
+        }
+        self.apply_peers(
+            machines
+                .into_iter()
+                .filter(|m| m.state == MachineState::Connected)
+                .map(|m| MachineKey::Remote {
+                    id: m.id,
+                    name: m.name,
+                })
+                .collect(),
+        );
+    }
+
+    fn apply_peers(&mut self, peers: Vec<MachineKey>) {
+        if self.online_peers == peers {
+            return;
+        }
+        self.online_peers = peers;
+        if self.online_peers.is_empty() {
+            if matches!(&self.mode, AppMode::Sections(p) if p.grouping == Grouping::Machine) {
+                self.mode = AppMode::Normal;
+            }
+            self.list.set_section_filter(Grouping::Machine, Vec::new());
+            if self.list.grouping() == Grouping::Machine {
+                self.list.set_grouping(Grouping::Status);
+                self.reconcile_detail();
+            }
+        }
+    }
+
     /// What a tab of the top row says. The active one names its filter:
     /// Workspaces, `Launch` or `2 workspaces`; Agent, `claude` or `2 agents`; Status,
     /// `working` or `2 statuses`. The others say what the list shows of them
@@ -25,7 +95,7 @@ impl App {
         }
         match grouping {
             Grouping::Folder => self.folder_label(),
-            Grouping::Workspace | Grouping::App | Grouping::Status => {
+            Grouping::Workspace | Grouping::App | Grouping::Machine | Grouping::Status => {
                 match self.list.section_filter(grouping).as_slice() {
                     [] => grouping.name().into(),
                     [only] => only.label().into(),
@@ -51,19 +121,26 @@ impl App {
 
     /// ←/→ (`h`/`l` on the top row): the previous or next tab.
     pub fn switch_tab(&mut self, delta: isize) {
-        self.show_tab(self.list.grouping().step(delta));
+        self.show_tab(
+            self.list
+                .grouping()
+                .step(delta, !self.online_peers.is_empty()),
+        );
     }
 
     /// Make `grouping`'s tab active: its sections and filter apply, and the
     /// list has the keys.
     pub fn show_tab(&mut self, grouping: Grouping) {
+        if grouping == Grouping::Machine && self.online_peers.is_empty() {
+            return;
+        }
         self.show_sessions_tab();
         if grouping != self.list.grouping() {
             let feature = match grouping {
                 Grouping::App => Some(crate::usage::Feature::AppTab),
                 Grouping::Status => Some(crate::usage::Feature::StatusTab),
                 Grouping::Workspace => Some(crate::usage::Feature::WorkspaceTab),
-                Grouping::Folder => None,
+                Grouping::Folder | Grouping::Machine => None,
             };
             if let Some(feature) = feature {
                 self.record_feature(feature);
@@ -86,7 +163,8 @@ impl App {
     pub fn open_section_picker(&mut self, grouping: Grouping, focus: Option<Section>) {
         match grouping {
             Grouping::Folder => return self.open_folder_picker(),
-            Grouping::Workspace | Grouping::App | Grouping::Status => {}
+            Grouping::Machine if self.online_peers.is_empty() => return,
+            Grouping::Workspace | Grouping::App | Grouping::Machine | Grouping::Status => {}
         }
         let filter = self.list.section_filter(grouping);
         let focus = match focus.or_else(|| filter.first().cloned()) {
@@ -108,6 +186,10 @@ impl App {
                 .filter(|status| **status != StatusGroup::Unknown)
                 .copied()
                 .map(Section::Status)
+                .collect(),
+            Grouping::Machine => std::iter::once(MachineKey::Local)
+                .chain(self.online_peers.iter().cloned())
+                .map(Section::Machine)
                 .collect(),
             Grouping::Folder | Grouping::Workspace | Grouping::App => Vec::new(),
         };

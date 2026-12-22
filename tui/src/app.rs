@@ -455,6 +455,9 @@ pub struct App {
     reconnect_at: Option<Instant>,
     reconnect_attempts: u32,
     sync_generation: u64,
+    /// Connected peers, independent of the current workspace or filter.
+    online_peers: Vec<grouping::MachineKey>,
+    machines_due: Option<Instant>,
     sync_cancel: Option<CancelFlag>,
 
     pub list: SessionList,
@@ -614,6 +617,8 @@ impl App {
             reconnect_at: None,
             reconnect_attempts: 0,
             sync_generation: 0,
+            online_peers: Vec::new(),
+            machines_due: None,
             sync_cancel: None,
             list,
             detail: Detail::default(),
@@ -1317,6 +1322,7 @@ impl App {
                 changed = true;
             }
         }
+        self.machine_timers(now);
         self.account_timers(now);
         self.devices_timers(now);
         self.feed_timers(now);
@@ -1343,6 +1349,11 @@ impl App {
                 self.on_services_restarted(restart, failed)
             }
             AppEvent::Synced { generation, result } => self.on_synced(generation, result),
+            AppEvent::Machines { generation, result } => {
+                if generation == self.sync_generation {
+                    self.on_machines(result);
+                }
+            }
             AppEvent::SessionEvent { generation, event } => {
                 if generation == self.sync_generation {
                     self.on_session_event(event);

@@ -533,6 +533,14 @@ fn opencode_2s_three_questions_are_answered_by_number_then_reviewed() {
                 .unwrap();
         },
     );
+    let questions = agent.h.get(&agent.id).terminal.unwrap().questions;
+    assert_eq!(
+        questions
+            .iter()
+            .map(|q| q.question.as_str())
+            .collect::<Vec<_>>(),
+        [COLOUR, FRUITS, PET]
+    );
     let answered = agent.answer(
         "call_2",
         vec![
@@ -542,6 +550,13 @@ fn opencode_2s_three_questions_are_answered_by_number_then_reviewed() {
         ],
     );
     agent.assert_answered(answered);
+    assert!(agent
+        .h
+        .get(&agent.id)
+        .terminal
+        .unwrap()
+        .questions
+        .is_empty());
 }
 
 #[test]

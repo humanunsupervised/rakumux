@@ -85,6 +85,7 @@ impl App {
                 self.apply_synced_folders(synced.known, synced.support);
                 self.apply_workspaces(synced.workspaces);
                 self.list.replace_all(synced.sessions, synced.listed);
+                self.refresh_machines();
                 if self.session_layout() == SessionLayout::Tabs {
                     self.select_default_tab();
                 }

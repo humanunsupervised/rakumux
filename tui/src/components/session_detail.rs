@@ -144,7 +144,9 @@ fn draw_terminal(f: &mut Frame, app: &App, area: Rect, focused: bool) -> Option<
                         }));
                         !filter.is_empty()
                     }
-                    Grouping::Workspace | Grouping::App | Grouping::Status => false,
+                    Grouping::Workspace | Grouping::App | Grouping::Machine | Grouping::Status => {
+                        false
+                    }
                 };
                 if filtering {
                     lines.push(Line::from(""));
@@ -153,6 +155,7 @@ fn draw_terminal(f: &mut Frame, app: &App, area: Rect, focused: bool) -> Option<
                     Grouping::Folder => " to filter by folder or add one.",
                     Grouping::Workspace => " to filter by workspace.",
                     Grouping::App => " to filter by agent.",
+                    Grouping::Machine => " to filter by machine.",
                     Grouping::Status => " to filter by status.",
                 };
                 lines.push(Line::from(vec![
@@ -162,15 +165,23 @@ fn draw_terminal(f: &mut Frame, app: &App, area: Rect, focused: bool) -> Option<
                 ]));
                 lines.push(Line::from(vec![
                     Span::styled("← →", key),
-                    Span::styled(" switch between Workspaces, Status and Agent.", muted),
+                    Span::styled(
+                        if app.grouping_tabs().contains(&Grouping::Machine) {
+                            " switch between Workspaces, Status, Agent and Machines."
+                        } else {
+                            " switch between Workspaces, Status and Agent."
+                        },
+                        muted,
+                    ),
                 ]));
                 lines
             } else if app.list.is_loaded() && app.list.filter.is_empty() {
                 // Nothing in the folders (workspaces, apps, statuses) shown.
                 let title = match (grouping, app.list.folder_filter()) {
-                    (Grouping::Workspace | Grouping::App | Grouping::Status, _)
-                        if !app.list.section_filter(grouping).is_empty() =>
-                    {
+                    (
+                        Grouping::Workspace | Grouping::App | Grouping::Machine | Grouping::Status,
+                        _,
+                    ) if !app.list.section_filter(grouping).is_empty() => {
                         format!("No sessions in {}", app.filter_label())
                     }
                     (Grouping::Folder, [only]) => {

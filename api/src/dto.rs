@@ -928,6 +928,7 @@ mod tests {
                 controlled: false,
                 alternate_screen: true,
                 choice: None,
+                questions: Vec::new(),
             }),
             pinned: true,
             git: Some(GitInfo {

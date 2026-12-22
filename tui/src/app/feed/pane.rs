@@ -18,9 +18,9 @@ use rakumux_sensagent::feed::{FeedOlder, FeedPage, FeedTurn};
 use ratatui::layout::Rect;
 use session_core::ids::SessionId;
 
-use super::{Card, CatchupFilter};
+use super::{Card, CatchupFilter, WaitingRequest};
 use crate::app::drawer::Panel;
-use crate::app::grouping::Grouping;
+use crate::app::grouping::{Grouping, MachineKey};
 use crate::app::left::LeftTab;
 use crate::app::runtime::AppEvent;
 use crate::app::types::{AccountStatus, Focus};
@@ -410,6 +410,7 @@ impl App {
     /// Keep Catchup restricted to currently open (`SessionStatus::Live`), non-heartbeat sessions.
     pub fn sync_feed_open_sessions(&mut self) {
         let local_machine = self.feed.machine().to_owned();
+        let mut requests = Vec::new();
         let open: std::collections::HashSet<(String, String)> = self
             .list
             .every_session()
@@ -423,10 +424,19 @@ impl App {
                     .as_ref()
                     .map(|m| m.name.clone())
                     .unwrap_or_else(|| local_machine.clone());
+                let online = session.machine.as_ref().is_none_or(|peer| {
+                    self.online_peers
+                        .iter()
+                        .any(|key| matches!(key, MachineKey::Remote { id, .. } if *id == peer.id))
+                });
+                if online && !session.private {
+                    WaitingRequest::collect(session, &machine, &mut requests);
+                }
                 (machine, session.id.as_str().to_owned())
             })
             .collect();
         self.feed.set_open_sessions(open);
+        self.feed.set_requests(requests);
         self.mark_feed_session_read();
     }
 

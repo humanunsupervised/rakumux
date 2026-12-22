@@ -24,6 +24,8 @@ used as the main thread's worktree; no transcript is parsed to guess one.
 
 - `hooks.rs` / `hooks.json`: native adapter and configuration.
 - `detection.rs`: screen fallback.
+- `questions.rs` tracks open dialogs and accepted asynchronous questions for Catchup.
+  A tagged reply closes the items it names. An ordinary user prompt clears the queue.
 - `recovery.rs`: root-thread lookup and safe resume flags.
 
 Reference: <https://developers.openai.com/codex/hooks>.

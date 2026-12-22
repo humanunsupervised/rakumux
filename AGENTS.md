@@ -1736,9 +1736,11 @@ and offers a restart: in place when the daemon has `daemon.restart` (sessions ke
   own unless they name another.
 - **Folder filter**: the Repos tab's filter (`▤ Repos ▾`, `▤ web ▾`, `▤ 3 folders ▾`)
   and the Folders modal it opens; local to one window and not saved.
-- **List tabs** (`app/grouping.rs`, `Grouping`): the session list's top row, Workspaces, Status,
-  and Agent: three ways of showing the sessions. They decide
-  the list's sections (per workspace, per status, per agent or app) and the
+- **List tabs** (`app/grouping.rs`, `Grouping`) group sessions by Workspaces, Status, Agent
+  or Machines. The last appears while a peer is connected, even if it has no sessions.
+  The TUI polls `machine_list` outside the UI thread. The daemon follows direct peers
+  when listed and leaves sleeping Sprites on demand. Losing the last peer while
+  viewing Machines returns to Status. Each tab determines the list's sections and the
   one filter that applies; each keeps its own filter while another is active;
   none is saved, and every start (a restart or a UI reload) opens Status. Pinned sessions always
   appear at the top of every tab in a collapsible `Pin` section (`Section::Pin`) and are omitted
@@ -1749,7 +1751,7 @@ and offers a restart: in place when the daemon has `daemon.restart` (sessions ke
   under it and opens them again.
 - **Left column** (`app/left.rs`, `LeftTab`): Master detail's column, with three tabs fixed at its
   top as its header, a level above the list tabs: **Workspaces** (`LeftTab::Sessions`: the list with its own
-  sub-tabs beneath; it names the workspace shown and opens the menu of them), **Inbox** and **Heartbeats**, which go across workspaces. What its
+  sub-tabs beneath; it names the workspace shown and opens the menu of them), **Catchup** and **Heartbeats**, which go across workspaces. What its
   tab shows has Rakumux mode's keys. Every start shows Workspaces.
 - **Drawer** (`app/drawer.rs`): rtop, beside the sessions: a pane on the right in Master detail, a
   tab in Tabs, the screen on a phone. It takes Rakumux mode's keys from the left column while
@@ -1864,8 +1866,8 @@ which switches to **Rakumux mode** (and `Option`/`Alt`+`↑/↓` when `cycle_key
 on). Rakumux mode (also where the TUI starts): `↑/↓`, `j/k`, `Option`/`Alt`+`↑/↓` select (the
 session preview fades by 30% in Rakumux mode and 45% under a dialog or for saved output,
 while the list never fades; the tabs, a header and + New session keep the last session in view,
-one the filters show), `←`/`→` switch between the tabs, Workspaces, Status and Agent,
-wherever the selection is (`h`/`l` on the tabs row), `f` the Inbox and `B` Heartbeats, the left column's tabs (again: back to the sessions), and `t` rtop, the
+one the filters show), `←`/`→` switch between Workspaces, Status, Agent and (when available) Machines,
+wherever the selection is (`h`/`l` on the tabs row), `f` Catchup and `B` Heartbeats, the left column's tabs (again: back to the sessions), and `t` rtop, the
 drawer (shows it with the keys, gives it the keys, hides it; below),
 `gg`/`G`, `Ctrl-d`/`Ctrl-u`, `{`/`}` (previous/next folder, app or status) (a Ctrl or Alt
 that no shortcut uses is ignored, so Ctrl-↑ from a phone's key bar moves and Alt-q quits), `Enter`/`i`/`l` go in (revive/restart; on a
@@ -1884,14 +1886,14 @@ build: `AccountAccess::restart` asks the service to stop and starts this binary'
 restart_api` SIGTERMs `rakumux-api` and runs `--detach`; also Settings → Restart server, which shows
 the running server's version), `q`
 quit. There is no header: the panes start at the top row, and the list's first row (Sidebar) is
-its tabs, `◔ Status ▾  ▤ Repos    ◇ Agent` (Status is active at every start; every
+its tabs, `⊞ Workspaces  ◔ Status ▾  ◇ Agent` and, with a connected peer, `▣ Machines` (Status is active at every start; every
 tab keeps room for the active one's `▾`, so switching tabs moves nothing): the
 active one is bold, underlined and names its filter (`▤ web ▾`, `◇ claude ▾`,
 `◔ 2 statuses ▾`); short
 rows narrow the gaps, then drop the `▾` and its room from every tab
 (`⊞ Workspaces ◔ Status ◇ Agent`: names from 28 columns of list, the `▾` from 34), then show the
 inactive tabs as their marks. The tab bar (Tabs) shows the active tab's mark
-and filter at the left (`◔ Status ▾`); only Master detail shows the three tabs.
+and filter at the left (`◔ Status ▾`); only Master detail shows the full row of tabs.
 The session tab bar (Tabs, and a session under tabs on a phone) holds the sessions
 the active tab's filters show, in the folders' order (folder by folder in the order the
 user set) whatever the active tab
@@ -2101,10 +2103,10 @@ columns after it: a spinner while a new title is being made, else the ↻ under 
 message. Ready's read-period headers (mark and words) and their rows (text and gutter) start one
 column further in than ready's header and a row directly under any header (`READ_NEST`). A
 dragged row's bar is just left of its gutter.
-**Pinned sessions** always appear at the top of every tab (Workspaces, Status, and Agent) in a
+**Pinned sessions** always appear at the top of every tab (Workspaces, Status, Agent and Machines) in a
 collapsible `Pin` section (`Section::Pin`, `★ Pin`), in one order of their own
 (`SessionList::pinned`, `sessions.section_order` under `pinned`: the order the user gave them,
-then the rest folder by folder), and are not repeated in their workspace, status, or agent section
+then the rest folder by folder), and are not repeated in their workspace, status, agent or machine section
 below (empty regular sections are dropped). `J`/`K` or a drag reorder pinned sessions within `Pin`
 across all tabs (even when `ready`). In the list a pinned session shows the gold `★` in its gutter
 just left of its name, always;

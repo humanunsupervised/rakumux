@@ -559,12 +559,18 @@ fn draw_catchup_card(
     row0.push(Span::raw(" ".repeat(gap0)));
     row0.push(Span::styled(stamp, muted));
 
-    let entry_status = match card {
-        Card::Entry(entry) => app.feed.status_of(entry),
-        Card::Open(_) => EntryStatus::Working,
+    let status = |entry_status| {
+        let (mark, style) = status_mark(entry_status);
+        (format!("{mark} {}", status_word(entry_status)), style)
     };
-    let (mark, mark_style) = status_mark(entry_status);
-    let status_text = format!("{mark} {}", status_word(entry_status));
+    let (status_text, mark_style) = match card {
+        Card::Entry(entry) => status(app.feed.status_of(entry)),
+        Card::Open(_) => status(EntryStatus::Working),
+        Card::Request(_) => (
+            "Waiting for you".to_owned(),
+            Style::default().fg(p.accent_orange),
+        ),
+    };
     let status_w = str_width(&status_text);
     let mut meta = card_meta(app, card);
     if card.machine() != app.feed.machine() && !card.machine().is_empty() {
@@ -618,36 +624,54 @@ fn draw_catchup_card(
             width: inner.width,
             height: 1,
         };
-        let can_reply = app.feed.reply_to(card).is_some();
-        hits.push((reply_rect, Hit::FeedReply));
-        let send_pill = " ↑ ";
-        let send_w = str_width(send_pill);
-        let placeholder_room = width.saturating_sub(send_w);
-        let placeholder = if placeholder_room >= 28 {
-            " Reply to this message… (r)"
-        } else {
-            " Reply… (r)"
-        };
-        let shown_ph = truncate(placeholder, placeholder_room);
-        let ph_pad = placeholder_room.saturating_sub(str_width(&shown_ph));
-        let send_style = if can_reply {
-            Style::default()
-                .fg(p.background)
-                .bg(p.accent_orange)
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(p.text_muted).bg(p.surface)
-        };
-        f.render_widget(
-            Paragraph::new(Line::from(vec![
-                Span::styled(
-                    format!("{shown_ph}{}", " ".repeat(ph_pad)),
-                    Style::default().fg(p.text_muted).bg(p.surface),
+        if matches!(card, Card::Request(_)) {
+            hits.push((reply_rect, Hit::FeedOpenSession));
+            let label = if width >= 20 {
+                "Open session (Enter)"
+            } else {
+                "Open session"
+            };
+            f.render_widget(
+                Paragraph::new(center_text(label, width)).style(
+                    Style::default()
+                        .fg(p.background)
+                        .bg(p.accent_orange)
+                        .add_modifier(Modifier::BOLD),
                 ),
-                Span::styled(send_pill, send_style),
-            ])),
-            reply_rect,
-        );
+                reply_rect,
+            );
+        } else {
+            let can_reply = app.feed.reply_to(card).is_some();
+            hits.push((reply_rect, Hit::FeedReply));
+            let send_pill = " ↑ ";
+            let send_w = str_width(send_pill);
+            let placeholder_room = width.saturating_sub(send_w);
+            let placeholder = if placeholder_room >= 28 {
+                " Reply to this message… (r)"
+            } else {
+                " Reply… (r)"
+            };
+            let shown_ph = truncate(placeholder, placeholder_room);
+            let ph_pad = placeholder_room.saturating_sub(str_width(&shown_ph));
+            let send_style = if can_reply {
+                Style::default()
+                    .fg(p.background)
+                    .bg(p.accent_orange)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(p.text_muted).bg(p.surface)
+            };
+            f.render_widget(
+                Paragraph::new(Line::from(vec![
+                    Span::styled(
+                        format!("{shown_ph}{}", " ".repeat(ph_pad)),
+                        Style::default().fg(p.text_muted).bg(p.surface),
+                    ),
+                    Span::styled(send_pill, send_style),
+                ])),
+                reply_rect,
+            );
+        }
 
         // Two CTAs underneath: bottom-left Keep unread, bottom-right Read
         let cta_y = reply_y + 1 + footer_gap;
@@ -742,6 +766,25 @@ fn draw_catchup_card(
     }
 
     match card {
+        Card::Request(request) => {
+            // Requests start with the question, even when the detail is a long plan.
+            body_lines.extend(wrap(&request.question, width).into_iter().map(|line| {
+                Line::from(Span::styled(
+                    line,
+                    Style::default()
+                        .fg(p.text_bright)
+                        .add_modifier(Modifier::BOLD),
+                ))
+            }));
+            if let Some(detail) = &request.detail {
+                body_lines.push(Line::default());
+                body_lines.extend(
+                    wrap(detail, width)
+                        .into_iter()
+                        .map(|line| Line::from(Span::styled(line, muted))),
+                );
+            }
+        }
         Card::Open(open) => {
             body_lines.push(working_line());
             body_lines.extend(subagent_lines(&open.subagents, width, now_ms()));
@@ -863,6 +906,7 @@ fn card_time(card: Card, now: i64) -> i64 {
     match card {
         Card::Entry(entry) => entry.finished_at / 1000,
         Card::Open(open) => open.prompt.at.map_or(now, |at| at / 1000),
+        Card::Request(request) => request.at,
     }
 }
 

@@ -128,24 +128,16 @@ From the CLI, `rakumux new --cwd DIR` starts a local session directly.
 
 ### The list
 
-Tabs across the top of the list group your sessions:
+Use `←` and `→` to group sessions by **Workspaces**, **Status** or **Agent**.
+**Machines** appears when the local daemon connects to another Rakumux machine.
+It groups sessions by the machine running them. If the last peer disconnects while
+you're on Machines, the list returns to Status. Pinned sessions appear once, at the top.
 
-- **Pinned**: the sessions you pinned (`p`, or `*` to go there), by status, in the order you give
-  them.
-- **Status**: waiting for you, unread, working, waiting for response, running, exited, dead, then
-  ready (read, newest first).
-- **Folders**: by folder, with each folder's git branch. Sessions in another linked worktree go
-  under it.
-- **App**: by agent or program.
-
-Inside a repository or an app, sessions are listed by status.
-
-The left column has three tabs at its bottom: **Workspaces** (your sessions; a click
-opens the menu of workspaces), **Inbox** and **Heartbeats** (across every workspace).
-
-`f` (or a click on its tab) shows the **Inbox**: your agents' replies, newest first (needs an
-account). `Enter` reads a reply, again goes into its session; `Esc` or `f` goes back to the
-sessions. The tab counts the replies that came in since you last looked.
+Press `f` to open **Catchup**. Each unanswered agent question or permission prompt
+has its own card, even when one agent asks several questions together. Press `Enter`
+on a request to open its session. Opening the session leaves the request in Catchup
+until you answer or dismiss the prompt. Other sessions show their latest turn.
+Press `Esc` or `f` to return to the session list.
 
 `B` shows your **Heartbeats**: commands Rakumux runs on a clock, such as `claude
 --dangerously-skip-permissions "<prompt>"` every morning, each run a new session. `n` (or
@@ -260,10 +252,9 @@ below is then on; only acting from rakumux.com needs your browser paired.
 **AI session titles** name each agent session after what it's doing. A name you give (`r`)
 stays. Press `s`, or the `↻` after a hovered name, for a new title.
 
-**Inbox** collects your agents' replies and chats from every signed-in machine:
+**Catchup** collects your agents' replies and chats from signed-in machines.
 
-- in Rakumux's Inbox (`f`);
-- at [rakumux.com/inbox](https://rakumux.com/inbox), with your sessions by status, folder and app.
+Press `f` in Rakumux or visit [Catchup on the web](https://rakumux.com/inbox).
 
 **Pair your browser:** rakumux.com shows your sessions as soon as you sign in. To write back, start
 sessions or change anything from it, pair the browser with each machine once: press `D` in Rakumux
