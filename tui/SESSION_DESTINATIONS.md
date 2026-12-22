@@ -2,10 +2,17 @@
 
 ## What works today
 
-In the TUI, press `n` or choose **+ New session**. Press **Enter** for **This machine**.
-For **Sprite**, press **↓** then **Enter**, or click the Sprite row. `N` and the cloud shortcut
-open the picker with Sprite selected. **Esc** cancels before creation. A previous choice never
-changes the default. Heartbeats, CLI commands and the other clients keep their existing behavior.
+In the TUI, press `n` or choose **+ New session**. The default is the machine running the
+TUI, even when a remote session is selected. With connected peers, the picker shows the
+local hostname marked **(local)** and each peer by name. Choose with **↑** or **↓** and
+press **Enter**, or click a row. **Esc** cancels. The choice applies to one launch.
+
+On a connected peer, Rakumux opens the peer's own login shell. If a directory with the
+same name as your current local folder exists directly under the peer's home directory,
+the shell starts there. Otherwise it starts in the peer's home directory. Local environment
+variables, files and workspace assignments stay on the local host.
+
+`N` and the cloud shortcut open the picker with **Sprite** selected.
 
 | | This machine | Sprite |
 |---|---|---|

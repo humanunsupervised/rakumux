@@ -1,8 +1,8 @@
 //! What the session list is grouped and filtered by: the tabs on its top
 //! row. Workspaces (a section per workspace), Status (a section per state, as
-//! the user reads it), Agent (a section per agent or program) and Machines (one per host). Pinned
-//! sessions always appear at the top of each tab in a Pin section instead of
-//! their regular group. One tab is active at a time: it decides the section
+//! the user reads it), Agent (a section per agent or program) and Machines
+//! (one per host). Pins lead each machine on Machines and share a Pin section
+//! on the other three tabs. One tab is active at a time: it decides the section
 //! headers and the only filter that applies. Each tab keeps its own filter
 //! while another one is active; none is saved.
 //!
@@ -38,6 +38,11 @@ pub enum Grouping {
 }
 
 impl Grouping {
+    /// Machines keeps pins with their hosts. Folders uses the folder's own order.
+    pub fn has_pin_section(self) -> bool {
+        matches!(self, Self::Workspace | Self::App | Self::Status)
+    }
+
     /// Drawing, hit testing and the arrow keys all follow the same visible tabs.
     pub fn tabs(several: bool) -> &'static [Grouping] {
         const ALL: [Grouping; 4] = [
@@ -385,9 +390,7 @@ impl MachineKey {
     }
 }
 
-/// A section of the list under the Workspaces, Agent, Machines or Status tab: the Pin
-/// section at the top when any shown session is pinned, then each workspace,
-/// agent, or status section.
+/// A header in the session list. Machines keep pins under their own host.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Section {
     /// Pinned sessions, shown at the top of every tab.
@@ -405,8 +408,11 @@ impl Section {
         matches!(self, Section::Status(status) if status.by_last_read())
     }
 
-    /// Whether its sessions are listed under a sub-header per status: a
-    /// workspace's and an app's are.
+    /// Pinned sessions lead their machine, before its status subgroups.
+    pub fn subgroup(&self, session: &SessionView) -> Option<StatusGroup> {
+        (self.has_status_subgroups() && !session.pinned).then(|| StatusGroup::of(session))
+    }
+
     pub fn has_status_subgroups(&self) -> bool {
         matches!(
             self,
@@ -488,7 +494,8 @@ pub fn sort_sections(sections: &mut [Section], sessions: &[SessionView]) {
         Section::App(app) if app.as_str() == AppKey::SHELL => 3,
         Section::App(app) if is_agent(app) => 1,
         Section::App(_) => 2,
-        Section::Machine(_) | Section::Status(_) => 1,
+        Section::Machine(MachineKey::Local) | Section::Status(_) => 1,
+        Section::Machine(MachineKey::Remote { .. }) => 2,
     };
     // Sections of different kinds never share a list (apart from Pin first): by kind, for a total order.
     let kind = |section: &Section| match section {

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use session_core::ids::SessionId;
 use session_core::model::ScopeRoot;
 
-use super::grouping::{Grouping, Section};
+use super::grouping::{Grouping, MachineKey, Section};
 use super::path_complete::DirSuggestion;
 use super::text_input::TextInput;
 use crate::help::{ModalState, ModalTab};
@@ -39,14 +39,46 @@ pub enum Focus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Destination {
     Local,
+    Peer(usize),
     Sprite,
 }
 
 #[derive(Debug, Clone)]
 pub struct NewSessionDialog {
     pub destination: Destination,
+    /// Snapshot the rows so a connection change cannot retarget a click or Enter.
+    pub peers: Vec<MachineKey>,
     pub folder: ScopeRoot,
     pub cwd: Option<PathBuf>,
+}
+
+impl NewSessionDialog {
+    pub fn choices(&self) -> impl Iterator<Item = Destination> {
+        std::iter::once(Destination::Local)
+            .chain((0..self.peers.len()).map(Destination::Peer))
+            .chain(std::iter::once(Destination::Sprite))
+    }
+
+    pub fn selected_index(&self) -> usize {
+        match self.destination {
+            Destination::Local => 0,
+            Destination::Peer(index) => index + 1,
+            Destination::Sprite => self.peers.len() + 1,
+        }
+    }
+
+    pub fn step(&mut self, delta: isize, wrap: bool) {
+        let len = self.peers.len() as isize + 2;
+        let next = self.selected_index() as isize + delta;
+        let index = if wrap {
+            next.rem_euclid(len)
+        } else {
+            next.clamp(0, len - 1)
+        };
+        if let Some(choice) = self.choices().nth(index as usize) {
+            self.destination = choice;
+        }
+    }
 }
 
 /// The Sprite dialog (`AppMode::Sprite`).

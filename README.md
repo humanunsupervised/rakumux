@@ -93,7 +93,7 @@ itself to the program, press `\` in Rakumux mode. To use another key, set
 | `Enter` | Go into it (also restarts or revives an ended one) |
 | `Esc` | Back to the session you came from |
 | `Tab` / `1`–`9` | Last session / that session |
-| `n` | New session. Press `Enter` for this machine or `↓` then `Enter` for your Sprite |
+| `n` | New session. Use `↑` `↓` to choose a machine or Sprite and `Enter` to start |
 | `N` | Open the same picker with Sprite selected |
 | `←` `→` | Group by Workspaces, Status, Agent or Machines (when another daemon is connected) |
 | `f` | Open Catchup or return to sessions. Press `Enter` on a question to open its session |
@@ -118,9 +118,13 @@ The mouse works too: click to select, drag to reorder, and drag the divider to r
 ## How sessions work
 
 A session is a folder and a terminal. Press `n` or click **+ New session** to choose where
-it runs. **This machine** starts in the current folder or selected worktree. **Sprite** uses
-your [remote development environment](tui/SESSION_DESTINATIONS.md). Click a row or press
-`Enter` to confirm. `Esc` cancels. The choice applies to this launch only.
+it runs. The local machine is selected first, even when you're viewing a remote session.
+When peers are connected, the picker shows the local hostname marked **(local)**, then
+each connected machine by name. Click a row or press `Enter` to confirm. `Esc` cancels.
+
+A local session starts in the current local folder or selected worktree. A peer starts
+its own shell in a matching folder under its home directory if one exists, otherwise
+in its home directory. **Sprite** opens your [remote development environment](tui/SESSION_DESTINATIONS.md).
 The first Sprite launch offers a dev machine profile. Approve a profile to choose a fresh
 task Sprite or reuse a machine. Review tool installs and project settings separately.
 Manage profiles and task machines in Settings. Save your work before removing a task Sprite.
@@ -131,8 +135,9 @@ From the CLI, `rakumux new --cwd DIR` starts a local session directly.
 
 Use `←` and `→` to group sessions by **Workspaces**, **Status** or **Agent**.
 **Machines** appears when the local daemon connects to another Rakumux machine.
-It groups sessions by the machine running them. If the last peer disconnects while
-you're on Machines, the list returns to Status. Pinned sessions appear once, at the top.
+The local machine comes first. Pinned sessions lead each machine's list, including
+machines with only pins. Other tabs keep their shared **Pin** section.
+If the last peer disconnects while you're on Machines, the list returns to Status.
 
 Press `f` to open **Catchup**. Each unanswered agent question or permission prompt
 has its own card, even when one agent asks several questions together. Press `Enter`

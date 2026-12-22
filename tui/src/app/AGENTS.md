@@ -169,11 +169,10 @@ new-session flow, and code boundaries.
   and Status per agent or status when more than one is shown (`Selection::SectionHeader`; Enter
   opens that tab's modal; a click, or Space, collapses it: `toggle_collapsed`, `collapsed`,
   this window's; a text filter shows every section open), and ends with "+ New session". Pinned
-  sessions always appear at the top of every tab in a collapsible `Pin` section (`Section::Pin`,
-  `★ Pin`), in one order of their own (`pinned()`, `section_order["pinned"]`, `PINNED_ORDER`), and
-  are omitted from their workspace, status, agent or machine section below (dropping empty regular
-  sections). Under Workspaces and
-  Agent `in_section_order` sorts a section's sessions by status and `push_sessions` adds a selectable `ListRow::StatusHeader` (`Selection::StatusHeader`) before each status; `J`/`K` and drags stay inside it.
+  sessions lead their own machine on Machines, with the local machine first. Workspaces,
+  Status and Agent share a collapsible `Pin` section (`Section::Pin`, `★ Pin`) with its own
+  order (`pinned()`, `section_order["pinned"]`, `PINNED_ORDER`). Under Workspaces, Machines
+  and Agent `in_section_order` sorts a section's sessions by status and `push_sessions` adds a selectable `ListRow::StatusHeader` (`Selection::StatusHeader`) before each status; `J`/`K` and drags stay inside it.
   The order never changes by itself: sessions follow the user's order
   (`sessions.session_order`), and sessions without a place go last, oldest first; inside an app
   or status, folder by folder. Under Agent and Status the selected session is kept shown
@@ -303,8 +302,9 @@ new-session flow, and code boundaries.
   - own Promote/Demote go through `Attachment::change_role`, so their `RoleChanged` answers aren't
     taken for another client's takeover;
   - new session (`AppMode::NewSession`, `sessions.rs`, `handlers/dialogs.rs`, `components/dialogs.rs`)
-    captures the current folder and worktree. Enter or a row click starts a generated-name session
-    locally (`new_session.rs`) or on the Sprite (`sprite.rs`). Only `N` or the Sprite shortcut
+    captures the current local folder, worktree and connected hosts. Enter or a row click starts
+    a generated-name session locally, on the chosen peer (`CreateSession.machine` with no local
+    environment, cwd or workspace), or on the Sprite (`sprite.rs`). Only `N` or the Sprite shortcut
     preselects Sprite. Esc cancels. Sprite setup retains the folder through to creation.
     `profiles.rs` handles the optional wizard and explicit approvals. `sprite.rs` offers a saved
     or task Sprite and a separate install review. `project.rs` confirms configuration and

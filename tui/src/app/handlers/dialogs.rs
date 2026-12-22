@@ -2,9 +2,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use crate::app::types::{
-    AccountDialogState, AppMode, AppResult, Destination, PairingState, SpriteState,
-};
+use crate::app::types::{AccountDialogState, AppMode, AppResult, PairingState, SpriteState};
 use crate::app::App;
 
 pub async fn handle_dialog_key(app: &mut App, key: KeyEvent) -> AppResult {
@@ -56,14 +54,10 @@ fn handle_destination_key(app: &mut App, key: KeyEvent) {
         return;
     };
     match key.code {
-        KeyCode::Up | KeyCode::Char('k') => dialog.destination = Destination::Local,
-        KeyCode::Down | KeyCode::Char('j') => dialog.destination = Destination::Sprite,
-        KeyCode::Tab | KeyCode::BackTab => {
-            dialog.destination = match dialog.destination {
-                Destination::Local => Destination::Sprite,
-                Destination::Sprite => Destination::Local,
-            }
-        }
+        KeyCode::Up | KeyCode::Char('k') => dialog.step(-1, false),
+        KeyCode::Down | KeyCode::Char('j') => dialog.step(1, false),
+        KeyCode::Tab => dialog.step(1, true),
+        KeyCode::BackTab => dialog.step(-1, true),
         KeyCode::Enter => {
             let destination = dialog.destination;
             app.confirm_destination(destination);

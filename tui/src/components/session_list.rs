@@ -171,9 +171,6 @@ fn cell_lines(content: Vec<Vec<Span<'_>>>, height: u16, indent: usize) -> Vec<Li
 /// Opens the new session picker with Sprite preselected (`N`).
 pub const SPRITE_CHIP: &str = "☁ Sprite";
 
-/// Before the name of a session that runs on another machine.
-pub const MACHINE_MARK: &str = "☁";
-
 /// Shown in the gutter of a hovered unpinned session's first line: a tap
 /// pins it.
 const PIN_TOGGLE: &str = "☆";
@@ -498,13 +495,7 @@ fn session_content(
         width.saturating_sub(3 + badge_width),
     );
     let right_width = badge_width + str_width(&age);
-    let mut name = if session.machine.is_some()
-        && (app.list.grouping() != Grouping::Machine || session.pinned)
-    {
-        format!("{MACHINE_MARK} {}", session.name)
-    } else {
-        session.name.clone()
-    };
+    let mut name = session.name.clone();
     // A heartbeat's run, or a session it started.
     if session.run_session().is_some() {
         name = format!("{} {name}", app.icons().beats());
