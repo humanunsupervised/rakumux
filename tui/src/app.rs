@@ -455,8 +455,8 @@ pub struct App {
     reconnect_at: Option<Instant>,
     reconnect_attempts: u32,
     sync_generation: u64,
-    /// Connected peers, independent of the current workspace or filter.
-    online_peers: Vec<grouping::MachineKey>,
+    /// Catchup only shows pending requests on reachable machines.
+    online_peers: HashSet<session_core::ids::MachineId>,
     machines_due: Option<Instant>,
     sync_cancel: Option<CancelFlag>,
 
@@ -617,7 +617,7 @@ impl App {
             reconnect_at: None,
             reconnect_attempts: 0,
             sync_generation: 0,
-            online_peers: Vec::new(),
+            online_peers: HashSet::new(),
             machines_due: None,
             sync_cancel: None,
             list,

@@ -88,8 +88,7 @@ new-session flow, and code boundaries.
   rows (`PickerRow::Suggestion`): `↑`/`↓` choose, Tab or `→` completes, Enter adds, a click
   completes.
 - `grouping.rs`: the list tabs, pure derivations over `SessionView` (no drawing). `Grouping`
-  (`tabs` orders Workspaces, Status, Agent and, when another daemon is connected, Machines.
-  `MachineKey` uses the local machine or a peer's id and name. `Folder`, the folders' grouping,
+  (Workspaces, Status, Agent: `ALL` is the top row's order; `Folder`, the folders' grouping,
   is no tab, only the session tab bar's order; `step` for ←/→, no wrap; the
   default, where every start opens, is Status), `AppKey::of` (agent kind, else a
   non-shell foreground program while live, else a non-shell `launch.argv[0]`, else `shell`;
@@ -98,7 +97,7 @@ new-session flow, and code boundaries.
   status marks, `components::format::status_glyph`: waiting for you, unread (a `done` turn not yet looked at),
   working, waiting for response by activity phase, running, exited, dead, unknown, done (`idle`);
   display order = enum order; `saved_name` keeps the old `status:done`/`status:idle` keys), `Section`
-  (an app, a status, a workspace or a machine) and `sort_sections` (agents first, then programs, then `shell`, by name).
+  (an app, a status, or a workspace) and `sort_sections` (agents first, then programs, then `shell`, by name).
   `is_shell` is the one shell list (`format.rs` uses it too).
 - `feed/`: Catchup (`FeedStore`: state only, entries newest first by `finished_at`,
   capped at 500, filtered via `open_sessions` (`sync_feed_open_sessions`) to currently open
@@ -169,10 +168,11 @@ new-session flow, and code boundaries.
   and Status per agent or status when more than one is shown (`Selection::SectionHeader`; Enter
   opens that tab's modal; a click, or Space, collapses it: `toggle_collapsed`, `collapsed`,
   this window's; a text filter shows every section open), and ends with "+ New session". Pinned
-  sessions lead their own machine on Machines, with the local machine first. Workspaces,
-  Status and Agent share a collapsible `Pin` section (`Section::Pin`, `★ Pin`) with its own
-  order (`pinned()`, `section_order["pinned"]`, `PINNED_ORDER`). Under Workspaces, Machines
-  and Agent `in_section_order` sorts a section's sessions by status and `push_sessions` adds a selectable `ListRow::StatusHeader` (`Selection::StatusHeader`) before each status; `J`/`K` and drags stay inside it.
+  sessions always appear at the top of every tab in a collapsible `Pin` section (`Section::Pin`,
+  `★ Pin`), in one order of their own (`pinned()`, `section_order["pinned"]`, `PINNED_ORDER`), and
+  are omitted from their workspace, status, or agent section below (dropping empty regular
+  sections). Under Workspaces and
+  Agent `in_section_order` sorts a section's sessions by status and `push_sessions` adds a selectable `ListRow::StatusHeader` (`Selection::StatusHeader`) before each status; `J`/`K` and drags stay inside it.
   The order never changes by itself: sessions follow the user's order
   (`sessions.session_order`), and sessions without a place go last, oldest first; inside an app
   or status, folder by folder. Under Agent and Status the selected session is kept shown
@@ -302,9 +302,8 @@ new-session flow, and code boundaries.
   - own Promote/Demote go through `Attachment::change_role`, so their `RoleChanged` answers aren't
     taken for another client's takeover;
   - new session (`AppMode::NewSession`, `sessions.rs`, `handlers/dialogs.rs`, `components/dialogs.rs`)
-    captures the current local folder, worktree and connected hosts. Enter or a row click starts
-    a generated-name session locally, on the chosen peer (`CreateSession.machine` with no local
-    environment, cwd or workspace), or on the Sprite (`sprite.rs`). Only `N` or the Sprite shortcut
+    captures the current folder and worktree. Enter or a row click starts a generated-name session
+    locally (`new_session.rs`) or on the Sprite (`sprite.rs`). Only `N` or the Sprite shortcut
     preselects Sprite. Esc cancels. Sprite setup retains the folder through to creation.
     `profiles.rs` handles the optional wizard and explicit approvals. `sprite.rs` offers a saved
     or task Sprite and a separate install review. `project.rs` confirms configuration and

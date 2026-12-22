@@ -6067,220 +6067,25 @@ async fn click_sprite_in_picker_or_cancel_outside_without_creating() {
 }
 
 #[tokio::test]
-async fn machines_follow_connected_peers_not_the_filtered_list_or_cached_sessions() {
-    use grouping::{Grouping, MachineKey, Section};
-    use session_core::model::{MachineRef, MachineState};
-
+async fn connected_peers_leave_the_three_tabs_and_the_original_launch_choices_alone() {
+    use grouping::Grouping;
     let mut h = harness(vec![view("A", "local", 1)]);
-    let machine = connect_fake_sprite(&mut h);
+    connect_fake_sprite(&mut h);
+    h.app.refresh_machines();
+    h.app.process_pending();
+    assert_eq!(h.app.online_peers.len(), 1);
     h.app.show_tab(Grouping::App);
     h.app.switch_tab(1);
     assert_eq!(h.app.list.grouping(), Grouping::App);
-    draw(&mut h);
-    assert!(hit_at(&h, Hit::ListTab(Grouping::Machine)).is_none());
-
-    // A connected host counts even before its first session.
-    h.app.refresh_machines();
-    h.app.process_pending();
-    h.app.switch_tab(1);
-    assert_eq!(h.app.list.grouping(), Grouping::Machine);
-    assert_eq!(h.app.picker_sections(Grouping::Machine).len(), 2);
-    draw(&mut h);
-    assert!(hit_at(&h, Hit::ListTab(Grouping::Machine)).is_some());
-    let peer = Section::Machine(MachineKey::Remote {
-        id: machine.clone(),
-        name: "rakumux".into(),
-    });
-    let mut remote = view("B", "remote", 2);
-    remote.machine = Some(MachineRef {
-        id: machine,
-        name: "rakumux".into(),
-        scope: "/remote".into(),
-    });
-    let mut pinned = remote.clone();
-    pinned.id = id("P");
-    pinned.pinned = true;
-    h.app.list.upsert(remote);
-    h.app.list.upsert(pinned);
-    assert_eq!(visible_ids(&h), ["A", "P", "B"]);
-    assert_eq!(h.app.list.header_section_counts(&peer), (2, 2));
-    assert_eq!(peer.key(), "machine:M1");
-    h.app.show_sections(Grouping::Machine, vec![peer.clone()]);
-    assert_eq!(visible_ids(&h), ["P", "B"]);
-    assert_eq!(h.app.filter_label(), "rakumux");
-    h.app.show_tab(Grouping::Status);
-    assert_eq!(visible_ids(&h).len(), 3);
-    h.app.show_tab(Grouping::Machine);
-    assert_eq!(h.app.list.section_filter(Grouping::Machine), [peer]);
-    h.app.open_tab_picker();
-    assert!(
-        matches!(&h.app.mode, AppMode::Sections(picker) if picker.grouping == Grouping::Machine)
-    );
-    // A cached remote row alone must not keep the tab or picker around.
-    h.fake.state.lock().unwrap().machines[0].state = MachineState::Unreachable;
-    h.app.on_tick(Instant::now() + Duration::from_secs(12));
-    h.app.process_pending();
-    assert!(matches!(h.app.mode, AppMode::Normal));
-    assert_eq!(h.app.list.grouping(), Grouping::Status);
-    assert!(!h.app.grouping_tabs().contains(&Grouping::Machine));
-    assert!(h.app.list.section_filter(Grouping::Machine).is_empty());
-    assert_eq!(visible_ids(&h).len(), 3);
-}
-
-fn connected_peer(key: &str, name: &str) -> session_core::model::MachineView {
-    session_core::model::MachineView {
-        id: session_core::ids::MachineId::from_string(key),
-        name: name.into(),
-        url: "http://peer:7337".into(),
-        state: session_core::model::MachineState::Connected,
-        version: None,
-        error: None,
-        added_at: 1,
-    }
-}
-
-#[tokio::test]
-async fn machines_keep_pin_only_hosts_and_order_pins_inside_each_host() {
-    use grouping::{Grouping, MachineKey, Section};
-    let peer = connected_peer("M1", "a-peer");
-    let mut a = view("A", "only-local", 1);
-    a.pinned = true;
-    let mut b = view("B", "remote-pin", 2);
-    b.pinned = true;
-    b.machine = Some(session_core::model::MachineRef {
-        id: peer.id.clone(),
-        name: peer.name.clone(),
-        scope: "/home/peer".into(),
-    });
-    let mut c = b.clone();
-    c.id = id("C");
-    c.name = "other-pin".into();
-    let mut h = harness(vec![a, b.clone(), c]);
-    h.app.on_machines(Ok(vec![peer]));
-    h.app.show_tab(Grouping::Machine);
-    let local = Section::Machine(MachineKey::Local);
-    assert_eq!(h.app.list.header_section_counts(&local), (1, 1));
     let screen = screen_rows(&mut h, 160, 48).join("\n");
-    assert!(screen.contains("only-local") && screen.contains("a-peer"));
-    assert!(!screen.contains("☁ remote-pin"));
-    let headers: Vec<_> = h
-        .app
-        .list
-        .rows()
-        .into_iter()
-        .filter_map(|row| match row {
-            ListRow::SectionHeader(section) => Some(section.key()),
-            ListRow::StatusHeader(..) => panic!("pins have no status subheader"),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(headers, ["machine:local", "machine:M1"]);
-    assert_eq!(visible_ids(&h), ["A", "B", "C"]);
-    assert!(!h.app.list.move_session(&id("A"), 1));
-    assert!(h.app.list.move_session(&id("B"), 2));
-    assert_eq!(visible_ids(&h), ["A", "C", "B"]);
-    b.pinned = false;
-    h.app.list.upsert(b);
-    assert!(!h.app.list.move_session(&id("C"), 2));
-    h.app.list.toggle_collapsed(&local);
-    assert!(!h
-        .app
-        .list
-        .rows()
-        .iter()
-        .any(|row| matches!(row, ListRow::Session(s) if s.id == id("A"))));
-    h.app.show_tab(Grouping::Status);
-    h.app.list.select(Selection::Session(id("B")));
-    let screen = screen_rows(&mut h, 160, 48).join("\n");
-    assert!(screen.contains("remote-pin") && !screen.contains("☁ remote-pin"));
-    assert!(h
-        .app
-        .list
-        .rows()
-        .iter()
-        .any(|row| matches!(row, ListRow::SectionHeader(Section::Pin))));
-}
-
-#[tokio::test]
-async fn machines_picker_keeps_local_folder_and_offers_every_connected_host_by_name() {
-    let peer = connected_peer("M1", "a-peer");
-    let local = folder("/local/project");
-    let mut remote = view_in(&folder("/remote/only"), "B", "remote", 2);
-    remote.machine = Some(session_core::model::MachineRef {
-        id: peer.id.clone(),
-        name: peer.name.clone(),
-        scope: "/remote/only".into(),
-    });
-    let mut h = harness(vec![view_in(&local, "A", "local", 1), remote]);
-    h.app
-        .on_machines(Ok(vec![connected_peer("M2", "z-peer"), peer]));
-    h.app.list.select(Selection::Session(id("A")));
-    h.app.list.select(Selection::Session(id("B")));
+    assert!(screen.contains("Workspaces") && screen.contains("Status") && screen.contains("Agent"));
+    assert!(!screen.contains("Machines"));
     h.press(KeyCode::Char('n')).await;
-    let screen = screen_rows(&mut h, 160, 48).join("\n");
-    assert!(screen.contains(&format!(
-        "› {} (local)",
-        grouping::MachineKey::Local.label()
-    )));
-    assert!(screen.find("a-peer").unwrap() < screen.find("z-peer").unwrap());
-    let small = screen_rows(&mut h, 30, 12).join("\n");
-    assert!(small.contains("(local)") && small.contains("a-peer") && small.contains("z-peer"));
-    h.press(KeyCode::Enter).await;
-    let created = &h.fake.creates()[0];
-    assert_eq!(created.machine, None);
-    assert_eq!(created.scope, Some(local.clone()));
-    assert_eq!(created.cwd.as_deref(), Some(local.path()));
-}
-
-#[tokio::test]
-async fn machines_picker_uses_the_chosen_peer_even_when_the_list_changes() {
-    let mut h = harness(vec![view("A", "local", 1)]);
-    let peer = connected_peer("M2", "z-peer");
-    h.app
-        .on_machines(Ok(vec![peer.clone(), connected_peer("M1", "a-peer")]));
-    h.press(KeyCode::Char('n')).await;
+    assert!(matches!(&h.app.mode, AppMode::NewSession(d) if d.destination == Destination::Local));
     h.press(KeyCode::Down).await;
-    h.press(KeyCode::Tab).await;
-    assert!(matches!(&h.app.mode, AppMode::NewSession(d) if d.destination == Destination::Peer(1)));
-    h.app.on_machines(Ok(vec![peer.clone()]));
-    h.press(KeyCode::Enter).await;
-    let creates = h.fake.creates();
-    assert_eq!(creates.len(), 1);
-    let created = &creates[0];
-    assert_eq!(created.machine, Some(peer.id));
-    assert_eq!(created.scope, Some(scope()));
-    assert_eq!(created.cwd, None);
-    assert_eq!(created.workspace, None);
-    assert!(created.env.is_empty() && created.startup_cmds.is_empty() && created.prefill.is_none());
-}
-
-#[tokio::test]
-async fn machines_picker_click_and_disconnect_never_substitute_another_host() {
-    for disconnect in [true, false] {
-        let mut h = harness(vec![view("A", "local", 1)]);
-        let peer = connected_peer("M1", "a-peer");
-        h.app.on_machines(Ok(vec![peer.clone()]));
-        h.press(KeyCode::Char('n')).await;
-        h.press(KeyCode::BackTab).await;
-        h.app.handle_mouse(mouse(MouseEventKind::ScrollUp, 1, 1));
-        assert!(
-            matches!(&h.app.mode, AppMode::NewSession(d) if d.destination == Destination::Peer(0))
-        );
-        draw(&mut h);
-        let (x, y) = hit_at(&h, Hit::Destination(Destination::Peer(0))).unwrap();
-        if disconnect {
-            h.app.on_machines(Ok(vec![connected_peer("M2", "another")]));
-        }
-        h.app
-            .handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), x, y));
-        h.app.process_pending();
-        if disconnect {
-            assert!(h.fake.creates().is_empty());
-            assert!(h.app.status().unwrap().contains("a-peer disconnected"));
-        } else {
-            assert_eq!(h.fake.creates()[0].machine, Some(peer.id));
-        }
-    }
+    assert!(matches!(&h.app.mode, AppMode::NewSession(d) if d.destination == Destination::Sprite));
+    h.press(KeyCode::Esc).await;
+    assert!(h.fake.creates().is_empty());
 }
 
 fn connect_fake_sprite(h: &mut Harness) -> session_core::ids::MachineId {
@@ -6524,7 +6329,7 @@ async fn pinned_sessions_appear_in_pin_section_at_top_of_every_tab_and_can_reord
         view("C", "c", 30),
     ]);
     // Every tab shows Pin at the very top with A, B, R and without repeating them below.
-    for &grouping in Grouping::tabs(false) {
+    for grouping in Grouping::ALL {
         h.app.show_tab(grouping);
         assert_eq!(visible_ids(&h), ["A", "B", "R", "C"], "{grouping:?}");
         let headers: Vec<String> = h

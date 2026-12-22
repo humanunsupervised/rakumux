@@ -64,15 +64,6 @@ impl Icons {
         }
     }
 
-    /// Marks the Machines grouping.
-    pub fn machines(self) -> &'static str {
-        match self {
-            Icons::Plain => "☁",
-            Icons::Emoji => "🖥",
-            Icons::Nerd => "\u{f233}",
-        }
-    }
-
     /// Marks the feed: what agents said when they finished.
     pub fn feed(self) -> &'static str {
         match self {

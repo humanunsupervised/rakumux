@@ -171,6 +171,9 @@ fn cell_lines(content: Vec<Vec<Span<'_>>>, height: u16, indent: usize) -> Vec<Li
 /// Opens the new session picker with Sprite preselected (`N`).
 pub const SPRITE_CHIP: &str = "☁ Sprite";
 
+/// Before the name of a session that runs on another machine.
+pub const MACHINE_MARK: &str = "☁";
+
 /// Shown in the gutter of a hovered unpinned session's first line: a tap
 /// pins it.
 const PIN_TOGGLE: &str = "☆";
@@ -424,9 +427,7 @@ pub fn section_header_line(
             let (glyph, style) = status_group_glyph(*status);
             (format!("{glyph} "), style)
         }
-        Section::Workspace(_) | Section::App(_) | Section::Machine(_) => {
-            (" ".repeat(GUTTER), Style::default())
-        }
+        Section::Workspace(_) | Section::App(_) => (" ".repeat(GUTTER), Style::default()),
     };
     // " mark name … count ▾ ": the name gets what's left, at least a column
     // before the count.
@@ -495,7 +496,10 @@ fn session_content(
         width.saturating_sub(3 + badge_width),
     );
     let right_width = badge_width + str_width(&age);
-    let mut name = session.name.clone();
+    let mut name = match &session.machine {
+        Some(_) => format!("{MACHINE_MARK} {}", session.name),
+        None => session.name.clone(),
+    };
     // A heartbeat's run, or a session it started.
     if session.run_session().is_some() {
         name = format!("{} {name}", app.icons().beats());
@@ -699,8 +703,6 @@ struct TabLayout {
     /// for it; without it (short of room) no tab does, so which one is
     /// active still moves nothing.
     arrows: bool,
-    /// All four labels fit if the icons give way first.
-    labels_only: bool,
     /// The inactive tabs show their mark alone.
     compact: bool,
     /// The active tab's label, cut when nothing else made room.
@@ -741,31 +743,11 @@ fn lay_out_tabs(tabs: &[(Grouping, &str, String)], active: Grouping, room: usize
         (TAB_GAP, true, true),
         (1, true, true),
     ] {
-        if compact && tabs.len() == 4 {
-            let labels = tabs
-                .iter()
-                .map(|(_, _, label)| str_width(label))
-                .sum::<usize>();
-            for spacing in [TAB_GAP, 1] {
-                let used = labels + spacing * (tabs.len() - 1);
-                if used <= room {
-                    return TabLayout {
-                        gap: spacing,
-                        arrows: false,
-                        labels_only: true,
-                        compact: false,
-                        active_label,
-                        width: used,
-                    };
-                }
-            }
-        }
         let used = width(gap, arrows, compact, label_width);
         if used <= room {
             return TabLayout {
                 gap,
                 arrows,
-                labels_only: false,
                 compact,
                 active_label,
                 width: used,
@@ -777,7 +759,6 @@ fn lay_out_tabs(tabs: &[(Grouping, &str, String)], active: Grouping, room: usize
         gap: 1,
         arrows: true,
         compact: true,
-        labels_only: false,
         width: width(1, true, true, str_width(&active_label)),
         active_label,
     }
@@ -808,8 +789,7 @@ fn draw_tabs(f: &mut Frame, app: &App, area: Rect, selected: bool, hits: &mut Ve
         .as_ref()
         .map_or(0, |filter| str_width(filter).min(FILTER_MAX) + 2);
     let room = (area.width as usize).saturating_sub(INDENT + 1 + reserve);
-    let tabs: Vec<(Grouping, &str, String)> = app
-        .grouping_tabs()
+    let tabs: Vec<(Grouping, &str, String)> = Grouping::ALL
         .iter()
         .map(|tab| (*tab, tab_icon(app, *tab), app.tab_label(*tab)))
         .collect();
@@ -855,16 +835,7 @@ fn draw_tabs(f: &mut Frame, app: &App, area: Rect, selected: bool, hits: &mut Ve
             x += layout.gap;
         }
         let start = x;
-        if layout.labels_only {
-            let style = if *tab == active {
-                underline = Some((x, str_width(tab_label)));
-                Style::default().fg(label).add_modifier(Modifier::BOLD)
-            } else {
-                Style::default().fg(other)
-            };
-            spans.push(Span::styled(tab_label.clone(), style));
-            x += str_width(tab_label);
-        } else if *tab == active {
+        if *tab == active {
             spans.push(Span::styled(*icon, Style::default().fg(mark)));
             spans.push(Span::raw(" "));
             spans.push(Span::styled(
@@ -1419,7 +1390,7 @@ mod tests {
     /// in the tabs' order, without Pinned.
     fn tabs(marks: [&'static str; 3], labels: [&str; 3]) -> Vec<(Grouping, &'static str, String)> {
         let given = [Grouping::Workspace, Grouping::App, Grouping::Status];
-        Grouping::tabs(false)
+        Grouping::ALL
             .iter()
             .filter(|tab| given.contains(tab))
             .map(|tab| {
@@ -1467,7 +1438,7 @@ mod tests {
         // Two apart at 32 columns, one apart at 28; then without the arrow,
         // two apart at 24 and one at 22.
         for (room, arrows) in [(32, true), (28, true), (24, false), (22, false)] {
-            let layouts: Vec<TabLayout> = Grouping::tabs(false)
+            let layouts: Vec<TabLayout> = Grouping::ALL
                 .iter()
                 .map(|active| lay_out_tabs(&shown, *active, room))
                 .collect();
@@ -1517,7 +1488,7 @@ mod tests {
                 ["12 workspaces", "opencode", "Status"],
             ] {
                 let shown = tabs(marks, labels);
-                for &active in Grouping::tabs(false) {
+                for active in Grouping::ALL {
                     for room in 14..80 {
                         let layout = lay_out_tabs(&shown, active, room);
                         assert!(layout.width <= room, "{labels:?} {active:?} {room}");
@@ -1624,30 +1595,5 @@ mod tests {
         assert_eq!(row_height(&ListRow::NewSession), 2);
         assert_eq!(folder_item_height(20), 3);
         assert_eq!(folder_item_height(5), 1);
-    }
-
-    #[test]
-    fn four_tabs_keep_names_at_medium_width_and_icons_in_a_narrow_sidebar() {
-        let tabs: Vec<_> = Grouping::tabs(true)
-            .iter()
-            .map(|&g| (g, "☁", g.name().to_owned()))
-            .collect();
-        for &active in Grouping::tabs(true) {
-            for room in 14..80 {
-                let layout = lay_out_tabs(&tabs, active, room);
-                assert!(layout.width <= room);
-                if room >= 32 {
-                    assert!(!layout.compact);
-                    assert_eq!(layout.active_label, active.name());
-                }
-                if room == 36 {
-                    assert!(layout.labels_only);
-                }
-                if room == 24 {
-                    assert!(layout.compact);
-                    assert_eq!(layout.active_label, active.name());
-                }
-            }
-        }
     }
 }

@@ -140,46 +140,18 @@ pub(crate) fn draw_keys(f: &mut Frame, inner: Rect, pairs: &[(&str, &str)]) -> R
     }
 }
 
-/// The default is always the host running the TUI.
+/// The default is local even after a session on a Sprite.
 pub fn draw_destination(
     f: &mut Frame,
     area: Rect,
     dialog: &crate::app::types::NewSessionDialog,
     hits: &mut Vec<(Rect, crate::app::Hit)>,
 ) {
-    use crate::app::{grouping::MachineKey, types::Destination, Hit};
+    use crate::app::{types::Destination, Hit};
     let p = palette();
     let keys = [("↑↓", "Choose"), ("Enter", "Start"), ("Esc", "Cancel")];
-    let host = MachineKey::Local.label();
-    let local = if dialog.peers.is_empty() {
-        format!("This machine · {host}")
-    } else {
-        format!("{host} (local)")
-    };
-    let choices: Vec<_> = dialog
-        .choices()
-        .map(|place| {
-            let label = match place {
-                Destination::Local => local.as_str(),
-                Destination::Peer(index) => dialog.peers[index].label(),
-                Destination::Sprite => "Sprite",
-            };
-            (place, label)
-        })
-        .collect();
-    let widest = choices
-        .iter()
-        .map(|(_, label)| crate::layout::str_width(label))
-        .max()
-        .unwrap_or(0);
-    let width = area
-        .width
-        .saturating_sub(2)
-        .min((widest + 6).max(46) as u16);
-    let rows = u16::try_from(choices.len()).unwrap_or(u16::MAX);
-    let height = rows
-        .saturating_add(5 + key_rows(&keys, width))
-        .min(area.height);
+    let width = area.width.saturating_sub(2).min(46);
+    let height = (7 + key_rows(&keys, width)).min(area.height);
     let popup = Rect {
         x: area.x + (area.width - width) / 2,
         y: area.y + (area.height - height) / 2,
@@ -187,14 +159,19 @@ pub fn draw_destination(
         height,
     };
     let inner = dialog_frame(f, popup, "New session", p.accent_primary);
-    let body = if inner.height >= rows.min(3) + key_rows(&keys, width) {
+    let body = if inner.height >= 2 + key_rows(&keys, width) {
         draw_keys(f, inner, &keys)
     } else {
         inner
     };
-    let start = body.y + body.height.saturating_sub(rows) / 2;
-    let offset = (dialog.selected_index() + 1).saturating_sub(usize::from(body.height));
-    for (index, (place, label)) in choices.into_iter().skip(offset).enumerate() {
+    let start = body.y + body.height.saturating_sub(2) / 2;
+    for (index, (place, label)) in [
+        (Destination::Local, "This machine"),
+        (Destination::Sprite, "Sprite"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let y = start + index as u16;
         if y >= body.bottom() {
             break;
@@ -214,15 +191,6 @@ pub fn draw_destination(
             )
         } else {
             ("   ", Style::default().fg(p.text_unselected))
-        };
-        let room = usize::from(row.width.saturating_sub(3));
-        let label = if place == Destination::Local
-            && dialog.peers.is_empty()
-            && crate::layout::str_width(label) > room
-        {
-            "This machine".to_owned()
-        } else {
-            super::format::truncate_middle(label, room)
         };
         f.render_widget(Paragraph::new(format!("{prefix}{label}")).style(style), row);
         hits.push((row, Hit::Destination(place)));

@@ -16,11 +16,13 @@ use std::time::{Duration, Instant};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use rakumux_sensagent::feed::{FeedOlder, FeedPage, FeedTurn};
 use ratatui::layout::Rect;
+use session_core::api::{ApiError, CAPABILITY_MACHINES};
 use session_core::ids::SessionId;
+use session_core::model::{MachineState, MachineView};
 
 use super::{Card, CatchupFilter, WaitingRequest};
 use crate::app::drawer::Panel;
-use crate::app::grouping::{Grouping, MachineKey};
+use crate::app::grouping::Grouping;
 use crate::app::left::LeftTab;
 use crate::app::runtime::AppEvent;
 use crate::app::types::{AccountStatus, Focus};
@@ -407,6 +409,43 @@ impl App {
         self.set_status(place);
     }
 
+    /// Keep stale peer prompts out of Catchup even when the session list is unchanged.
+    pub(in crate::app) fn refresh_machines(&mut self) {
+        self.machines_due = None;
+        let Some(api) = self.api() else { return };
+        if !api
+            .daemon_capabilities()
+            .is_some_and(|caps| caps.iter().any(|c| c == CAPABILITY_MACHINES))
+        {
+            self.online_peers.clear();
+            return;
+        }
+        let generation = self.sync_generation;
+        self.exec.job(move || AppEvent::Machines {
+            generation,
+            result: api.machines(),
+        });
+    }
+
+    pub(in crate::app) fn machine_timers(&mut self, now: Instant) {
+        if self.machines_due.is_some_and(|due| now >= due) {
+            self.refresh_machines();
+        }
+    }
+
+    pub(in crate::app) fn on_machines(&mut self, result: Result<Vec<MachineView>, ApiError>) {
+        self.machines_due = Some(Instant::now() + Duration::from_secs(10));
+        let Ok(machines) = result else { return };
+        if machines.iter().any(|m| m.state == MachineState::Connecting) {
+            self.machines_due = Some(Instant::now() + Duration::from_secs(1));
+        }
+        self.online_peers = machines
+            .into_iter()
+            .filter(|m| m.state == MachineState::Connected)
+            .map(|m| m.id)
+            .collect();
+    }
+
     /// Catchup skips routine heartbeat turns. A live agent waiting on the
     /// user needs attention even if a heartbeat started its session.
     pub fn sync_feed_open_sessions(&mut self) {
@@ -424,11 +463,10 @@ impl App {
             if session.run_session().is_none() {
                 open.insert((machine.to_owned(), session.id.as_str().to_owned()));
             }
-            let online = session.machine.as_ref().is_none_or(|peer| {
-                self.online_peers
-                    .iter()
-                    .any(|key| matches!(key, MachineKey::Remote { id, .. } if *id == peer.id))
-            });
+            let online = session
+                .machine
+                .as_ref()
+                .is_none_or(|peer| self.online_peers.contains(&peer.id));
             if online && !session.private {
                 WaitingRequest::collect(session, machine, &mut requests);
             }

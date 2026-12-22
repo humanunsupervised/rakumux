@@ -38,7 +38,7 @@ pub fn sessions_label(total: usize) -> String {
 pub fn section_count(app: &App, section: &Section) -> String {
     let (live, total) = app.list.section_counts(section);
     match section {
-        Section::Workspace(_) | Section::App(_) | Section::Machine(_) => count_label(live, total),
+        Section::Workspace(_) | Section::App(_) => count_label(live, total),
         Section::Pin | Section::Status(_) => sessions_label(total),
     }
 }
@@ -48,7 +48,7 @@ pub fn section_count(app: &App, section: &Section) -> String {
 pub fn header_section_count(app: &App, section: &Section) -> String {
     let (live, total) = app.list.header_section_counts(section);
     match section {
-        Section::Workspace(_) | Section::App(_) | Section::Machine(_) => count_label(live, total),
+        Section::Workspace(_) | Section::App(_) => count_label(live, total),
         Section::Pin | Section::Status(_) => sessions_label(total),
     }
 }
@@ -93,7 +93,6 @@ pub fn draw_section_picker(
     let (title, noun, one) = match picker.grouping {
         Grouping::Status => (" Statuses ", "statuses", "status"),
         Grouping::Workspace => (" Workspaces ", "workspaces", "workspace"),
-        Grouping::Machine => (" Machines ", "machines", "machine"),
         Grouping::Folder | Grouping::App => (" Agents ", "agents", "agent"),
     };
     let block = Block::default()
@@ -170,7 +169,6 @@ pub fn draw_section_picker(
         SectionRow::All => str_width("All ") + str_width(noun),
         SectionRow::Section(Section::Workspace(ws)) => str_width(ws.label()),
         SectionRow::Section(Section::App(app)) => str_width(app.as_str()),
-        SectionRow::Section(Section::Machine(machine)) => str_width(machine.label()),
         SectionRow::Section(Section::Pin) => 2 + str_width("Pin"),
         SectionRow::Section(Section::Status(status)) => 2 + str_width(status.label()),
     };
@@ -183,7 +181,7 @@ pub fn draw_section_picker(
                 .count();
             match picker.grouping {
                 Grouping::Status => sessions_label(sessions.len()),
-                Grouping::Folder | Grouping::Workspace | Grouping::App | Grouping::Machine => {
+                Grouping::Folder | Grouping::Workspace | Grouping::App => {
                     count_label(live, sessions.len())
                 }
             }
@@ -237,9 +235,6 @@ pub fn draw_section_picker(
                 truncate(&format!("All {noun}"), name_w),
                 name_style,
             )],
-            SectionRow::Section(Section::Machine(machine)) => {
-                vec![Span::styled(truncate(machine.label(), name_w), name_style)]
-            }
             // An app's name in its colour, white under the cursor.
             SectionRow::Section(Section::App(app)) if !at_cursor => vec![Span::styled(
                 truncate(app.as_str(), name_w),

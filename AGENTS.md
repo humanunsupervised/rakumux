@@ -1736,11 +1736,9 @@ and offers a restart: in place when the daemon has `daemon.restart` (sessions ke
   own unless they name another.
 - **Folder filter**: the Repos tab's filter (`▤ Repos ▾`, `▤ web ▾`, `▤ 3 folders ▾`)
   and the Folders modal it opens; local to one window and not saved.
-- **List tabs** (`app/grouping.rs`, `Grouping`) group sessions by Workspaces, Status, Agent
-  or Machines. The last appears while a peer is connected, even if it has no sessions.
-  The TUI polls `machine_list` outside the UI thread. The daemon follows direct peers
-  when listed and leaves sleeping Sprites on demand. Losing the last peer while
-  viewing Machines returns to Status. Each tab determines the list's sections and the
+- **List tabs** (`app/grouping.rs`, `Grouping`): the session list's top row, Workspaces, Status,
+  and Agent: three ways of showing the sessions. They decide
+  the list's sections (per workspace, per status, per agent or app) and the
   one filter that applies; each keeps its own filter while another is active;
   none is saved, and every start (a restart or a UI reload) opens Status. Pinned sessions always
   appear at the top of every tab in a collapsible `Pin` section (`Section::Pin`) and are omitted
@@ -1866,7 +1864,7 @@ which switches to **Rakumux mode** (and `Option`/`Alt`+`↑/↓` when `cycle_key
 on). Rakumux mode (also where the TUI starts): `↑/↓`, `j/k`, `Option`/`Alt`+`↑/↓` select (the
 session preview fades by 30% in Rakumux mode and 45% under a dialog or for saved output,
 while the list never fades; the tabs, a header and + New session keep the last session in view,
-one the filters show), `←`/`→` switch between Workspaces, Status, Agent and (when available) Machines,
+one the filters show), `←`/`→` switch between the tabs, Workspaces, Status and Agent,
 wherever the selection is (`h`/`l` on the tabs row), `f` Catchup and `B` Heartbeats, the left column's tabs (again: back to the sessions), and `t` rtop, the
 drawer (shows it with the keys, gives it the keys, hides it; below),
 `gg`/`G`, `Ctrl-d`/`Ctrl-u`, `{`/`}` (previous/next folder, app or status) (a Ctrl or Alt
@@ -1874,7 +1872,7 @@ that no shortcut uses is ignored, so Ctrl-↑ from a phone's key bar moves and A
 folder header, a new session there), `Esc` (after cancelling a pending key or the filter) or
 `Ctrl-\` back to the session you came from (with none, as after a start or a UI reload, into the
 running session in view), `Tab` last session, `1`-`9` go into that session,
-`n` new session with the local host selected, `N` with Sprite selected, `r` rename, `s` a new AI title for the session, `p` pin, `w` workspaces (below: switch, add, rename, delete), `W` move the session to another workspace, `J`/`K` move the session down/up, `x` close, `d`/`dd` delete (`H` the session history), `D` pair a browser or phone (`rakumux devices pair`), `z` full
+`n` new session with This machine selected, `N` with Sprite selected, `r` rename, `s` a new AI title for the session, `p` pin, `w` workspaces (below: switch, add, rename, delete), `W` move the session to another workspace, `J`/`K` move the session down/up, `x` close, `d`/`dd` delete (`H` the session history), `D` pair a browser or phone (`rakumux devices pair`), `z` full
 screen, `b` hide Master detail's list beside the session and show it again (below), `T` the
 terminal panel where it was last placed, `|` it beside the session, `-` below (below), `P` the Folders modal (Enter on the tabs: the active tab's), `/` filter, `Ctrl-y`/`Ctrl-e`/
 PgUp/PgDn scroll the preview, `\` send `Ctrl-\` to the session, `t` rtop (below), `?` Help, `,`/`o` Settings, `a` sign in (signed in: the account dialog; in the sign-in dialog `c` copies the link to the clipboard over OSC 52), `U` Update, `R`
@@ -1886,14 +1884,14 @@ build: `AccountAccess::restart` asks the service to stop and starts this binary'
 restart_api` SIGTERMs `rakumux-api` and runs `--detach`; also Settings → Restart server, which shows
 the running server's version), `q`
 quit. There is no header: the panes start at the top row, and the list's first row (Sidebar) is
-its tabs, `⊞ Workspaces  ◔ Status ▾  ◇ Agent` and, with a connected peer, `▣ Machines` (Status is active at every start; every
+its tabs, `◔ Status ▾  ▤ Repos    ◇ Agent` (Status is active at every start; every
 tab keeps room for the active one's `▾`, so switching tabs moves nothing): the
 active one is bold, underlined and names its filter (`▤ web ▾`, `◇ claude ▾`,
 `◔ 2 statuses ▾`); short
 rows narrow the gaps, then drop the `▾` and its room from every tab
 (`⊞ Workspaces ◔ Status ◇ Agent`: names from 28 columns of list, the `▾` from 34), then show the
 inactive tabs as their marks. The tab bar (Tabs) shows the active tab's mark
-and filter at the left (`◔ Status ▾`); only Master detail shows the full row of tabs.
+and filter at the left (`◔ Status ▾`); only Master detail shows the three tabs.
 The session tab bar (Tabs, and a session under tabs on a phone) holds the sessions
 the active tab's filters show, in the folders' order (folder by folder in the order the
 user set) whatever the active tab
@@ -2103,11 +2101,12 @@ columns after it: a spinner while a new title is being made, else the ↻ under 
 message. Ready's read-period headers (mark and words) and their rows (text and gutter) start one
 column further in than ready's header and a row directly under any header (`READ_NEST`). A
 dragged row's bar is just left of its gutter.
-**Pinned sessions** lead each machine on Machines. The local host comes first. Workspaces,
-Status and Agent share a collapsible `Pin` section (`Section::Pin`, `★ Pin`) in one order
-(`SessionList::pinned`, `sessions.section_order` under `pinned`), omitting pins from their
-other groups. `J`/`K` or a drag reorder pins within that section or within a single machine's
-pins on Machines. In the list a pinned session shows the gold `★` in its gutter
+**Pinned sessions** always appear at the top of every tab (Workspaces, Status, and Agent) in a
+collapsible `Pin` section (`Section::Pin`, `★ Pin`), in one order of their own
+(`SessionList::pinned`, `sessions.section_order` under `pinned`: the order the user gave them,
+then the rest folder by folder), and are not repeated in their workspace, status, or agent section
+below (empty regular sections are dropped). `J`/`K` or a drag reorder pinned sessions within `Pin`
+across all tabs (even when `ready`). In the list a pinned session shows the gold `★` in its gutter
 just left of its name, always;
 the tab bar shows ★ after their name (`layout::PIN_MARK`). In terminals that report
 pointer movement (desktop terminals, also over SSH; not phones), the session row under the
@@ -2166,13 +2165,11 @@ in `App::current_folder` (a selected repository's bar: the folder of its first s
 folder filter only counts while the Repos tab is active.
 
 New session (`n`, "+ New session", Enter on a folder header) opens a destination picker with
-the local host selected. Connected peers appear by name. A peer session starts with the
-peer's own shell in the matching folder under its home directory when present, else its home.
-`N` or the `☁ Sprite` shortcut opens it with Sprite selected. Arrow keys,
+This machine selected. `N` or the `☁ Sprite` shortcut opens it with Sprite selected. Arrow keys,
 `j`/`k` or Tab change the destination. Enter or a row click confirms. Esc cancels. Only this
 launch is affected. Confirmation creates a generated-name session, after Sprite setup if needed,
-selects it and enters its login shell. A local
-session goes in the current folder (`App::current_folder`: the selected local session's or header's
+selects it and enters its login shell. The
+session goes in the current folder (`App::current_folder`: the selected session's or header's
 folder, retained on the folder filter and "+ New session" rows; a single-folder filter takes
 precedence; without folder context, the launch folder). A session made in a folder the filter
 hides adds that folder to the filter. Other folders, commands and startup commands are CLI-only:

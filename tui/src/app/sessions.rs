@@ -20,7 +20,7 @@ use session_core::model::{Lifecycle, SessionStatus, SessionView};
 use super::detail::{classify_output, Attachment, DetailView, OutputAction};
 use super::drawer::Panel;
 use super::folders::{self, SyncResult};
-use super::grouping::{Grouping, MachineKey, Section, StatusGroup};
+use super::grouping::{Grouping, Section, StatusGroup};
 use super::heartbeats::RunPeek;
 use super::left::LeftTab;
 use super::runtime::{cancel_flag, AppEvent};
@@ -1226,8 +1226,8 @@ impl App {
             self.end_session_drag();
             if let AppMode::NewSession(dialog) = &mut self.mode {
                 match event.kind {
-                    MouseEventKind::ScrollUp => dialog.step(-1, false),
-                    MouseEventKind::ScrollDown => dialog.step(1, false),
+                    MouseEventKind::ScrollUp => dialog.destination = Destination::Local,
+                    MouseEventKind::ScrollDown => dialog.destination = Destination::Sprite,
                     MouseEventKind::Down(MouseButton::Left) => {
                         let hit = self
                             .hits
@@ -2203,10 +2203,7 @@ impl App {
             self.set_status("Not connected to the daemon yet.");
             return;
         }
-        let mut peers = self.online_peers.clone();
-        peers.sort_by_cached_key(|peer| peer.label().to_lowercase());
         self.mode = AppMode::NewSession(NewSessionDialog {
-            peers,
             folder: self.current_folder(),
             cwd: self.list.new_session_cwd().map(Path::to_path_buf),
             destination,
@@ -2220,20 +2217,6 @@ impl App {
         };
         let folder = dialog.folder.clone();
         let cwd = dialog.cwd.clone();
-        let peer = if let Destination::Peer(index) = destination {
-            let Some(key @ MachineKey::Remote { id, .. }) = dialog.peers.get(index) else {
-                return;
-            };
-            if !self.online_peers.contains(key) {
-                let name = key.label().to_owned();
-                self.mode = AppMode::Normal;
-                self.set_status(format!("{name} disconnected. No session started."));
-                return;
-            }
-            Some(id.clone())
-        } else {
-            None
-        };
         self.mode = AppMode::Normal;
         let Some(api) = self.connection.api() else {
             self.set_status("Not connected to the daemon.");
@@ -2247,20 +2230,9 @@ impl App {
             }
             return;
         }
-        let request = if let Some(machine) = peer {
-            // Only the folder hint crosses machines. The peer picks its own
-            // directory, environment and workspace.
-            let mut request =
-                super::new_session::request(folder, None, Vec::new(), self.terminal_size());
-            request.machine = Some(machine);
-            request.cwd = None;
-            request
-        } else {
-            let mut request =
-                super::new_session::request(folder, cwd, env_snapshot(), self.terminal_size());
-            request.workspace = self.new_session_workspace();
-            request
-        };
+        let mut request =
+            super::new_session::request(folder, cwd, env_snapshot(), self.terminal_size());
+        request.workspace = self.new_session_workspace();
         self.creating_session = true;
         self.set_status("Creating session...");
         self.exec.job(move || AppEvent::Created {

@@ -1,8 +1,8 @@
 //! What the session list is grouped and filtered by: the tabs on its top
 //! row. Workspaces (a section per workspace), Status (a section per state, as
-//! the user reads it), Agent (a section per agent or program) and Machines
-//! (one per host). Pins lead each machine on Machines and share a Pin section
-//! on the other three tabs. One tab is active at a time: it decides the section
+//! the user reads it), and Agent (a section per agent or program). Pinned
+//! sessions always appear at the top of each tab in a Pin section instead of
+//! their regular group. One tab is active at a time: it decides the section
 //! headers and the only filter that applies. Each tab keeps its own filter
 //! while another one is active; none is saved.
 //!
@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use session_core::activity::ActivityPhase;
-use session_core::ids::{MachineId, WorkspaceId};
+use session_core::ids::WorkspaceId;
 use session_core::model::{Lifecycle, ScopeRoot, SessionStatus, SessionView};
 
 use super::session_list::PINNED_ORDER;
@@ -29,8 +29,6 @@ pub enum Grouping {
     Workspace,
     /// A section per app (the Agent tab): the agent or program a session runs.
     App,
-    /// A section per host while a peer is online.
-    Machine,
     /// A section per status: what a session is doing; where the list
     /// starts.
     #[default]
@@ -38,31 +36,14 @@ pub enum Grouping {
 }
 
 impl Grouping {
-    /// Machines keeps pins with their hosts. Folders uses the folder's own order.
-    pub fn has_pin_section(self) -> bool {
-        matches!(self, Self::Workspace | Self::App | Self::Status)
-    }
-
-    /// Drawing, hit testing and the arrow keys all follow the same visible tabs.
-    pub fn tabs(several: bool) -> &'static [Grouping] {
-        const ALL: [Grouping; 4] = [
-            Grouping::Workspace,
-            Grouping::Status,
-            Grouping::App,
-            Grouping::Machine,
-        ];
-        if several {
-            &ALL
-        } else {
-            &ALL[..3]
-        }
-    }
+    /// The tabs, left to right: Workspaces, Status, Agent.
+    pub const ALL: [Grouping; 3] = [Grouping::Workspace, Grouping::Status, Grouping::App];
 
     /// The tab `delta` places along, stopping at either end.
-    pub fn step(self, delta: isize, several: bool) -> Grouping {
-        let tabs = Self::tabs(several);
-        let index = tabs.iter().position(|g| *g == self).unwrap_or(0) as isize;
-        tabs[(index + delta).clamp(0, tabs.len() as isize - 1) as usize]
+    pub fn step(self, delta: isize) -> Grouping {
+        let last = Self::ALL.len() as isize - 1;
+        let index = Self::ALL.iter().position(|g| *g == self).unwrap_or(0) as isize;
+        Self::ALL[(index + delta).clamp(0, last) as usize]
     }
 
     /// What the tab says while it filters nothing.
@@ -71,7 +52,6 @@ impl Grouping {
             Grouping::Folder => "Folders",
             Grouping::Workspace => "Workspaces",
             Grouping::App => "Agent",
-            Grouping::Machine => "Machines",
             Grouping::Status => "Status",
         }
     }
@@ -82,7 +62,6 @@ impl Grouping {
             Grouping::Folder => "folders",
             Grouping::Workspace => "workspaces",
             Grouping::App => "agents",
-            Grouping::Machine => "machines",
             Grouping::Status => "statuses",
         }
     }
@@ -361,43 +340,15 @@ impl ReadPeriod {
     }
 }
 
-/// Keep local sessions distinct even when a linked host has the same display name.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum MachineKey {
-    Local,
-    Remote { id: MachineId, name: String },
-}
-
-impl MachineKey {
-    fn of(session: &SessionView) -> Self {
-        match &session.machine {
-            None => Self::Local,
-            Some(machine) => Self::Remote {
-                id: machine.id.clone(),
-                name: machine.name.clone(),
-            },
-        }
-    }
-
-    pub fn label(&self) -> &str {
-        match self {
-            Self::Local => {
-                static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-                NAME.get_or_init(rakumux_sensagent::feed::machine_name)
-            }
-            Self::Remote { name, .. } => name,
-        }
-    }
-}
-
-/// A header in the session list. Machines keep pins under their own host.
+/// A section of the list under the Workspaces, Agent, or Status tab: the Pin
+/// section at the top when any shown session is pinned, then each workspace,
+/// agent, or status section.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Section {
     /// Pinned sessions, shown at the top of every tab.
     Pin,
     Workspace(WorkspaceKey),
     App(AppKey),
-    Machine(MachineKey),
     Status(StatusGroup),
 }
 
@@ -408,16 +359,10 @@ impl Section {
         matches!(self, Section::Status(status) if status.by_last_read())
     }
 
-    /// Pinned sessions lead their machine, before its status subgroups.
-    pub fn subgroup(&self, session: &SessionView) -> Option<StatusGroup> {
-        (self.has_status_subgroups() && !session.pinned).then(|| StatusGroup::of(session))
-    }
-
+    /// Whether its sessions are listed under a sub-header per status: a
+    /// workspace's and an app's are.
     pub fn has_status_subgroups(&self) -> bool {
-        matches!(
-            self,
-            Section::Workspace(_) | Section::App(_) | Section::Machine(_)
-        )
+        matches!(self, Section::Workspace(_) | Section::App(_))
     }
 
     /// How the order of its sessions is saved (`sessions.section_order`):
@@ -427,8 +372,6 @@ impl Section {
             Section::Pin => PINNED_ORDER.to_owned(),
             Section::Workspace(ws) => format!("workspace:{}", ws.name().unwrap_or("")),
             Section::App(app) => format!("app:{}", app.as_str()),
-            Section::Machine(MachineKey::Local) => "machine:local".to_owned(),
-            Section::Machine(MachineKey::Remote { id, .. }) => format!("machine:{id}"),
             Section::Status(status) => format!("status:{}", status.saved_name()),
         }
     }
@@ -445,7 +388,6 @@ impl Section {
             Grouping::Folder => None,
             Grouping::Workspace => Some(Section::Workspace(WorkspaceKey::of(session, workspaces))),
             Grouping::App => Some(Section::App(AppKey::of(session))),
-            Grouping::Machine => Some(Section::Machine(MachineKey::of(session))),
             Grouping::Status => Some(Section::Status(StatusGroup::of(session))),
         }
     }
@@ -457,7 +399,6 @@ impl Section {
             Section::Pin => None,
             Section::Workspace(_) => Some(Grouping::Workspace),
             Section::App(_) => Some(Grouping::App),
-            Section::Machine(_) => Some(Grouping::Machine),
             Section::Status(_) => Some(Grouping::Status),
         }
     }
@@ -469,7 +410,6 @@ impl Section {
             Section::Pin => "Pin",
             Section::Workspace(ws) => ws.label(),
             Section::App(app) => app.as_str(),
-            Section::Machine(machine) => machine.label(),
             Section::Status(status) => status.label(),
         }
     }
@@ -494,8 +434,7 @@ pub fn sort_sections(sections: &mut [Section], sessions: &[SessionView]) {
         Section::App(app) if app.as_str() == AppKey::SHELL => 3,
         Section::App(app) if is_agent(app) => 1,
         Section::App(_) => 2,
-        Section::Machine(MachineKey::Local) | Section::Status(_) => 1,
-        Section::Machine(MachineKey::Remote { .. }) => 2,
+        Section::Status(_) => 1,
     };
     // Sections of different kinds never share a list (apart from Pin first): by kind, for a total order.
     let kind = |section: &Section| match section {
@@ -503,7 +442,6 @@ pub fn sort_sections(sections: &mut [Section], sessions: &[SessionView]) {
         Section::Workspace(_) => 1,
         Section::App(_) => 2,
         Section::Status(_) => 3,
-        Section::Machine(_) => 4,
     };
     sections.sort_by(|a, b| {
         rank(a).cmp(&rank(b)).then_with(|| match (a, b) {
@@ -513,11 +451,6 @@ pub fn sort_sections(sections: &mut [Section], sessions: &[SessionView]) {
                 .cmp(&b.label().to_lowercase())
                 .then_with(|| a.cmp(b)),
             (Section::App(a), Section::App(b)) => a.cmp(b),
-            (Section::Machine(a), Section::Machine(b)) => a
-                .label()
-                .to_lowercase()
-                .cmp(&b.label().to_lowercase())
-                .then_with(|| a.cmp(b)),
             (Section::Status(a), Section::Status(b)) => a.cmp(b),
             (a, b) => kind(a).cmp(&kind(b)),
         })
@@ -550,17 +483,14 @@ mod tests {
     fn tabs_step_without_wrapping() {
         // Status is the grouping the list starts with; Workspaces is the first tab.
         assert_eq!(Grouping::default(), Grouping::Status);
-        let names: Vec<&str> = Grouping::tabs(false).iter().map(|g| g.name()).collect();
+        let names: Vec<&str> = Grouping::ALL.iter().map(|g| g.name()).collect();
         assert_eq!(names, ["Workspaces", "Status", "Agent"]);
-        assert_eq!(Grouping::Workspace.step(-1, false), Grouping::Workspace);
-        assert_eq!(Grouping::Workspace.step(1, false), Grouping::Status);
-        assert_eq!(Grouping::Status.step(1, false), Grouping::App);
-        assert_eq!(Grouping::App.step(1, false), Grouping::App);
-        assert_eq!(Grouping::App.step(1, true), Grouping::Machine);
-        assert_eq!(Grouping::Machine.step(-1, true), Grouping::App);
-        assert_eq!(Grouping::Machine.step(1, true), Grouping::Machine);
-        assert_eq!(Grouping::App.step(-1, false), Grouping::Status);
-        assert_eq!(Grouping::Status.step(-1, false), Grouping::Workspace);
+        assert_eq!(Grouping::Workspace.step(-1), Grouping::Workspace);
+        assert_eq!(Grouping::Workspace.step(1), Grouping::Status);
+        assert_eq!(Grouping::Status.step(1), Grouping::App);
+        assert_eq!(Grouping::App.step(1), Grouping::App);
+        assert_eq!(Grouping::App.step(-1), Grouping::Status);
+        assert_eq!(Grouping::Status.step(-1), Grouping::Workspace);
     }
 
     #[test]

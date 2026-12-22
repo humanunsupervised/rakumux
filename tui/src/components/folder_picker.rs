@@ -55,7 +55,6 @@ pub fn tab_icon(app: &App, grouping: Grouping) -> &'static str {
         Grouping::Folder => app.icons().folder(),
         Grouping::Workspace => app.icons().workspace(),
         Grouping::App => app.icons().app(),
-        Grouping::Machine => app.icons().machines(),
         Grouping::Status => app.icons().status(),
     }
 }

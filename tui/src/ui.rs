@@ -1363,7 +1363,7 @@ mod tests {
     fn the_tabs_and_headers_fit_the_list_at_every_width() {
         use crate::app::grouping::{Grouping, Section, StatusGroup};
         for (width, height) in [(40, 30), (80, 24), (120, 40), (160, 48)] {
-            for &grouping in Grouping::tabs(false) {
+            for grouping in Grouping::ALL {
                 let mut h =
                     harness_with_folders(agents_and_statuses(), &known(), SessionLayout::Sidebar);
                 h.app.show_tab(grouping);
@@ -1582,7 +1582,7 @@ mod tests {
             } else {
                 usize::from(crate::layout::sidebar_width(width))
             };
-            for &grouping in Grouping::tabs(false) {
+            for grouping in Grouping::ALL {
                 h.app.show_tab(grouping);
                 let screen = render(&mut h.app, width, 80);
                 let list = list_column(&screen, list_width);
@@ -1632,7 +1632,7 @@ mod tests {
                 h.app.list.upsert(unpinned);
             }
         }
-        for &grouping in Grouping::tabs(false) {
+        for grouping in Grouping::ALL {
             h.app.show_tab(grouping);
             let screen = render(&mut h.app, 160, 48);
             assert!(!screen.contains("★ Pin"), "{grouping:?}: {screen}");
@@ -1648,7 +1648,7 @@ mod tests {
             if width >= 100 {
                 h.app.settings.sessions.sidebar_width = Some(list_width);
             }
-            for &grouping in Grouping::tabs(false) {
+            for grouping in Grouping::ALL {
                 h.app.show_tab(grouping);
                 let screen = render(&mut h.app, width, 30);
                 let row: String = screen
