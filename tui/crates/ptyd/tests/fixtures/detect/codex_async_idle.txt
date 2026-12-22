@@ -1,0 +1,14 @@
+# An async Codex question leaves the input box open. An approval still blocks.
+agent: codex
+expect: idle
+process: codex
+cmdline: codex
+title: [ . ] Action Required | Review | repo
+alternate_screen: false
+ms_since_output: 1200
+---
+• Waiting for feedback.
+? 3 questions
+  shift+← to answer
+› Ask Codex to do anything
+GPT · ~/repo · Review

@@ -950,6 +950,99 @@ fn fixture_screen(name: &str) -> String {
     text.split_once("\n---\n").unwrap().1.to_string()
 }
 
+// Shared Codex threads are found through the app server's open files on Linux.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_codex_async_question_keeps_the_shared_thread_and_accepts_a_guarded_reply() {
+    use session_core::api::ErrorCode;
+    use session_core::model::Lifecycle;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = TestHome::new();
+    let codex = home.dir.path().join("codex");
+    fs::create_dir_all(codex.join("app-server-daemon")).unwrap();
+    // This process plays the shared app server, holding the thread log
+    // open. The foreground TUI has only the thread's name in its title.
+    fs::write(
+        codex.join("app-server-daemon/daemon.pid"),
+        serde_json::json!({"pid": std::process::id()}).to_string(),
+    )
+    .unwrap();
+    let path = codex.join("rollout-date-review.jsonl");
+    fs::write(
+        &path,
+        concat!(
+            "{\"type\":\"session_meta\",\"payload\":{\"id\":\"review\",\"source\":\"vscode\"}}\n",
+            "{\"type\":\"event_msg\",\"payload\":{\"type\":\"user_message\",\"message\":\"Check docs\"}}\n",
+        ),
+    )
+    .unwrap();
+    let _open = fs::File::open(&path).unwrap();
+    let db = rusqlite::Connection::open(codex.join("state_5.sqlite")).unwrap();
+    db.execute_batch(
+        "CREATE TABLE threads (id TEXT, rollout_path TEXT, name TEXT, cwd TEXT,
+            originator TEXT, thread_source TEXT, archived INTEGER)",
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO threads VALUES ('review', ?1, 'Review', ?2, 'codex-tui', 'user', 0)",
+        [path.to_str().unwrap(), home.work.to_str().unwrap()],
+    )
+    .unwrap();
+
+    let script = home.work.join("codex");
+    fs::write(
+        home.work.join("working"),
+        fixture_screen("codex_async_working"),
+    )
+    .unwrap();
+    fs::write(
+        home.work.join("approval"),
+        fixture_screen("codex_async_blocked"),
+    )
+    .unwrap();
+    fs::write(
+        &script,
+        r#"#!/bin/bash
+stty -echo
+printf '\033]0;[ ! ] Action Required | Review | repo\007\033[2J\033[H'
+cat working
+IFS= read -r reply
+printf '\033]0;[ . ] Action Required | Review | repo\007\033[2J\033[H'
+printf 'Received %s\n' "$reply"
+cat approval
+read -r -t 60
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let (mut daemon, reg) = start_daemon_with(&home, &launcher(&home), &[("CODEX_HOME", &codex)]);
+    let mut client = TestClient::connect(&reg.socket);
+    client.hello(&reg.token);
+    let id = create(&mut client, &home, &["exec ./codex"]).id;
+    let view = wait_session(&mut client, &id, "following the working thread", |s| {
+        s.user_prompt.as_deref() == Some("Check docs") && s.lifecycle == Lifecycle::Working
+    });
+    let submit = Request::SessionSubmit {
+        id: id.clone(),
+        text: "also check links".into(),
+        quiet_ms: None,
+        expect_foreground: view.terminal.unwrap().foreground_process,
+        refuse_if_blocked: true,
+    };
+    assert_eq!(client.request(&submit), Response::Ok);
+    wait_read(&mut client, &id, "Received also check links");
+    wait_session(&mut client, &id, "blocked at the approval", |s| {
+        s.user_prompt.as_deref() == Some("Check docs") && s.lifecycle == Lifecycle::Blocked
+    });
+    assert!(
+        matches!(client.request(&submit), Response::Error { error } if error.code == ErrorCode::SessionBlocked)
+    );
+    assert_eq!(client.request(&Request::DaemonShutdown), Response::Ok);
+    assert_eq!(wait_exit(&mut daemon), Some(0));
+}
+
 #[test]
 fn a_reply_never_answers_a_prompt_its_agent_opened_after_the_paste() {
     let home = TestHome::new();

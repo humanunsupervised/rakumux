@@ -21,6 +21,12 @@ impl Target {
         let name = name
             .trim_start_matches(|c: char| matches!(c, '⠁'..='⣿' | '✳' | '✓' | ' '))
             .trim();
+        // While an async question is pending Codex prefixes the usual thread
+        // title. Keep following that same thread as the status comes and goes.
+        let name = name
+            .strip_prefix("[ ! ] Action Required | ")
+            .or_else(|| name.strip_prefix("[ . ] Action Required | "))
+            .unwrap_or(name);
         (!name.is_empty()).then(|| Self::Named(name.to_owned()))
     }
 
@@ -256,6 +262,18 @@ mod tests {
         };
         let first = add("first");
         let target = Target::from_screen(None, "⠏ Review | repo").unwrap();
+        assert_eq!(
+            Target::from_screen(None, "[ ! ] Action Required | Review | repo"),
+            Some(Target::Named("Review".into()))
+        );
+        assert_eq!(
+            Target::from_screen(None, "[ ! ] Action Required | Review | UI | repo"),
+            Some(Target::Named("Review | UI".into()))
+        );
+        assert_eq!(
+            Target::from_screen(None, "[ . ] Action Required | Review | repo"),
+            Some(Target::Named("Review".into()))
+        );
         let cwd = std::path::Path::new("/repo");
         assert_eq!(target.lookup(&db, cwd), Some(first));
         assert!(target

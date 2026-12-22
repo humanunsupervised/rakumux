@@ -37,5 +37,9 @@ by the Codex TUI, and the shared server must have that rollout open. Duplicate t
 folder are ambiguous. Give the chat a unique name or start Codex with `--no-daemon` on
 versions that support it.
 
+Pending async questions flash an Action Required prefix on the terminal title. Both
+phases keep the same thread binding. When the answer shortcut and open composer are visible,
+the title alone does not block typing. A permission dialog still blocks submission.
+
 The session chat accepts both legacy user events and completed `UserMessage` items. Assistant
 text comes from response items so each reply appears once.

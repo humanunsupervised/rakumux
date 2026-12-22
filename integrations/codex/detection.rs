@@ -38,3 +38,16 @@ pub(super) const PROFILE: Profile = Profile {
     output_means_working: false,
     approvals_on_screen: false,
 };
+
+/// An async question flashes the same title as a blocking approval. Its
+/// shortcut sits above an open composer. Actual dialog markers still win.
+pub(super) fn async_composer(view: &ScreenView<'_>) -> bool {
+    let footer = &view.lower[view.range(Region::Bottom(12))];
+    footer.iter().enumerate().any(|(at, line)| {
+        line.trim().ends_with("shift+← to answer")
+            && footer[at + 1..].iter().any(|line| {
+                let line = line.trim();
+                line == "›" || line.starts_with("› ")
+            })
+    })
+}

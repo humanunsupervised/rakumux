@@ -34,6 +34,12 @@ const AGENTS: &[Agent] = &[
         blocked: "codex_blocked_command_approval",
     },
     Agent {
+        name: "codex",
+        idle: "codex_async_idle",
+        working: "codex_async_working",
+        blocked: "codex_async_blocked",
+    },
+    Agent {
         name: "opencode",
         idle: "opencode_idle_home",
         working: "opencode_working_session",

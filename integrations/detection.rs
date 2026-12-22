@@ -663,7 +663,10 @@ fn profile_for_title(title: &str) -> Option<&'static Profile> {
 fn classify(profile: &Profile, input: &DetectInput<'_>) -> Lifecycle {
     let view = ScreenView::new(input.screen, input.title);
     let any = |markers: &[Marker]| markers.iter().any(|m| view.matches(m));
-    if any(profile.blocked) {
+    let async_composer = profile.label == CODEX.label && codex::async_composer(&view);
+    if profile.blocked.iter().any(|marker| {
+        !(async_composer && matches!(marker.region, Region::Title)) && view.matches(marker)
+    }) {
         Lifecycle::Blocked
     } else if any(profile.working) {
         Lifecycle::Working
