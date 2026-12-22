@@ -95,8 +95,9 @@ itself to the program, press `\` in Rakumux mode. To use another key, set
 | `Tab` / `1`–`9` | Last session / that session |
 | `n` | New session. Press `Enter` for this machine or `↓` then `Enter` for your Sprite |
 | `N` | Open the same picker with Sprite selected |
-| `←` `→` | Switch tabs: Pinned, Status, Repos, Agent |
-| `*` / `f` / `t` | Your pinned sessions / show, focus or hide the inbox / rtop |
+| `←` `→` | Group by Workspaces, Status, Agent or Machines (when another daemon is connected) |
+| `f` | Open Catchup or return to sessions. Press `Enter` on a question to open its session |
+| `t` | Show, focus or hide rtop |
 | `P` / `/` | Filter by folder / by text |
 | `p` | Pin or unpin |
 | `w` / `W` | Workspaces: switch, add, rename (`e`) or delete (`d`) / move the session to another workspace |
