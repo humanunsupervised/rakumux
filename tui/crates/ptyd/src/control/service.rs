@@ -253,29 +253,28 @@ struct Binding {
 }
 
 impl State {
-    /// The conversation `agent` runs in session `id`, as the session named
-    /// it: the newest it bound (`session_bind`), else the one its fresh hook
-    /// activity reports, else its working-directory report's.
-    fn bound_conversation(&self, id: &SessionId, agent: &str) -> Option<String> {
-        let bound = self.bindings.get(id).and_then(|bindings| {
+    /// Explicit `session_bind`, independent of hook activity.
+    fn binding(&self, id: &SessionId, agent: &str) -> Option<String> {
+        self.bindings.get(id).and_then(|bindings| {
             bindings
                 .iter()
                 .filter(|binding| binding.agent == agent)
                 .max_by_key(|binding| binding.seq)
                 .map(|binding| binding.conversation.clone())
-        });
-        bound.or_else(|| {
-            let live = self.live.get(id)?;
-            live.tracker
-                .hook_conversation(agent)
-                .map(str::to_owned)
-                .or_else(|| {
-                    live.working_directory
-                        .as_ref()
-                        .filter(|context| context.agent == agent)
-                        .and_then(|context| context.conversation_id.clone())
-                })
         })
+    }
+
+    fn reported_conversation(&self, id: &SessionId, agent: &str) -> Option<String> {
+        let live = self.live.get(id)?;
+        live.tracker
+            .hook_conversation(agent)
+            .map(str::to_owned)
+            .or_else(|| {
+                live.working_directory
+                    .as_ref()
+                    .filter(|context| context.agent == agent)
+                    .and_then(|context| context.conversation_id.clone())
+            })
     }
 }
 
@@ -1820,6 +1819,22 @@ impl Inner {
                 })
             })
         });
+        // Resolve the app server outside the lock. Its hooks inherit just one
+        // terminal's credentials even when another terminal started the turn.
+        let shared_codex = report
+            .activity
+            .as_ref()
+            .filter(|a| a.agent == "codex")
+            .map(|a| a.conversation_id.as_str())
+            .or_else(|| {
+                report
+                    .working_directory
+                    .as_ref()
+                    .filter(|wd| wd.agent == "codex")?
+                    .conversation_id
+                    .as_deref()
+            })
+            .is_some_and(crate::resume::codex_shared_thread);
         let heartbeat_only = report.state.is_none()
             && report.text.is_none()
             && report.result.is_none()
@@ -1841,7 +1856,7 @@ impl Inner {
         };
         let record = self.target(&state, caller, Op::Report, &id)?;
         let detail = report_detail(&report);
-        let result = self.apply_report(&mut state, &record, report, resolved_wd);
+        let result = self.apply_report(&mut state, &record, report, resolved_wd, shared_codex);
         // Hook activity / working-directory heartbeats fire on every tool call;
         // only audit them on failure so they don't flood `audit_log` or churn WAL.
         if !(heartbeat_only && result.is_ok()) {
@@ -1872,6 +1887,7 @@ impl Inner {
                 ApiError,
             >,
         >,
+        shared_codex: bool,
     ) -> Result<(), ApiError> {
         validate_report(&report)?;
         let resolved_wd = resolved_wd.transpose()?;
@@ -1937,7 +1953,22 @@ impl Inner {
                     .and_then(|live| live.output.as_ref())
                     .is_some_and(|follower| follower.in_background(&activity.conversation_id))
             });
-        let (activity, resolved_wd) = if hidden {
+        // A hook may update the visible thread, never select it. This also
+        // applies to a directory-only hook and while no chat is identified.
+        let foreign_codex = shared_codex && {
+            let shown = state
+                .live
+                .get(&record.id)
+                .and_then(|live| live.output.as_ref())
+                .filter(|reader| reader.agent() == "codex")
+                .and_then(crate::agent_output::Follower::conversation);
+            let claimed = activity
+                .as_ref()
+                .map(|a| a.conversation_id.as_str())
+                .or_else(|| resolved_wd.as_ref()?.0.conversation_id.as_deref());
+            shown.is_none() || shown.as_deref() != claimed
+        };
+        let (activity, resolved_wd) = if hidden || foreign_codex {
             (None, None)
         } else {
             (activity, resolved_wd)
@@ -3101,7 +3132,7 @@ impl Inner {
         info: Option<&crate::host::TerminalInfo>,
         now: i64,
     ) {
-        let (follower, agent, bound) = {
+        let (follower, agent, binding, reported) = {
             let mut state = self.lock();
             let Some(live) = state
                 .live
@@ -3119,12 +3150,21 @@ impl Inner {
             live.output_checked_ms = now;
             let agent = live.tracker.detected_agent().map(String::from);
             let output = live.output.take();
-            // The conversation its agent named here, if any.
-            let bound = agent
+            let binding = agent
                 .as_deref()
-                .and_then(|agent| state.bound_conversation(session_id, agent));
-            (output, agent, bound)
+                .and_then(|name| state.binding(session_id, name));
+            let reported = agent
+                .as_deref()
+                .and_then(|name| state.reported_conversation(session_id, name));
+            (output, agent, binding, reported)
         };
+        // A shared Codex server's hooks can belong to another terminal.
+        // Only an explicit binding or the terminal's own title selects its rollout.
+        let bound = binding.or_else(|| {
+            reported.filter(|_| {
+                agent.as_deref() != Some("codex") || crate::resume::codex_shared_server().is_none()
+            })
+        });
         let mut left = None;
         let mut follower = match (info.and_then(|info| info.foreground.as_ref()), agent) {
             (Some(process), Some(agent)) => {
@@ -3177,6 +3217,28 @@ impl Inner {
                 .as_ref()
                 .map(|follower| follower.questions().clone())
                 .unwrap_or_default();
+            // Drop a previous thread's directory and activity on a switch,
+            // including stale reports carried through a daemon upgrade.
+            if agent == Some("codex") {
+                let shown = followed.as_ref().map(|(id, _)| id.as_str());
+                if let Some(previous) = live
+                    .tracker
+                    .hook_conversation("codex")
+                    .filter(|id| Some(*id) != shown)
+                {
+                    left = Some(previous.to_owned());
+                }
+                if live.working_directory.as_ref().is_some_and(|context| {
+                    context.agent == "codex"
+                        && context
+                            .conversation_id
+                            .as_deref()
+                            .is_some_and(|id| Some(id) != shown)
+                }) {
+                    live.working_directory = None;
+                    live.working_directory_pid = None;
+                }
+            }
             live.output = follower;
             if let Some(left) = left {
                 live.tracker.on_conversation_left(&left, now);
@@ -3328,7 +3390,11 @@ impl Inner {
                     .filter(|reader| reader.pid() == process.pid && reader.agent() == "codex")
                     .and_then(crate::agent_output::Follower::conversation)
             } else {
-                agent.and_then(|agent| state.bound_conversation(session_id, agent))
+                agent.and_then(|agent| {
+                    state
+                        .binding(session_id, agent)
+                        .or_else(|| state.reported_conversation(session_id, agent))
+                })
             }
         };
         let cwd = crate::procinfo::cwd_of(process.pid);
@@ -3785,6 +3851,23 @@ impl Inner {
             Some(info) => info.clone(),
             None => git::detect(&directory),
         };
+        let mut agent = merge_agent(detected_agent, record.agent.as_ref());
+        // A shared server's previous hook identity may predate a thread
+        // switch or this daemon. Report the very thread the transcript reads.
+        if detected_agent == Some("codex") {
+            if let Some((agent, shown)) = agent.as_mut().zip(
+                state
+                    .live
+                    .get(&record.id)
+                    .and_then(|live| live.output.as_ref())
+                    .and_then(crate::agent_output::Follower::conversation),
+            ) {
+                if agent.agent_session_id.as_deref() != Some(shown.as_str()) {
+                    agent.agent_session_id = Some(shown);
+                    agent.agent_session_path = None;
+                }
+            }
+        }
         SessionView {
             agent_output: (runtime.status == SessionStatus::Live)
                 .then(|| {
@@ -3827,7 +3910,7 @@ impl Inner {
             status: runtime.status,
             exit_code: runtime.exit_code,
             lifecycle,
-            agent: merge_agent(detected_agent, record.agent.as_ref()),
+            agent,
             reported: record.reported.clone(),
             created_by: record.created_by.clone(),
             activity: (runtime.status == SessionStatus::Live)

@@ -39,9 +39,8 @@ impl Target {
         let cwd = crate::procinfo::cwd_of(process.pid)?;
         let path = self.lookup(&db, &cwd)?;
         if matches!(self, Self::Named { .. }) {
-            let pid_file = std::fs::read(home.join("app-server-daemon/daemon.pid")).ok()?;
-            let pid = serde_json::from_slice::<Value>(&pid_file).ok()?["pid"].as_u64()?;
-            if !crate::procinfo::open_files(pid.try_into().ok()?).contains(&path) {
+            let pid = crate::resume::codex_shared_server()?;
+            if !crate::procinfo::open_files(pid).contains(&path) {
                 return None;
             }
         }

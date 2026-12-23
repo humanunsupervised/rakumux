@@ -108,7 +108,10 @@ pub(crate) use claude::claude_config_dir;
 use claude::claude_flags;
 use claude::claude_resume;
 use codex::codex_resume;
-pub(crate) use codex::{codex_home, codex_open_rollout, codex_rollout_thread, codex_state};
+pub(crate) use codex::{
+    codex_home, codex_open_rollout, codex_rollout_thread, codex_shared_server, codex_shared_thread,
+    codex_state,
+};
 use copilot::copilot_resume;
 pub(crate) use copilot::{
     copilot_argv_conversation, copilot_home, copilot_log_dir, copilot_open_sessions, copilot_pids,

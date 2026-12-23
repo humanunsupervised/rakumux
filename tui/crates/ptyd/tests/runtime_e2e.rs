@@ -999,6 +999,127 @@ fn shared_codex(home: &TestHome, folder: &std::path::Path) -> (std::path::PathBu
 
 #[cfg(target_os = "linux")]
 #[test]
+fn a_shared_codex_hook_from_another_terminal_never_changes_the_visible_chat() {
+    use session_core::activity::{ActivityEvent, ActivityPhase, ActivityUpdate, ACTIVITY_VERSION};
+    use session_core::api::{AgentWorkingDirectory, Report};
+    use session_core::client::{AuthMode, Client, SessionApi};
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = TestHome::new();
+    let (codex, _review) = shared_codex(&home, &home.work);
+    const OTHER: &str = "019a1b2c-3d4e-7f60-8a9b-0c1d2e3f4a5c";
+    let path = codex.join(format!("rollout-date-{OTHER}.jsonl"));
+    let meta = serde_json::json!({"type":"session_meta","payload":{"id":OTHER,"source":"cli"}});
+    let prompt = serde_json::json!({"type":"event_msg","payload":{"type":"user_message","message":"Other prompt"}});
+    fs::write(&path, format!("{meta}\n{prompt}\n")).unwrap();
+    let _other = fs::File::open(&path).unwrap();
+    rusqlite::Connection::open(codex.join("state_5.sqlite"))
+        .unwrap()
+        .execute(
+            "INSERT INTO threads VALUES (?1, ?2, 'Another', ?3, 'codex-tui', 'user', 0)",
+            [OTHER, path.to_str().unwrap(), home.work.to_str().unwrap()],
+        )
+        .unwrap();
+    let script = home.work.join("codex");
+    fs::write(
+        &script,
+        r#"#!/bin/bash
+printf '%s' "$RAKUMUX_SESSION_TOKEN" > session-token
+printf '\033]0;Review | repo\007'
+while ! test -e switch; do sleep .1; done
+printf '\033]0;Another | repo\007'
+read -r -t 60
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let (mut daemon, reg) = start_daemon_with(&home, &launcher(&home), &[("CODEX_HOME", &codex)]);
+    let mut client = TestClient::connect(&reg.socket);
+    client.hello(&reg.token);
+    let id = create(&mut client, &home, &["exec ./codex"]).id;
+    wait_session(&mut client, &id, "following Review", |s| {
+        s.user_prompt.as_deref() == Some("Check docs")
+    });
+
+    // A shared server runs hooks for all terminals with its launcher's credentials.
+    let mut config = pane_client(&home).config().clone();
+    config.auth = AuthMode::Session {
+        id: id.clone(),
+        token: fs::read_to_string(home.work.join("session-token")).unwrap(),
+    };
+    let inside = Client::connect(config).unwrap();
+    let report = |conversation: &str| Report {
+        activity: Some(ActivityUpdate {
+            version: ACTIVITY_VERSION,
+            agent: "codex".into(),
+            conversation_id: conversation.into(),
+            completion_id: None,
+            event: ActivityEvent::Phase {
+                phase: ActivityPhase::Working,
+            },
+        }),
+        working_directory: Some(AgentWorkingDirectory {
+            agent: "codex".into(),
+            conversation_id: Some(conversation.into()),
+            path: home.work.clone(),
+        }),
+        ..Default::default()
+    };
+    inside.report(report(REVIEW_THREAD)).unwrap();
+    inside.report(report(OTHER)).unwrap();
+    // Directory-only notifications must respect the same selection.
+    inside
+        .report(Report {
+            working_directory: report(OTHER).working_directory,
+            ..Default::default()
+        })
+        .unwrap();
+    // Wait until the daemon reads a new turn.
+    use std::io::Write;
+    let mut review = fs::OpenOptions::new()
+        .append(true)
+        .open(codex.join(format!("rollout-date-{REVIEW_THREAD}.jsonl")))
+        .unwrap();
+    writeln!(review,"{}",serde_json::json!({"type":"event_msg","payload":{"type":"user_message","message":"Review follow-up"}})).unwrap();
+    let before_switch = wait_session(&mut client, &id, "reading the next prompt", |s| {
+        matches!(
+            s.user_prompt.as_deref(),
+            Some("Review follow-up" | "Other prompt")
+        )
+    });
+    let response = client.request(&Request::SessionTranscript {
+        id: id.clone(),
+        after: None,
+        max_bytes: None,
+        subagents: false,
+    });
+    fs::write(home.work.join("switch"), "").unwrap();
+    let after_switch = wait_session(&mut client, &id, "following the new title", |s| {
+        s.user_prompt.as_deref() == Some("Other prompt")
+    });
+    assert_eq!(client.request(&Request::DaemonShutdown), Response::Ok);
+    assert_eq!(wait_exit(&mut daemon), Some(0));
+    let Response::Transcript { transcript } = response else {
+        panic!("{response:?}");
+    };
+    assert_eq!(transcript.conversation_id, REVIEW_THREAD);
+    assert_eq!(
+        after_switch.agent.unwrap().agent_session_id.as_deref(),
+        Some(OTHER)
+    );
+    assert_eq!(
+        before_switch.user_prompt.as_deref(),
+        Some("Review follow-up")
+    );
+    assert_eq!(
+        before_switch.agent.unwrap().agent_session_id.as_deref(),
+        Some(REVIEW_THREAD)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn a_shared_codex_chat_resumed_from_a_linked_worktree_has_a_transcript() {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;

@@ -32,6 +32,34 @@ pub(crate) fn codex_home() -> Option<PathBuf> {
     home_dir().map(|home| home.join(".codex"))
 }
 
+/// On Linux a single app server holds many terminals' logs and runs their
+/// hooks with the environment of the session that started it.
+pub(crate) fn codex_shared_server() -> Option<u32> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let bytes = std::fs::read(codex_home()?.join("app-server-daemon/daemon.pid")).ok()?;
+    let pid = serde_json::from_slice::<serde_json::Value>(&bytes).ok()?["pid"]
+        .as_u64()?
+        .try_into()
+        .ok()?;
+    crate::procinfo::process_info(pid).map(|_| pid)
+}
+
+/// A separate Codex process can still report its own worktree and activity
+/// while the app server runs. Only its open rollouts are shared.
+pub(crate) fn codex_shared_thread(conversation: &str) -> bool {
+    let Some(pid) = codex_shared_server() else {
+        return false;
+    };
+    let suffix = format!("-{conversation}.jsonl");
+    crate::procinfo::open_files(pid).iter().any(|path| {
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("rollout-") && name.ends_with(&suffix))
+    })
+}
+
 pub(super) fn codex_resume(
     process: &ProcessInfo,
     cwd: Option<&Path>,
@@ -39,7 +67,13 @@ pub(super) fn codex_resume(
 ) -> Option<Vec<String>> {
     let id = codex_open_thread(process.pid)
         .or_else(|| followed.map(str::to_owned))
-        .or_else(|| codex_recent_thread(&codex_home()?, cwd?))?;
+        .or_else(|| {
+            // Recency cannot tell two terminals in the same folder apart.
+            if codex_shared_server().is_some() {
+                return None;
+            }
+            codex_recent_thread(&codex_home()?, cwd?)
+        })?;
     if !is_conversation_id(&id) {
         return None;
     }
@@ -62,7 +96,9 @@ fn codex_open_thread(pid: u32) -> Option<String> {
 fn codex_open_rollouts(pid: u32) -> impl Iterator<Item = PathBuf> {
     let mut pids = vec![pid];
     pids.extend(crate::procinfo::descendants(pid));
+    let server = codex_shared_server();
     pids.into_iter()
+        .filter(move |p| Some(*p) != server)
         .flat_map(crate::procinfo::open_files)
         .filter(|path| {
             path.file_name()

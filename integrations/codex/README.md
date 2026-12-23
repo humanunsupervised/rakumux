@@ -32,13 +32,16 @@ Reference: <https://developers.openai.com/codex/hooks>.
 
 ### Shared Codex server
 
-When Codex holds its own rollout open, Rakumux reads that file. With a shared server it looks
-up the thread reported by a hook or binding in Codex's local state database. On Linux, without
-a binding, the terminal title and folder must identify a single unarchived user thread created
+When Codex holds its own rollout open, Rakumux reads that file. A shared Codex server can
+run hooks for every terminal with the credentials of the first session. On Linux, hooks for
+the server's open rollouts update only the conversation identified on screen. An explicit
+`session_bind` can select a thread. Otherwise the terminal title and folder must identify
+a single unarchived user thread created
 by the Codex TUI, and the shared server must have that rollout open. When a chat is resumed
 from another worktree, its original folder must match the folder in the terminal title and
 share the same Git directory with the launching worktree. Multiple matches are ambiguous.
-Give the chat a unique name or start Codex with `--no-daemon` on
+Recovery uses the identified thread and skips the folder's most recently active thread as a
+fallback while the shared server runs. Give the chat a unique name or start Codex with `--no-daemon` on
 versions that support it.
 
 Pending async questions flash an Action Required prefix on the terminal title. Both
