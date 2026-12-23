@@ -244,6 +244,75 @@ fn replies_written_while_claude_code_works_go_in_one_at_a_time_across_a_restart(
     eprintln!("mid-turn replies end to end: {:?}", started.elapsed());
 }
 
+/// The account service uploads a replacement list capped at 200. Recent
+/// short-lived runs must not displace a user's pinned or still live sessions.
+#[test]
+fn an_old_pin_survives_two_hundred_newer_exits_in_the_uploaded_session_list() {
+    use session_core::model::SessionStatus;
+    let world = World::unpaired();
+    let mut daemon = world.start_daemon();
+    let client = world.client();
+    let create = |name: String, command: &[&str]| {
+        client
+            .create(CreateSession {
+                scope: Some(ScopeRoot::resolve(&world.work).unwrap()),
+                name: Some(name),
+                cwd: None,
+                argv: Some(command.iter().map(|s| s.to_string()).collect()),
+                startup_cmds: Vec::new(),
+                env: Vec::new(),
+                cols: 80,
+                rows: 24,
+                machine: None,
+                prefill: None,
+                existing_prefill: None,
+                first_input: None,
+                workspace: None,
+            })
+            .unwrap()
+    };
+    let pinned = create("keep".into(), &["/bin/true"]);
+    let live = create("live".into(), &["/bin/sleep", "600"]);
+    world.wait("the pinned session to exit", || {
+        client.get(&pinned.id).unwrap().status == SessionStatus::Exited
+    });
+    client.pin(&pinned.id, true).unwrap();
+    // The upload's activity times have second resolution.
+    std::thread::sleep(Duration::from_secs(1));
+    for i in 0..200 {
+        create(format!("completed-{i}"), &["/bin/true"]);
+    }
+    world.wait("the short sessions to finish", || {
+        client
+            .list_all(false)
+            .unwrap()
+            .iter()
+            .filter(|s| s.status == SessionStatus::Exited)
+            .count()
+            == 201
+    });
+    let mut service = world.start_service(1);
+    world.wait("a full session list", || {
+        world.cloud.state().sessions.as_ref().is_some_and(|list| {
+            list["sessions"]
+                .as_array()
+                .is_some_and(|rows| rows.len() == 200)
+        })
+    });
+    let uploaded = world.cloud.state().sessions.clone().unwrap();
+    let rows = uploaded["sessions"].as_array().unwrap();
+    assert!(rows
+        .iter()
+        .any(|s| s["id"] == pinned.id.as_str() && s["pinned"] == true));
+    assert!(rows
+        .iter()
+        .any(|s| s["id"] == live.id.as_str() && s["status"] == "live"));
+
+    service.stop();
+    let _ = client.shutdown();
+    daemon.stop();
+}
+
 /// A rename asked on rakumux.com names the session as its user would (so
 /// automatic titles leave it alone), once; a name its folder has, or a session
 /// this machine doesn't list, is reported as such.

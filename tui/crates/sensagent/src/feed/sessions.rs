@@ -9,6 +9,7 @@
 //! answer said it takes them (`accepts`). Driven by the owner thread with
 //! its own clock.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -701,9 +702,22 @@ impl SessionSync {
     /// contract's bound; with places and agents' latest steps when the
     /// cloud takes them.
     fn list(&self) -> Vec<SessionState> {
-        let mut list: Vec<SessionState> = self.sessions.values().cloned().collect();
-        list.sort_by(|a, b| (b.last_active_at, &a.id).cmp(&(a.last_active_at, &b.id)));
-        list.truncate(MAX_SESSIONS);
+        let mut sessions: Vec<_> = self.sessions.values().collect();
+        if sessions.len() > MAX_SESSIONS {
+            // Short-lived runs can fill the entire upload. Reserve room for
+            // pins, then other live sessions, before taking recent exits.
+            sessions.select_nth_unstable_by_key(MAX_SESSIONS, |&s| {
+                (
+                    !s.pinned,
+                    s.status != "live",
+                    Reverse(s.last_active_at),
+                    &s.id,
+                )
+            });
+            sessions.truncate(MAX_SESSIONS);
+        }
+        sessions.sort_unstable_by_key(|&s| (Reverse(s.last_active_at), &s.id));
+        let mut list: Vec<_> = sessions.into_iter().cloned().collect();
         if !self.places {
             without_places(&mut list);
         }

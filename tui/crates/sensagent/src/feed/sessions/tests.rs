@@ -421,6 +421,50 @@ fn places_go_as_names_only_once_rakumux_com_takes_them() {
 }
 
 #[test]
+fn an_overfull_list_keeps_pins_and_live_sessions_ahead_of_recent_exits() {
+    let mut views: Vec<_> = (0..MAX_SESSIONS + 5)
+        .map(|n| {
+            let mut session = view(&format!("01K89ZQ4D2F6H8J0K2M4N{n:05}"));
+            session.last_active_at += n as i64;
+            session.pinned = n < 4;
+            if n == 0 || n >= 5 {
+                session.status = SessionStatus::Exited;
+                session.lifecycle = Lifecycle::None;
+                session.terminal = None;
+            }
+            session
+        })
+        .collect();
+    let mut sync = on(&views);
+    let first = body(sync.next_request(NOW, WALL));
+    let list = first["sessions"].as_array().unwrap();
+    assert_eq!(list.len(), MAX_SESSIONS);
+    assert!(list.windows(2).all(|pair| {
+        pair[0]["last_active_at"].as_i64().unwrap() > pair[1]["last_active_at"].as_i64().unwrap()
+    }));
+    assert_eq!(list.iter().filter(|s| s["pinned"] == true).count(), 4);
+    assert_eq!(list.iter().filter(|s| s["status"] == "live").count(), 4);
+    for (i, view) in views.iter().enumerate() {
+        let included = list.iter().any(|s| s["id"] == view.id.as_str());
+        assert_eq!(included, !(5..10).contains(&i), "session {i}");
+    }
+
+    // Changing a pin without opening the session must change the next upload.
+    sync.done(true, Ok(stored(false)), NOW);
+    views[0].pinned = false;
+    views[5].pinned = true;
+    sync.observe(&views[0]);
+    sync.observe(&views[5]);
+    let next = body(sync.next_request(NOW + SETTLE, WALL));
+    let list = next["sessions"].as_array().unwrap();
+    assert_eq!(list.len(), MAX_SESSIONS);
+    assert!(!list.iter().any(|s| s["id"] == views[0].id.as_str()));
+    assert!(list
+        .iter()
+        .any(|s| s["id"] == views[5].id.as_str() && s["pinned"] == true));
+}
+
+#[test]
 fn a_list_too_large_with_its_places_goes_without_them_once() {
     let views: Vec<SessionView> = (0..MAX_SESSIONS)
         .map(|n| {
