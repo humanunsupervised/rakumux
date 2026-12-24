@@ -177,8 +177,8 @@ const UNASSIGNED: &str = "unassigned";
 pub struct SessionList {
     /// The folder Rakumux started in: its group comes first.
     launch: ScopeRoot,
-    /// The active tab: the sections, and the one filter that applies.
-    grouping: Grouping,
+    /// The chosen tab, restored when it is available again in All workspaces.
+    preferred_grouping: Grouping,
     /// The folder filter: the folders shown, or every folder when empty.
     folders: Vec<ScopeRoot>,
     /// The Workspaces tab's filter: the workspaces shown, or every one when empty.
@@ -245,7 +245,7 @@ impl SessionList {
     pub fn new(launch: ScopeRoot) -> Self {
         Self {
             launch,
-            grouping: Grouping::default(),
+            preferred_grouping: Grouping::default(),
             folders: Vec::new(),
             workspace_filter: Vec::new(),
             apps: Vec::new(),
@@ -353,10 +353,10 @@ impl SessionList {
         if kept == Some(&session.id) {
             return true;
         }
-        match self.grouping {
+        match self.grouping() {
             Grouping::Folder => self.groups.contains(&session.scope),
             Grouping::Workspace | Grouping::App | Grouping::Status => self
-                .section_of(self.grouping, session)
+                .section_of(self.grouping(), session)
                 .is_some_and(|section| self.section_shown(&section)),
         }
     }
@@ -455,7 +455,7 @@ impl SessionList {
     /// sub-section, so the rows changed.
     pub fn set_clock(&mut self, now: i64) -> bool {
         let before = std::mem::replace(&mut self.now, now);
-        let moved = self.grouping == Grouping::Status
+        let moved = self.grouping() == Grouping::Status
             && self
                 .sessions
                 .iter()
@@ -475,7 +475,7 @@ impl SessionList {
     /// The ready sub-section `session` is listed under: under Status, when
     /// it's unpinned and ready; `None` otherwise (pinned sessions sit in Pin).
     fn read_period(&self, session: &SessionView) -> Option<ReadPeriod> {
-        if self.grouping == Grouping::Status && !session.pinned {
+        if self.grouping() == Grouping::Status && !session.pinned {
             ReadPeriod::of_done(self.now, session)
         } else {
             None
@@ -497,7 +497,7 @@ impl SessionList {
             .filter(|s| {
                 !s.pinned
                     && StatusGroup::of(s) == status
-                    && self.section_of(self.grouping, s).as_ref() == Some(section)
+                    && self.section_of(self.grouping(), s).as_ref() == Some(section)
             })
             .count()
     }
@@ -509,7 +509,7 @@ impl SessionList {
     /// kept for when Folders is back.
     pub fn set_folder_filter(&mut self, folders: Vec<ScopeRoot>) {
         self.folders = unique(folders);
-        self.refilter(self.grouping == Grouping::Folder);
+        self.refilter(self.grouping() == Grouping::Folder);
     }
 
     /// The folder filter: the folders shown, or none for all folders.
@@ -519,7 +519,7 @@ impl SessionList {
 
     /// The folder filter while it applies (Folders is the active tab).
     fn active_folder_filter(&self) -> &[ScopeRoot] {
-        match self.grouping {
+        match self.grouping() {
             Grouping::Folder => &self.folders,
             Grouping::Workspace | Grouping::App | Grouping::Status => &[],
         }
@@ -527,7 +527,18 @@ impl SessionList {
 
     /// The active tab.
     pub fn grouping(&self) -> Grouping {
-        self.grouping
+        match self.preferred_grouping {
+            Grouping::Workspace if self.view != WorkspaceView::All => Grouping::Status,
+            other => other,
+        }
+    }
+
+    /// Grouping by workspace only distinguishes sessions in the All view.
+    pub fn grouping_tabs(&self) -> &'static [Grouping] {
+        match self.view {
+            WorkspaceView::All => &Grouping::ALL,
+            WorkspaceView::In(_) | WorkspaceView::Unassigned => &Grouping::ALL[1..],
+        }
     }
 
     /// Make `grouping` the active tab: its sections and filter apply, and
@@ -535,8 +546,10 @@ impl SessionList {
     /// selected; a session or header the new tab hides goes to the most
     /// recent session shown.
     pub fn set_grouping(&mut self, grouping: Grouping) {
-        if grouping != self.grouping {
-            self.grouping = grouping;
+        if grouping != self.grouping()
+            && (grouping == Grouping::Folder || self.grouping_tabs().contains(&grouping))
+        {
+            self.preferred_grouping = grouping;
             self.refilter(false);
         }
     }
@@ -592,7 +605,7 @@ impl SessionList {
                     .collect();
             }
         }
-        self.refilter(grouping == self.grouping);
+        self.refilter(grouping == self.grouping());
     }
 
     /// Folder for new sessions: the filter's only folder (under All
@@ -625,7 +638,7 @@ impl SessionList {
     /// always (a lone workspace's header names it), under Agent or Status when
     /// several sections are shown or when the Pin section is shown.
     pub fn is_grouped(&self) -> bool {
-        match self.grouping {
+        match self.grouping() {
             // A lone folder still gets its header: its name and branch.
             Grouping::Folder => !self.groups.is_empty(),
             // A lone workspace (or lone Pin) still gets its bar.
@@ -771,7 +784,7 @@ impl SessionList {
         let moving = visible[from];
         // Tabs are in the Folders tab's order, with its parts.
         let grouping = match shown {
-            ShownAs::List => self.grouping,
+            ShownAs::List => self.grouping(),
             ShownAs::Tabs => Grouping::Folder,
         };
         let section = self.display_section_of(grouping, moving);
@@ -1078,7 +1091,7 @@ impl SessionList {
     /// the selected one. The folder filter (Folders) keeps none, since a
     /// session never changes folder.
     fn kept(&self) -> Option<&SessionId> {
-        match (self.grouping, &self.selection) {
+        match (self.grouping(), &self.selection) {
             (Grouping::Folder, _) => None,
             (_, Selection::Session(id)) => Some(id),
             _ => None,
@@ -1091,7 +1104,7 @@ impl SessionList {
         let needle = self.filter.value().trim().to_lowercase();
         let matching = |s: &&SessionView| needle.is_empty() || self.matches(s, &needle);
         let mut visible = Vec::with_capacity(self.sessions.len());
-        match self.grouping {
+        match self.grouping() {
             Grouping::Folder => {
                 for group in &self.groups {
                     visible.extend(self.in_folder_order(group).into_iter().filter(matching));
@@ -1189,7 +1202,7 @@ impl SessionList {
             .all_folders
             .iter()
             .flat_map(|folder| self.sessions.iter().filter(move |s| &s.scope == folder))
-            .filter(|s| self.section_of(self.grouping, s).as_ref() == Some(section))
+            .filter(|s| self.section_of(self.grouping(), s).as_ref() == Some(section))
             .collect();
         // Stable: unordered sessions keep their folder by folder order.
         if section.by_last_read() {
@@ -1215,7 +1228,7 @@ impl SessionList {
     /// read (ready, under Status, unpinned), where sessions can't be moved.
     pub fn listed_by_last_read(&self, id: &SessionId) -> bool {
         self.get(id)
-            .and_then(|session| self.display_section_of(self.grouping, session))
+            .and_then(|session| self.display_section_of(self.grouping(), session))
             .is_some_and(|section| section.by_last_read())
     }
 
@@ -1247,7 +1260,7 @@ impl SessionList {
         let hidden = match &self.selection {
             Selection::Session(id) => self
                 .get(id)
-                .and_then(|s| self.display_section_of(self.grouping, s))
+                .and_then(|s| self.display_section_of(self.grouping(), s))
                 .is_some_and(|of| &of == section),
             Selection::ReadPeriodHeader(_) => section == &Section::Status(StatusGroup::Ready),
             Selection::StatusHeader(of, _) => of == section,
@@ -1272,7 +1285,7 @@ impl SessionList {
             rows.push(ListRow::NewSession);
             return rows;
         }
-        let grouping = self.grouping;
+        let grouping = self.grouping();
         let filtering = self.is_filtering();
         if grouping == Grouping::Folder {
             // Each folder's header, its own sessions, then a header above
@@ -1516,7 +1529,7 @@ impl SessionList {
         if let Selection::Session(id) = &selection {
             if let Some(section) = self
                 .get(id)
-                .and_then(|s| self.display_section_of(self.grouping, s))
+                .and_then(|s| self.display_section_of(self.grouping(), s))
             {
                 self.collapsed.remove(&section);
             }
@@ -1525,7 +1538,7 @@ impl SessionList {
         self.reselect = false;
         // The selected session is shown under Workspaces, App or Status,
         // whatever the filter: its section may have to be.
-        if self.grouping != Grouping::Folder {
+        if self.grouping() != Grouping::Folder {
             self.sort_groups();
         }
         self.remember_selected_folder();
@@ -1645,7 +1658,7 @@ impl SessionList {
         match self.index_of(id) {
             Some(i) => {
                 f(&mut self.sessions[i]);
-                if self.grouping != Grouping::Folder {
+                if self.grouping() != Grouping::Folder {
                     self.sort_groups();
                     self.ensure_selection_visible();
                 }
@@ -1701,7 +1714,7 @@ impl SessionList {
     /// section that has unpinned sessions matching the filter (or the kept
     /// selected session). None under Folders.
     fn shown_sections(&self) -> Vec<Section> {
-        let grouping = self.grouping;
+        let grouping = self.grouping();
         if grouping == Grouping::Folder {
             return Vec::new();
         }

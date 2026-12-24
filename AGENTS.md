@@ -1736,8 +1736,9 @@ and offers a restart: in place when the daemon has `daemon.restart` (sessions ke
   own unless they name another.
 - **Folder filter**: the Repos tab's filter (`▤ Repos ▾`, `▤ web ▾`, `▤ 3 folders ▾`)
   and the Folders modal it opens; local to one window and not saved.
-- **List tabs** (`app/grouping.rs`, `Grouping`): the session list's top row, Workspaces, Status,
-  and Agent: three ways of showing the sessions. They decide
+- **List tabs** (`app/grouping.rs`, `Grouping`) appear after Group By. All workspaces offers
+  Workspaces, Status and Agent. A named workspace or No workspace offers Status and Agent,
+  temporarily showing Status for Workspaces. The tabs decide
   the list's sections (per workspace, per status, per agent or app) and the
   one filter that applies; each keeps its own filter while another is active;
   none is saved, and every start (a restart or a UI reload) opens Status. Pinned sessions always
@@ -1889,7 +1890,7 @@ tab keeps room for the active one's `▾`, so switching tabs moves nothing): the
 active one is bold, underlined and names its filter (`▤ web ▾`, `◇ claude ▾`,
 `◔ 2 statuses ▾`); short
 rows narrow the gaps, then drop the `▾` and its room from every tab
-(`⊞ Workspaces ◔ Status ◇ Agent`: names from 28 columns of list, the `▾` from 34), then show the
+(`Group By ⊞ Workspaces ◔ Status ◇ Agent` at 40 columns), then show the
 inactive tabs as their marks. The tab bar (Tabs) shows the active tab's mark
 and filter at the left (`◔ Status ▾`); only Master detail shows the three tabs.
 The session tab bar (Tabs, and a session under tabs on a phone) holds the sessions

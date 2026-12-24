@@ -129,7 +129,9 @@ From the CLI, `rakumux new --cwd DIR` starts a local session directly.
 
 ### The list
 
-Use `←` and `→` to group sessions by **Workspaces**, **Status** or **Agent**.
+Use `←` and `→` in **Group By** to switch between **Workspaces**, **Status** and **Agent**.
+Only **All workspaces** offers **Workspaces**. Choosing a single workspace or **No workspace**
+shows **Status** if you were grouping by workspace. Return to All to restore that grouping.
 Pinned sessions share the **Pin** section at the top of each view.
 
 Press `f` to open **Catchup**. Each unanswered agent question or permission prompt

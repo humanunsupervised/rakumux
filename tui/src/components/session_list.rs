@@ -788,8 +788,18 @@ fn draw_tabs(f: &mut Frame, app: &App, area: Rect, selected: bool, hits: &mut Ve
     let reserve = filter
         .as_ref()
         .map_or(0, |filter| str_width(filter).min(FILTER_MAX) + 2);
-    let room = (area.width as usize).saturating_sub(INDENT + 1 + reserve);
-    let tabs: Vec<(Grouping, &str, String)> = Grouping::ALL
+    // Keep the label outside every tab's hit area and underline.
+    const GROUP_BY: &str = "Group By ";
+    let indent = match area.width {
+        0..=28 => 0,
+        29..=41 => 1,
+        _ => INDENT,
+    };
+    let prefix = indent + str_width(GROUP_BY);
+    let room = (area.width as usize).saturating_sub(prefix + 1 + reserve);
+    let tabs: Vec<(Grouping, &str, String)> = app
+        .list
+        .grouping_tabs()
         .iter()
         .map(|tab| (*tab, tab_icon(app, *tab), app.tab_label(*tab)))
         .collect();
@@ -826,8 +836,11 @@ fn draw_tabs(f: &mut Frame, app: &App, area: Rect, selected: bool, hits: &mut Ve
     } else {
         (p.neutral_gray, p.neutral_gray, p.text_muted, p.text_muted)
     };
-    let mut spans = vec![Span::raw(" ".repeat(INDENT))];
-    let mut x = INDENT;
+    let mut spans = vec![
+        Span::raw(" ".repeat(indent)),
+        Span::styled(GROUP_BY, Style::default().fg(p.text_muted)),
+    ];
+    let mut x = prefix;
     let mut underline = None;
     for (index, (tab, icon, tab_label)) in tabs.iter().enumerate() {
         if index > 0 {

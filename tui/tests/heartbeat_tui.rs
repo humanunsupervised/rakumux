@@ -461,6 +461,68 @@ fn a_new_session_renamed_then_moved_by_another_client_leaves_one_preview() {
 }
 
 #[test]
+fn grouping_tabs_follow_the_workspace_picker_in_the_real_tui() {
+    let world = World::new();
+    world.ok(
+        "inner",
+        &[
+            "new",
+            "--detach",
+            "--name",
+            "web",
+            "--",
+            "/bin/bash",
+            "-c",
+            "read -r -t 120",
+        ],
+    );
+    world.ok("inner", &["workspace", "move", "web", "Launch"]);
+    let screen = start_tui(&world);
+    let shown = screen.shows("Group By");
+    assert_eq!(shown.matches("Group By").count(), 1);
+    assert!(row_with(&shown, "Group By").contains("⊞ Workspaces"));
+    assert!(!row_with(&shown, "Catchup").contains("Group By"));
+    let (x, y) = place(&shown, "⊞ Workspaces");
+    screen.click(x, y);
+    screen.shows("⊞ Workspaces ▾");
+    let choose = |name: &str| {
+        screen.send("w", &[]);
+        let menu = screen.shows("+ Add new workspace");
+        let row = menu
+            .lines()
+            .position(|line| line.contains(name) && line.contains('│'))
+            .unwrap();
+        screen.click(8, row as u16 + 1);
+        screen.until("workspace selected", |text| {
+            text.contains(&format!("▾ {name}")) && !text.contains("+ Add new workspace")
+        })
+    };
+    let single = choose("Launch");
+    let tabs = row_with(&single, "Group By");
+    assert!(
+        tabs.contains("◔ Status ▾") && tabs.contains("◇ Agent") && !tabs.contains('⊞'),
+        "{single}"
+    );
+    screen.keys(&["left"]);
+    let all = choose("All workspaces");
+    assert!(
+        row_with(&all, "Group By").contains("⊞ Workspaces ▾"),
+        "{all}"
+    );
+    let none = choose("No workspace");
+    assert!(!row_with(&none, "Group By").contains('⊞'), "{none}");
+    let (x, y) = place(&none, "◇ Agent");
+    screen.click(x, y);
+    screen.shows("◇ Agent ▾");
+    let all = choose("All workspaces");
+    let tabs = row_with(&all, "Group By");
+    assert!(
+        tabs.contains("⊞ Workspaces") && tabs.contains("◇ Agent ▾"),
+        "{all}"
+    );
+}
+
+#[test]
 fn the_left_columns_tabs_switch_and_help_is_searched_in_the_real_tui() {
     let world = World::new();
     let screen = start_tui(&world);
@@ -475,7 +537,10 @@ fn the_left_columns_tabs_switch_and_help_is_searched_in_the_real_tui() {
     // f: Catchup in their place; Esc: the sessions.
     screen.send("f", &[]);
     let inbox = screen.shows("Sign in to see your catchup");
-    assert!(!inbox.contains("◔ Status"), "{inbox}");
+    assert!(
+        !inbox.contains("◔ Status") && !inbox.contains("Group By"),
+        "{inbox}"
+    );
     // Under the top header tabs, with Catchup underlined.
     let band: Vec<&str> = inbox.lines().take(3).collect();
     assert!(
@@ -498,6 +563,7 @@ fn the_left_columns_tabs_switch_and_help_is_searched_in_the_real_tui() {
     let heartbeats = tabs[..tabs.find("♥  Heartbeats").unwrap()].chars().count() as u16;
     screen.click(heartbeats + 3, 2);
     let beats = screen.shows("+ New heartbeat");
+    assert!(!beats.contains("Group By"), "{beats}");
     assert!(
         beats.lines().nth(1).unwrap().contains("♥  Heartbeats"),
         "{beats}"

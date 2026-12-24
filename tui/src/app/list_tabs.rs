@@ -58,6 +58,9 @@ impl App {
     /// list has the keys.
     pub fn show_tab(&mut self, grouping: Grouping) {
         self.show_sessions_tab();
+        if grouping == Grouping::Workspace && !self.list.grouping_tabs().contains(&grouping) {
+            return;
+        }
         if grouping != self.list.grouping() {
             let feature = match grouping {
                 Grouping::App => Some(crate::usage::Feature::AppTab),

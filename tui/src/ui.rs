@@ -238,7 +238,7 @@ mod tests {
         assert!(wide.contains("Press n to start one in repo"), "{wide}");
         // The tabs head the list, Status active: where it starts.
         assert!(
-            wide.contains("\n   ⊞ Workspaces    ◔ Status ▾  ◇ Agent"),
+            wide.contains("\n   Group By ⊞ Workspaces   ◔ Status ▾ ◇ Agent"),
             "{wide}"
         );
         assert!(wide.lines().last().unwrap().contains(" All "), "{wide}");
@@ -1275,7 +1275,7 @@ mod tests {
         let wide = render(&mut h.app, 160, 80);
         let list = list_column(&wide, width);
         assert!(
-            list[4].starts_with("   ⊞ Workspaces    ◔ Status    ◇ Agent ▾"),
+            list[4].starts_with("   Group By ⊞ Workspaces   ◔ Status   ◇ Agent ▾"),
             "{wide}"
         );
         let at = |list: &[String], needle: &str| {
@@ -1324,7 +1324,7 @@ mod tests {
         let wide = render(&mut h.app, 160, 80);
         let list = list_column(&wide, width);
         assert!(
-            list[4].starts_with("   ⊞ Workspaces    ◔ Status ▾  ◇ Agent"),
+            list[4].starts_with("   Group By ⊞ Workspaces   ◔ Status ▾ ◇ Agent"),
             "{wide}"
         );
         let bar = |list: &[String], name: &str| {
@@ -1376,16 +1376,23 @@ mod tests {
                 let list = list_column(&screen, list_width);
                 let body = crate::layout::left_split(h.app.left_pane().unwrap()).0;
                 let tabs_row = usize::from(body.y + 1);
-                // Every tab, the active one with its label, and its ▾ where
-                // the list has room: three names and their arrows' room take
-                // 40 columns.
+                // The label belongs to the grouping row alone. On a narrow
+                // screen the tabs give up their arrows before their names.
+                assert!(
+                    list[tabs_row].trim_start().starts_with("Group By "),
+                    "{screen}"
+                );
                 let active_label = h.app.tab_label(grouping);
                 if list_width >= 40 {
                     for mark in ["⊞ Workspaces", "◔ Status", "◇ Agent"] {
                         assert!(list[tabs_row].contains(mark), "{width}x{height}: {screen}");
                     }
                 }
-                let active = format!("{active_label} ▾");
+                let active = if list_width >= 48 {
+                    format!("{active_label} ▾")
+                } else {
+                    active_label
+                };
                 assert!(
                     list[tabs_row].contains(&active),
                     "{width}x{height}: {screen}"
@@ -1422,7 +1429,7 @@ mod tests {
         let screen = render(&mut h.app, 40, 30);
         let tabs = screen.lines().nth(4).unwrap();
         assert!(
-            tabs.starts_with("   ⊞ ◔ waiting for response ▾ ◇"),
+            tabs.trim_start().starts_with("Group By ⊞ ◔ waiting") && tabs.contains(" ▾ ◇"),
             "{tabs:?}"
         );
         assert!(tabs.ends_with("/front "), "{tabs:?}");
@@ -1436,9 +1443,9 @@ mod tests {
         // Too short for three names: the active tab's name and arrow, the
         // others' marks alone.
         for (grouping, row) in [
-            (Grouping::Workspace, "   ⊞ Workspaces ▾  ◔  ◇"),
-            (Grouping::Status, "   ⊞  ◔ Status ▾  ◇"),
-            (Grouping::App, "   ⊞  ◔  ◇ Agent ▾"),
+            (Grouping::Workspace, "Group By ⊞ Workspaces ▾ ◔ ◇"),
+            (Grouping::Status, "Group By ⊞  ◔ Status ▾  ◇"),
+            (Grouping::App, "Group By ⊞  ◔  ◇ Agent ▾"),
         ] {
             h.app.show_tab(grouping);
             let screen = render(&mut h.app, 160, 48);
@@ -1449,7 +1456,7 @@ mod tests {
         h.app.show_tab(Grouping::Workspace);
         let screen = render(&mut h.app, 160, 48);
         let under = list_column(&screen, 28)[5].clone();
-        assert_eq!(under, format!("   {}", "▁".repeat(14)));
+        assert_eq!(under, format!("         {}", "▁".repeat(14)));
         // A list of 52 columns has every name and the arrow, and no Pinned tab.
         h.app.settings.sessions.sidebar_width = Some(52);
         h.app.show_tab(Grouping::Workspace);
@@ -1678,8 +1685,10 @@ mod tests {
                 }
                 assert!(row.ends_with(' '), "{list_width} {grouping:?}: {row:?}");
                 if list_width == 40 {
-                    // A phone: 40 cols fits the marks and active label with ▾.
-                    assert!(row.contains('▾'), "{grouping:?}: {row:?}");
+                    assert!(
+                        row.contains("Group By ⊞ Workspaces ◔ Status ◇ Agent"),
+                        "{grouping:?}: {row:?}"
+                    );
                 }
             }
         }
@@ -1747,10 +1756,10 @@ mod tests {
         // underlined on its last row.
         assert!(list[3].is_empty(), "{wide}");
         // `⊞ Workspaces ▾` comes first, underlined across its 14 columns.
-        let under = format!("   {}", "▁".repeat(14));
+        let under = format!("            {}", "▁".repeat(14));
         assert_eq!(list[5], under, "{wide}");
         assert!(
-            list[4].starts_with("   ⊞ Workspaces ▾  ◔ Status    ◇ Agent"),
+            list[4].starts_with("   Group By ⊞ Workspaces ▾ ◔ Status   ◇ Agent"),
             "{wide}"
         );
         assert!(!list[4].contains("Pinned"), "{wide}");
@@ -1947,7 +1956,7 @@ mod tests {
         let wide = render(&mut h.app, 160, 48);
         let list = list_column(&wide, crate::layout::sidebar_width(160).into());
         assert!(
-            list[4].starts_with("   ⊞ Workspaces ▾  ◔ Status    ◇ Agent"),
+            list[4].starts_with("   Group By ⊞ Workspaces ▾ ◔ Status   ◇ Agent"),
             "{wide}"
         );
         assert!(!list[4].contains("Pinned"), "{wide}");
@@ -2039,7 +2048,7 @@ mod tests {
         let wide = render(&mut h.app, 160, 48);
         let lines: Vec<&str> = wide.lines().collect();
         assert!(
-            lines[4].starts_with("   ⊞ Workspaces    ◔ Status    ◇ Agent"),
+            lines[4].starts_with("   Group By ⊞ Workspaces   ◔ Status   ◇ Agent"),
             "{wide}"
         );
         assert!(wide.contains("┌ Folders ─"), "{wide}");
