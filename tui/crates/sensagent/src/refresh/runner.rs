@@ -136,6 +136,8 @@ enum Command {
 /// announce more, or less.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct DaemonFeatures {
+    /// It can refuse a bulk deletion if the session has since restarted.
+    delete_exited: bool,
     /// It answers `resource_usage` (capability `resources`), for rtop.
     resources: bool,
     /// It refuses to type into an agent that asks something (capability
@@ -169,6 +171,7 @@ impl DaemonFeatures {
             capabilities.is_some_and(|names| names.iter().any(|name| name == wanted))
         };
         Self {
+            delete_exited: has(session_core::api::CAPABILITY_DELETE_EXITED),
             resources: has(CAPABILITY_RESOURCES),
             guards_prompts: has(CAPABILITY_SUBMIT_BLOCKED),
             answers: has(CAPABILITY_ANSWER),
@@ -344,6 +347,7 @@ enum Work<A, C> {
     NewSessionReport(FeedJob<A, C>),
     /// Delete the session a request from rakumux.com (its id) names.
     DeleteSession(String, SessionId),
+    DeleteExited(String, Vec<SessionId>),
     /// Report a deletion's status.
     SessionDeletionReport(FeedJob<A, C>),
     /// Open a pairing at rakumux.com, or report a proposal.
@@ -401,6 +405,7 @@ impl<A, C> Workers<A, C> {
             | Work::Revoke(..)
             | Work::CreateSession(..)
             | Work::DeleteSession(..)
+            | Work::DeleteExited(..)
             | Work::RenameSession(..)
             | Work::MoveSession(..)
             | Work::ChangeWorkspace(..)
@@ -1020,6 +1025,7 @@ fn own<S, A, C>(
                 }
             }
             Message::Resync(views, daemon) => {
+                sessions.set_capability(crate::feed::DELETE_EXITED, daemon.delete_exited);
                 sessions.set_resources(daemon.resources);
                 sessions.set_answers(daemon.answers);
                 sessions.set_agent_answers(&daemon.agent_answers);
@@ -2162,6 +2168,9 @@ fn follow_deletions<S, A, C>(
             Some(DeletionWork::Delete { id, session }) => {
                 let _ = work.send(Work::DeleteSession(id, session));
             }
+            Some(DeletionWork::DeleteExited { id, sessions }) => {
+                let _ = work.send(Work::DeleteExited(id, sessions));
+            }
             Some(DeletionWork::Report(request)) => match refresher.feed_job(request) {
                 Some(job) => {
                     let _ = work.send(Work::SessionDeletionReport(job));
@@ -2879,6 +2888,15 @@ where
             }
             Ok(Work::DeleteSession(id, session)) => {
                 let result = api.delete(&session).map_err(|error| error.code);
+                Message::SessionDeleted(id, result)
+            }
+            Ok(Work::DeleteExited(id, sessions)) => {
+                let mut result = Ok(());
+                for session in sessions {
+                    if let Err(error) = api.delete_exited(&session, true) {
+                        result = Err(error.code);
+                    }
+                }
                 Message::SessionDeleted(id, result)
             }
             Ok(Work::RenameSession(id, session, name)) => {

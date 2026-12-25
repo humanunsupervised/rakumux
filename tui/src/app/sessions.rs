@@ -1425,6 +1425,25 @@ impl App {
                     self.new_terminal_tab();
                     return;
                 }
+                Some(Hit::DeleteExited(row)) => {
+                    let section = match self.list.rows().get(row) {
+                        Some(ListRow::SectionHeader(
+                            section @ Section::Status(StatusGroup::Exited),
+                        ))
+                        | Some(ListRow::StatusHeader(section, StatusGroup::Exited)) => {
+                            Some((*section).clone())
+                        }
+                        _ => None,
+                    };
+                    if let Some(section) = section {
+                        self.record_action(
+                            crate::help::KeyAction::Delete,
+                            crate::usage::ActionVia::Click,
+                        );
+                        self.confirm_exited(&section);
+                    }
+                    return;
+                }
                 // The selection stays where it is.
                 Some(Hit::TitleRefresh(row)) => {
                     if let Some(ListRow::Session(session)) = self.list.rows().get(row) {
@@ -2400,8 +2419,28 @@ impl App {
         }
     }
 
-    /// `d`: delete the selected session (after confirmation).
+    fn confirm_exited(&mut self, section: &Section) {
+        let ids = self.list.exited_in(section);
+        let count = ids.len();
+        if count == 0 {
+            self.set_status("No exited sessions in this group.");
+            return;
+        }
+        let noun = if count == 1 { "session" } else { "sessions" };
+        self.mode = AppMode::Confirm(ConfirmDialog {
+            title: "Delete exited sessions".into(),
+            message: format!("Delete {count} exited {noun} in this group? You can restore them from Session history for 90 days."),
+            action: ConfirmAction::DeleteExited { ids },
+        });
+    }
+
+    /// `d`: delete the selected session or Exited group (after confirmation).
     pub fn confirm_delete(&mut self) {
+        if let Selection::SectionHeader(section @ Section::Status(StatusGroup::Exited))
+        | Selection::StatusHeader(section, StatusGroup::Exited) = self.list.selection().clone()
+        {
+            return self.confirm_exited(&section);
+        }
         let Some(session) = self.list.selected_session() else {
             return;
         };
@@ -2449,6 +2488,24 @@ impl App {
                 self.restart_after_update = self.update_installed();
                 self.restart_requested = true;
             }
+            ConfirmAction::DeleteExited { ids } => {
+                let Some(api) = self.api() else {
+                    self.set_status("Not connected to the daemon.");
+                    return;
+                };
+                self.set_status("Deleting exited sessions…");
+                self.exec.job(move || {
+                    let count = ids.len();
+                    let deleted: Vec<_> = ids
+                        .into_iter()
+                        .filter(|id| api.delete_exited(id, false).is_ok())
+                        .collect();
+                    AppEvent::ExitedDeleted {
+                        failed: count - deleted.len(),
+                        deleted,
+                    }
+                });
+            }
             ConfirmAction::DeleteSession { id, name } => {
                 let Some(api) = self.api() else {
                     self.set_status("Not connected to the daemon.");
@@ -2472,6 +2529,21 @@ impl App {
                 });
             }
         }
+    }
+
+    pub(super) fn on_exited_deleted(&mut self, deleted: Vec<SessionId>, failed: usize) {
+        let count = deleted.len();
+        for id in deleted {
+            self.list.remove(&id);
+            self.end_session_panels(&id);
+        }
+        self.reconcile_detail();
+        let noun = if count == 1 { "session" } else { "sessions" };
+        let mut message = format!("Deleted {count} exited {noun}");
+        if failed > 0 {
+            message.push_str(&format!(". {failed} could not be deleted."));
+        }
+        self.set_status(message);
     }
 
     pub(super) fn on_deleted(&mut self, id: SessionId, result: Result<(), ApiError>) {

@@ -83,6 +83,7 @@ pub const CAPABILITIES: &[&str] = &[
     session_core::api::CAPABILITY_PROJECTS_CREATE,
     session_core::api::CAPABILITY_MACHINES,
     session_core::api::CAPABILITY_HISTORY,
+    session_core::api::CAPABILITY_DELETE_EXITED,
     session_core::api::CAPABILITY_HEARTBEATS,
     session_core::api::CAPABILITY_HEARTBEAT_RUNS,
     session_core::api::CAPABILITY_HEARTBEAT_SESSIONS,
@@ -130,6 +131,7 @@ const KNOWN_OPS: &[&str] = &[
     "session_rename",
     "session_kill",
     "session_delete",
+    "session_delete_exited",
     "session_history",
     "session_restore",
     "session_revive",
@@ -2008,6 +2010,10 @@ mod tests {
                 tree: false,
             },
             Request::SessionDelete { id: id.clone() },
+            Request::SessionDeleteExited {
+                id: id.clone(),
+                shared_only: true,
+            },
             Request::SessionHistory {
                 query: None,
                 limit: None,
@@ -2177,6 +2183,7 @@ mod tests {
                 | Request::SessionRename { .. }
                 | Request::SessionKill { .. }
                 | Request::SessionDelete { .. }
+                | Request::SessionDeleteExited { .. }
                 | Request::SessionHistory { .. }
                 | Request::SessionRestore { .. }
                 | Request::SessionHistoryRead { .. }

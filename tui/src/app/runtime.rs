@@ -120,6 +120,10 @@ pub enum AppEvent {
         id: SessionId,
         result: Result<(), ApiError>,
     },
+    ExitedDeleted {
+        deleted: Vec<SessionId>,
+        failed: usize,
+    },
     Killed {
         id: SessionId,
         result: Result<Vec<SessionId>, ApiError>,

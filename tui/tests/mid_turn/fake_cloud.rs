@@ -163,6 +163,15 @@ fn sign_read(phone: &Phone, machine: &str, files: &HashMap<String, Vec<u8>>, rea
             return;
         };
         for row in rows.iter_mut().filter(|row| row.get("signed").is_none()) {
+            if list == "session_deletions" && row["exited"].is_array() {
+                row["signed"] = phone.sign(
+                    "delete_exited",
+                    machine,
+                    row["id"].as_str().unwrap(),
+                    json!({"sessions": row["exited"]}),
+                );
+                continue;
+            }
             let mut fields = pick(row, keys);
             if list == "replies" {
                 fields.insert("session".into(), row["session"]["id"].clone());

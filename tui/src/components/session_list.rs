@@ -348,7 +348,12 @@ pub fn status_header_line(
     selected: bool,
 ) -> Line<'static> {
     let (glyph, glyph_style) = status_group_glyph(status);
-    let count = sessions_label(app.list.status_count(section, status));
+    let total = app.list.status_count(section, status);
+    let count = if status == StatusGroup::Exited && width < 27 {
+        total.to_string()
+    } else {
+        sessions_label(total)
+    };
     subgroup_bar_line(
         format!("{glyph} "),
         glyph_style,
@@ -412,7 +417,11 @@ pub fn section_header_line(
     selected: bool,
 ) -> Line<'static> {
     let p = theme::palette();
-    let count = header_section_count(app, section);
+    let count = if matches!(section, Section::Status(StatusGroup::Exited)) && width < 27 {
+        app.list.header_section_counts(section).1.to_string()
+    } else {
+        header_section_count(app, section)
+    };
     let collapsed = app.list.is_collapsed(section);
     let toggle = if collapsed {
         SECTION_CLOSED
@@ -1003,7 +1012,19 @@ pub fn draw_session_list(f: &mut Frame, app: &App, area: Rect, hits: &mut Vec<(R
         };
         let mut skip = 0;
         let mut row_hits = Vec::new();
-        let lines = match row {
+        let exited = matches!(
+            row,
+            ListRow::SectionHeader(Section::Status(StatusGroup::Exited))
+                | ListRow::StatusHeader(_, StatusGroup::Exited)
+        );
+        let action = match (exited, inner.width) {
+            (true, 35..) => " [d] Delete all ",
+            (true, 29..) => " Delete all ",
+            (true, 22..) => " [d] ",
+            _ => "",
+        };
+        let header_width = (inner.width as usize).saturating_sub(1 + action.len());
+        let mut lines = match row {
             ListRow::Folders => Vec::new(),
             ListRow::NewSession => {
                 // The `+` in the gutter, its words where the sessions' names
@@ -1072,12 +1093,7 @@ pub fn draw_session_list(f: &mut Frame, app: &App, area: Rect, hits: &mut Vec<(R
             }
             ListRow::SectionHeader(section) => {
                 let mut lines = vec![Line::default(); height as usize - 1];
-                lines.push(section_header_line(
-                    app,
-                    section,
-                    (inner.width as usize).saturating_sub(1),
-                    is_selected,
-                ));
+                lines.push(section_header_line(app, section, header_width, is_selected));
                 lines
             }
             ListRow::ReadPeriodHeader(period) => {
@@ -1096,7 +1112,7 @@ pub fn draw_session_list(f: &mut Frame, app: &App, area: Rect, hits: &mut Vec<(R
                     app,
                     section,
                     *status,
-                    (inner.width as usize).saturating_sub(1),
+                    header_width,
                     is_selected,
                 ));
                 lines
@@ -1140,6 +1156,28 @@ pub fn draw_session_list(f: &mut Frame, app: &App, area: Rect, hits: &mut Vec<(R
                 lines
             }
         };
+        if let Some(line) = lines.last_mut().filter(|_| !action.is_empty()) {
+            let style = Style::default()
+                .fg(p.accent_pink)
+                .add_modifier(Modifier::BOLD);
+            let bar = if is_selected {
+                p.selection
+            } else if matches!(row, ListRow::StatusHeader(..)) {
+                p.subgroup_bar
+            } else {
+                p.surface
+            };
+            line.spans.push(Span::styled(action, style.bg(bar)));
+            row_hits.push((
+                Rect {
+                    x: row_area.x + header_width as u16,
+                    y: row_area.y + height.saturating_sub(1),
+                    width: action.len() as u16,
+                    height: 1,
+                },
+                Hit::DeleteExited(index),
+            ));
+        }
         f.render_widget(Paragraph::new(lines).scroll((skip, 0)), row_area);
         hits.extend(
             row_hits

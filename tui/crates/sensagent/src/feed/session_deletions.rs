@@ -30,6 +30,8 @@ use crate::signing::{Expected, Refusal, SharedGuard, Signature, Signed};
 /// What this machine says with its session list when it deletes sessions
 /// asked of it on rakumux.com (`capabilities`), so the cloud sends it those.
 pub(crate) const DELETE_SESSIONS: &str = "delete_sessions";
+/// A single signed deletion of an explicit list of exited sessions.
+pub(crate) const DELETE_EXITED: &str = "delete_exited";
 /// The most requests one read carries (contract).
 const MAX_ASKED: usize = 20;
 /// The first and longest waits after a failed report.
@@ -45,6 +47,8 @@ pub(crate) struct DeletionAsk {
     pub id: String,
     pub machine: String,
     pub session: SessionId,
+    /// For the Exited header, the complete selection (including `session`).
+    pub exited: Option<Vec<SessionId>>,
     /// What a paired device signed for it.
     pub signed: Signature,
 }
@@ -54,6 +58,7 @@ struct WireAsk {
     id: String,
     machine: String,
     session: String,
+    exited: Option<Vec<String>>,
     status: String,
     #[serde(default)]
     signed: Option<serde_json::Value>,
@@ -61,6 +66,15 @@ struct WireAsk {
 
 impl WireAsk {
     fn checked(self) -> Option<DeletionAsk> {
+        if let Some(ids) = &self.exited {
+            if ids.first() != Some(&self.session)
+                || ids.len() > 200
+                || ids.iter().any(|id| !crate::feed::is_entry_id(id))
+                || ids.iter().collect::<HashSet<_>>().len() != ids.len()
+            {
+                return None;
+            }
+        }
         let valid = self.status == "pending"
             && crate::feed::is_entry_id(&self.id)
             && crate::feed::is_entry_id(&self.session);
@@ -68,6 +82,9 @@ impl WireAsk {
             id: self.id,
             machine: self.machine,
             session: SessionId::from_string(self.session),
+            exited: self
+                .exited
+                .map(|ids| ids.into_iter().map(SessionId::from_string).collect()),
             signed: Signed::of(self.signed),
         })
     }
@@ -174,6 +191,11 @@ pub(crate) fn reported(reply: &FeedHttpReply) -> Result<(), FeedFailure> {
 pub(crate) enum DeletionWork {
     /// Ask the daemon to delete `session` for request `id`.
     Delete { id: String, session: SessionId },
+    /// Delete only members that are still exited, never stop a process.
+    DeleteExited {
+        id: String,
+        sessions: Vec<SessionId>,
+    },
     /// Report a request to rakumux.com.
     Report(FeedRequest),
 }
@@ -287,10 +309,17 @@ impl SessionDeletionSync {
                 .cloned()
                 .collect();
             for ask in waiting {
-                let expected = Expected {
-                    kind: "delete_session",
-                    id: &ask.id,
-                    fields: vec![("session", ask.session.as_str().into())],
+                let expected = match &ask.exited {
+                    Some(ids) => Expected {
+                        kind: DELETE_EXITED,
+                        id: &ask.id,
+                        fields: vec![("sessions", serde_json::json!(ids))],
+                    },
+                    None => Expected {
+                        kind: "delete_session",
+                        id: &ask.id,
+                        fields: vec![("session", ask.session.as_str().into())],
+                    },
                 };
                 let allowed = self.guard.borrow_mut().allows(
                     &ask.signed,
@@ -306,7 +335,12 @@ impl SessionDeletionSync {
                     );
                     continue;
                 }
-                if !self.listed.contains(&ask.session) {
+                if !self.listed.contains(&ask.session)
+                    || ask
+                        .exited
+                        .as_ref()
+                        .is_some_and(|ids| ids.iter().any(|id| !self.listed.contains(id)))
+                {
                     self.kept.decided(
                         &ask.id,
                         Outcome::Failed {
@@ -319,6 +353,12 @@ impl SessionDeletionSync {
                 // service stops before it answers.
                 self.kept.creating(&ask.id);
                 self.deleting = Some(ask.id.clone());
+                if let Some(sessions) = ask.exited {
+                    return Some(DeletionWork::DeleteExited {
+                        id: ask.id,
+                        sessions,
+                    });
+                }
                 return Some(DeletionWork::Delete {
                     id: ask.id,
                     session: ask.session,
@@ -424,6 +464,47 @@ mod tests {
             }
             other => panic!("expected a report, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn delete_exited_uses_the_signed_selection_once_and_requires_every_member() {
+        let other = "01K89ZQ4D2F6H8J0K2M4N6P8R1";
+        let ids = [SESSION, other];
+        let row = json!({
+            "id": REQUEST, "machine": "studio", "session": SESSION, "status": "pending",
+            "exited": ids, "created_at": 1, "status_at": 1,
+            "signed": crate::signing::testing::signed_json(
+                "delete_exited", REQUEST, json!({ "sessions": ids }),
+            ),
+        });
+        let mut selected = sync(true);
+        selected.listed.insert(SessionId::from_string(other));
+        selected.read(true, asks(Some(json!([row]))));
+        assert_eq!(
+            selected.next_work(NOW),
+            Some(DeletionWork::DeleteExited {
+                id: REQUEST.to_string(),
+                sessions: ids.map(SessionId::from_string).to_vec()
+            })
+        );
+        selected.read(true, asks(Some(json!([row]))));
+        assert_eq!(selected.next_work(NOW), None);
+        selected.deleted(REQUEST, Ok(()));
+        assert_eq!(report_of(selected.next_work(NOW))["status"], "deleted");
+
+        let mut missing = sync(true);
+        missing.read(true, asks(Some(json!([row]))));
+        assert_eq!(report_of(missing.next_work(NOW))["failure"], "not_listed");
+        let mut changed = row;
+        changed["exited"] = json!([SESSION]);
+        let mut invalid = sync(true);
+        invalid.read(true, asks(Some(json!([changed]))));
+        assert_eq!(
+            report_of(invalid.next_work(NOW))["failure"],
+            "bad_signature"
+        );
+        changed["exited"] = json!([SESSION, SESSION]);
+        assert!(asks(Some(json!([changed]))).is_empty());
     }
 
     #[test]

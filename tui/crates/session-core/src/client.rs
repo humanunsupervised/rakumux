@@ -48,6 +48,12 @@ pub trait SessionApi: Send + Sync {
     fn rename(&self, id: &SessionId, name: &str) -> Result<SessionView>;
     fn kill(&self, id: &SessionId, tree: bool) -> Result<Vec<SessionId>>;
     fn delete(&self, id: &SessionId) -> Result<()>;
+    /// Delete one member of a confirmed Exited group without stopping a
+    /// session that has since restarted. Never fall back to ordinary delete.
+    fn delete_exited(&self, id: &SessionId, shared_only: bool) -> Result<()> {
+        let _ = (id, shared_only);
+        Err(unsupported("deleting exited sessions"))
+    }
     /// Deleted sessions, most recently deleted first (user only, daemon
     /// capability `session.history`): see `Request::SessionHistory`.
     fn history(
@@ -797,6 +803,13 @@ impl SessionApi for Client {
 
     fn delete(&self, id: &SessionId) -> Result<()> {
         self.expect_ok(&Request::SessionDelete { id: id.clone() })
+    }
+
+    fn delete_exited(&self, id: &SessionId, shared_only: bool) -> Result<()> {
+        self.expect_ok(&Request::SessionDeleteExited {
+            id: id.clone(),
+            shared_only,
+        })
     }
 
     fn history(
@@ -2171,6 +2184,7 @@ mod tests {
                 },
                 Request::SessionTouch { id } if id.as_str() == "WRONG" => Response::Pong,
                 Request::SessionDelete { .. }
+                | Request::SessionDeleteExited { .. }
                 | Request::SessionReport(_)
                 | Request::SessionSend(_)
                 | Request::SessionSubmit { .. }

@@ -190,6 +190,8 @@ pub enum Hit {
     /// The ↻ after a hovered session row's name (that list row): makes a
     /// new AI title of its session.
     TitleRefresh(usize),
+    /// Delete all sessions under this Exited heading, after confirmation.
+    DeleteExited(usize),
     /// The top row of the list around its tabs, the left end of the tab
     /// bar: opens the active tab's modal.
     FolderSelector,
@@ -1387,6 +1389,7 @@ impl App {
                 automatic,
             } => self.on_renamed(id, result, automatic),
             AppEvent::Deleted { id, result } => self.on_deleted(id, result),
+            AppEvent::ExitedDeleted { deleted, failed } => self.on_exited_deleted(deleted, failed),
             AppEvent::Killed { id, result } => self.on_killed(id, result),
             AppEvent::Revived { id, result } => self.on_revived(id, result),
             AppEvent::History { result } => self.on_history(result),

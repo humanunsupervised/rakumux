@@ -295,6 +295,14 @@ conformance tests, not an HTTP server, database or local runtime.
   `refused`). Readers take a `failure` they don't know as a failure without a reason. One still
   pending 10 minutes after it was written is `expired`. When the request is written the cloud
   pokes the account's machines (and wakes an enrolled one, below), as for a reply.
+- **Deleting the Exited group.** A machine advertising `delete_exited` alongside
+  `delete_sessions` can take one signed request for up to 200 sessions in that
+  group. The optional `exited` list on a deletion contains their distinct ids,
+  with `session` first. The device signs the whole list as `sessions` in a
+  `delete_exited` command. Only listed, unpinned, exited sessions are eligible.
+  Each deletion rechecks the session under the daemon lock. A session that
+  restarted stays running. The machine reports `deleted` only when all succeeded.
+  On failure the client refreshes the list to show which sessions remain.
 - **Renaming sessions:** on rakumux.com the user can ask the machine that lists a session to rename
   it. The cloud stores the request (`sessionRename` in common, under the id the page made, so a
   request sent again is stored once) `pending` with the new name (`sessionName`: one line, at most

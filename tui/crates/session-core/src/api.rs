@@ -135,6 +135,13 @@ pub enum Request {
     SessionDelete {
         id: SessionId,
     },
+    /// User only. Move an unpinned, exited session into history only if it
+    /// still qualifies when the daemon acts. For account requests
+    /// `shared_only` excludes private sessions and remote machines as well.
+    SessionDeleteExited {
+        id: SessionId,
+        shared_only: bool,
+    },
     /// User only (capability `session.history`): deleted sessions, most
     /// recently deleted first. `query` keeps those whose name, folder,
     /// agent or branch contains it (ignoring case); `limit` (default
@@ -922,6 +929,8 @@ pub const CAPABILITY_PROJECTS_CREATE: &str = "projects.create";
 /// `session_history` and `session_restore`: deleted sessions are kept for
 /// [`HISTORY_RETENTION_DAYS`] and can be brought back.
 pub const CAPABILITY_HISTORY: &str = "session.history";
+/// `session_delete_exited` checks the session again under the daemon lock.
+pub const CAPABILITY_DELETE_EXITED: &str = "session.delete_exited";
 /// How long the session history keeps a deleted session, in days.
 pub const HISTORY_RETENTION_DAYS: i64 = 90;
 /// `session_history`'s page size when no `limit` is given.

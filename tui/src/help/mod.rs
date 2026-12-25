@@ -649,7 +649,9 @@ impl KeyAction {
                     .into()
             }
             KeyAction::Delete => {
-                "Press d or dd; both ask before deleting. Confirm with y or Enter.".into()
+                "Press d or dd on a session or an Exited header. On a header this deletes the \
+                 filtered group, including collapsed rows. Confirm with y or Enter. Restore \
+                 deleted sessions in Session history (H) for 90 days.".into()
             }
             KeyAction::Retitle => {
                 "Each agent chat names its session by itself, at its fifth output or when it \

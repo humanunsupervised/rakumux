@@ -765,6 +765,14 @@
           "description": "The session to delete, by the id the machine's session list gives it.",
           "$ref": "#/$defs/ulid"
         },
+        "exited": {
+          "description": "For a delete_exited request, all selected exited session ids on this machine in signed order. The first is session.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/ulid" },
+          "minItems": 1,
+          "maxItems": 200,
+          "uniqueItems": true
+        },
         "signed": {
           "description": "The command a device paired with the machine signed for it (`signedCommand`): a machine with paired devices carries it out only with one; absent when written without one.",
           "$ref": "#/$defs/signedCommand"

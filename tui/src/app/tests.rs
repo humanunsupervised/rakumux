@@ -6524,3 +6524,85 @@ async fn only_the_last_manual_close_offers_removal_and_enter_keeps_the_machine()
     assert!(matches!(h.app.mode, AppMode::Normal));
     assert_eq!(tasks::list(&home).len(), 1);
 }
+
+#[tokio::test]
+async fn delete_exited_from_header_and_keyboard_keeps_pins_and_live_sessions() {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use grouping::{Grouping, Section, StatusGroup};
+    let exited = |name: &str| {
+        let mut item = view(name, name, 10);
+        item.status = SessionStatus::Exited;
+        item
+    };
+    let mut pin = exited("pinned");
+    pin.pinned = true;
+    let mut h = harness(vec![
+        view("live", "live", 20),
+        exited("a"),
+        exited("b"),
+        pin,
+    ]);
+    h.app.show_tab(Grouping::Status);
+    let section = Section::Status(StatusGroup::Exited);
+    h.app
+        .list
+        .select(session_list::Selection::SectionHeader(section.clone()));
+    h.app.list.toggle_collapsed(&section);
+    let screen = screen_rows(&mut h, 170, 52).join("\n");
+    assert!(screen.contains("Delete all"), "{screen}");
+    let row = h.app.list.selected_row();
+    let (column, row) = hit_at(&h, Hit::DeleteExited(row)).expect("Exited header action");
+    h.app.handle_mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    });
+    assert!(matches!(&h.app.mode, AppMode::Confirm(dialog)
+        if matches!(&dialog.action, ConfirmAction::DeleteExited { ids } if ids.len() == 2)));
+    h.press(KeyCode::Esc).await;
+    assert!(h.app.list.is_collapsed(&section));
+    assert!(!h.fake.calls().iter().any(|call| call.starts_with("delete")));
+    h.type_text("d").await;
+    h.press(KeyCode::Enter).await;
+    for item in ["a", "b"] {
+        assert!(h.app.list.get(&id(item)).is_none());
+    }
+    for item in ["live", "pinned"] {
+        assert!(h.app.list.get(&id(item)).is_some());
+    }
+}
+
+#[tokio::test]
+async fn delete_exited_honours_the_agent_and_the_list_search() {
+    use grouping::{Grouping, StatusGroup};
+    let ended = |id: &str, name: &str, kind: &str| {
+        let mut item = view(id, name, 10);
+        item.status = SessionStatus::Exited;
+        item.agent = Some(session_core::model::AgentInfo {
+            kind: kind.into(),
+            ..Default::default()
+        });
+        item
+    };
+    let mut h = harness(vec![
+        ended("a", "feature", "codex"),
+        ended("b", "notes", "codex"),
+        ended("c", "feature review", "claude"),
+    ]);
+    h.app.show_tab(Grouping::App);
+    h.press(KeyCode::Char('/')).await;
+    h.type_text("feature").await;
+    h.press(KeyCode::Enter).await;
+    h.app.list.select(session_list::Selection::StatusHeader(
+        app_section("codex"),
+        StatusGroup::Exited,
+    ));
+    h.type_text("d").await;
+    assert!(matches!(&h.app.mode, AppMode::Confirm(dialog)
+        if matches!(&dialog.action, ConfirmAction::DeleteExited { ids } if ids == &[id("a")])));
+    h.press(KeyCode::Enter).await;
+    assert!(h.app.list.get(&id("a")).is_none());
+    assert!(h.app.list.get(&id("b")).is_some());
+    assert!(h.app.list.get(&id("c")).is_some());
+}

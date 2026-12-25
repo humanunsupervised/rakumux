@@ -267,7 +267,10 @@ impl ControlService {
                 else {
                     return Continue(request);
                 };
-                let deleting = matches!(request, Request::SessionDelete { .. });
+                let deleting = matches!(
+                    request,
+                    Request::SessionDelete { .. } | Request::SessionDeleteExited { .. }
+                );
                 let response = answer(self.machines.forward(&machine, &request));
                 if deleting && response == Response::Ok {
                     self.machines.forget(&id);
@@ -285,6 +288,10 @@ fn remote_target(request: &Request) -> Option<&SessionId> {
         | Request::SessionRename { id, .. }
         | Request::SessionKill { id, .. }
         | Request::SessionDelete { id }
+        | Request::SessionDeleteExited {
+            id,
+            shared_only: false,
+        }
         | Request::SessionSubmit { id, .. }
         | Request::SessionAnswer { id, .. }
         | Request::SessionChoose { id, .. }

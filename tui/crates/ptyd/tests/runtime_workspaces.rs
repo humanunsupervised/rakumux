@@ -263,3 +263,46 @@ fn sessions_live_in_workspaces_move_between_them_and_keep_them_across_a_restart(
     let restored = client.restore(&child.id).unwrap();
     assert_eq!(restored.workspace.as_ref(), Some(&launch.id));
 }
+
+#[test]
+fn delete_exited_checks_each_target_before_moving_it_to_history() {
+    use session_core::model::SessionStatus;
+    let home = TestHome::new();
+    let _daemon = start(&home);
+    let client = connect(&home, AuthMode::User);
+    let scope = ScopeRoot::from_canonical(std::fs::canonicalize(&home.work).unwrap());
+    let workspace = client.workspace_create("Release").unwrap();
+    let start = |name: &str| {
+        client
+            .create(create(&scope, name, Some(&workspace.id), &[]))
+            .unwrap()
+            .id
+    };
+    let live = start("running");
+    let first = start("first");
+    let second = start("second");
+    let pinned = start("pinned");
+    for id in [&first, &second, &pinned] {
+        client.kill(id, false).unwrap();
+        assert!(wait_until(SLOW, || client.get(id).unwrap().status
+            == SessionStatus::Exited));
+    }
+    client.pin(&pinned, true).unwrap();
+    for shared in [false, true] {
+        assert!(client.delete_exited(&live, shared).is_err());
+        assert!(client.delete_exited(&pinned, shared).is_err());
+    }
+    client.delete_exited(&first, false).unwrap();
+    client.delete_exited(&second, true).unwrap();
+    assert_eq!(client.get(&live).unwrap().status, SessionStatus::Live);
+    assert!(client.get(&pinned).unwrap().pinned);
+    let history = client.history(None, None, None).unwrap();
+    assert_eq!(history.sessions.len(), 2);
+    assert!(history.sessions.iter().any(|s| s.id == first));
+    assert!(history.sessions.iter().any(|s| s.id == second));
+    client.restore(&first).unwrap();
+    assert_eq!(
+        client.get(&first).unwrap().workspace.as_ref(),
+        Some(&workspace.id)
+    );
+}

@@ -490,6 +490,20 @@ impl SessionList {
             .count()
     }
 
+    /// The Exited group on the Status tab, or within one workspace or agent.
+    /// Respect the active filters even when the header is collapsed.
+    pub fn exited_in(&self, section: &Section) -> Vec<SessionId> {
+        self.visible()
+            .into_iter()
+            .filter(|s| {
+                !s.pinned
+                    && s.status == SessionStatus::Exited
+                    && self.section_of(self.grouping(), s).as_ref() == Some(section)
+            })
+            .map(|s| s.id.clone())
+            .collect()
+    }
+
     /// How many of the sessions shown are under `status` inside `section`.
     pub fn status_count(&self, section: &Section, status: StatusGroup) -> usize {
         self.visible()

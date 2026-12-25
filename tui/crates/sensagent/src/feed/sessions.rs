@@ -626,7 +626,7 @@ impl SessionSync {
         self.heartbeats
     }
 
-    fn set_capability(&mut self, capability: &'static str, supported: bool) {
+    pub(crate) fn set_capability(&mut self, capability: &'static str, supported: bool) {
         let has = self.capabilities.contains(&capability);
         if supported == has {
             return;

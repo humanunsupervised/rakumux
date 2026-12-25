@@ -32,6 +32,7 @@ fn the_daemons_features_are_read_again_at_each_resubscribe() {
             CAPABILITY_RESOURCES,
             CAPABILITY_SUBMIT_BLOCKED,
             CAPABILITY_ANSWER,
+            session_core::api::CAPABILITY_DELETE_EXITED,
             session_core::api::CAPABILITY_ANSWER_GROK,
             session_core::api::CAPABILITY_ANSWER_KIMI,
         ]);
@@ -47,6 +48,7 @@ fn the_daemons_features_are_read_again_at_each_resubscribe() {
         Some(DaemonFeatures {
             resources: true,
             guards_prompts: false,
+            delete_exited: false,
             answers: false,
             agent_answers: [false; 6],
             choices: false,
@@ -60,6 +62,7 @@ fn the_daemons_features_are_read_again_at_each_resubscribe() {
         Some(DaemonFeatures {
             resources: true,
             guards_prompts: true,
+            delete_exited: true,
             answers: true,
             // Grok Build's and Kimi Code's, not Copilot's, Droid's, OpenCode's
             // or Antigravity's.

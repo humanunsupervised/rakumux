@@ -19,6 +19,13 @@ test("requests carry the command a paired device signed", () => {
   assert.equal(validators.sessionDeletion({ version: 1, session_deletion: { ...deletion, signed: { ...phone, signature: "not base64!" } } }), false);
 });
 
+test("a signed Exited selection contains distinct session ids within one machine's list limit", () => {
+  const valid = (exited) => validators.sessionDeletion({ version: 1, session_deletion: { ...deletion, signed: phone, exited } });
+  assert.equal(valid([deletion.session]), true);
+  for (const ids of [[], ["bad"], [deletion.session, deletion.session],
+    Array.from({ length: 201 }, (_, i) => String(i).padStart(26, "0"))]) assert.equal(valid(ids), false);
+});
+
 test("a machine refuses a command for its signature", () => {
   for (const failure of ["unsigned", "unknown_device", "bad_signature", "expired"]) {
     assert.equal(validators.sessionDeletionStatus({ version: 1, id: deletion.id, machine: "studio", status: "failed", failure }), true, failure);

@@ -129,6 +129,8 @@ pub enum ConfirmAction {
     RestartUi,
     /// Terminate, then move it to the session history.
     DeleteSession { id: SessionId, name: String },
+    /// The exact sessions under the Exited heading when the user asked.
+    DeleteExited { ids: Vec<SessionId> },
     /// Terminate the process; the record stays (Exited, restartable).
     CloseSession { id: SessionId, name: String },
 }

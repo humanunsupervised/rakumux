@@ -104,6 +104,7 @@ itself to the program, press `\` in Rakumux mode. To use another key, set
 | `J` `K` | Move down or up (or drag the session) |
 | `r` | Rename |
 | `x` / `d` | Close (end its program) / delete |
+| `d` on an Exited header | Delete all exited sessions in that group after confirmation. Restore them with `H` for 90 days |
 | `H` | Session history: bring back a deleted session |
 | `v` | Layout: Master detail or Tabs |
 | `T` | Terminal panel: the session's own scratch shells (`+` adds a tab) below or beside it, where it was last |

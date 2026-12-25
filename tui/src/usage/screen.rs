@@ -134,7 +134,9 @@ pub fn derive_screen(app: &App) -> Option<Screen> {
         AppMode::FeedReply(_) => Some(Screen::FeedReplyDialog),
         AppMode::Confirm(dialog) => Some(match dialog.action {
             ConfirmAction::RestartUi => Screen::ConfirmRestartUi,
-            ConfirmAction::DeleteSession { .. } => Screen::ConfirmDeleteSession,
+            ConfirmAction::DeleteSession { .. } | ConfirmAction::DeleteExited { .. } => {
+                Screen::ConfirmDeleteSession
+            }
             ConfirmAction::CloseSession { .. } => Screen::ConfirmCloseSession,
         }),
         AppMode::DaemonRestart(_) => Some(Screen::DaemonRestartDialog),

@@ -64,7 +64,9 @@ pub(crate) use poke::{listen, PokeEvent, PokeSync};
 pub(crate) use replies::{Fetch, Fetched, ReplySync, ReplyWork, TYPING_QUIET};
 pub use replies::{ReplyWrite, ReplyWriteStatus};
 pub(crate) use resources::{ResourceSync, ResourceWork};
-pub(crate) use session_deletions::{DeletionWork, SessionDeletionSync, DELETE_SESSIONS};
+pub(crate) use session_deletions::{
+    DeletionWork, SessionDeletionSync, DELETE_EXITED, DELETE_SESSIONS,
+};
 pub(crate) use session_moves::{
     carry_out as carry_out_session_move, MoveWork, SessionMoveSync, WORKSPACES,
 };

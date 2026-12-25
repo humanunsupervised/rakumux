@@ -799,6 +799,20 @@ impl SessionApi for FakeApi {
         Ok(())
     }
 
+    fn delete_exited(&self, id: &SessionId, shared_only: bool) -> Result<()> {
+        let session = self.find(id)?;
+        if session.status != SessionStatus::Exited
+            || session.pinned
+            || (shared_only && session.private)
+        {
+            return Err(ApiError::new(
+                ErrorCode::InvalidArgument,
+                "not in exited group",
+            ));
+        }
+        self.delete(id)
+    }
+
     fn history(
         &self,
         query: Option<&str>,

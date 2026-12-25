@@ -445,6 +445,11 @@ impl Drop for RunningWriter {
     }
 }
 
+enum DeleteMode {
+    Single,
+    Exited { shared_only: bool },
+}
+
 pub(super) struct Inner {
     config: ControlConfig,
     host: Arc<dyn TerminalHost>,
@@ -735,7 +740,10 @@ impl Inner {
             Request::SessionImport { source } => self.import_sessions(caller, &source),
             Request::SessionRename { id, name } => self.rename(caller, &id, &name),
             Request::SessionKill { id, tree } => self.kill(caller, &id, tree),
-            Request::SessionDelete { id } => self.delete(caller, &id),
+            Request::SessionDelete { id } => self.delete(caller, &id, DeleteMode::Single),
+            Request::SessionDeleteExited { id, shared_only } => {
+                self.delete(caller, &id, DeleteMode::Exited { shared_only })
+            }
             Request::SessionHistory {
                 query,
                 limit,
@@ -1467,10 +1475,32 @@ impl Inner {
         Ok(killed)
     }
 
-    fn delete(&self, caller: &Caller, id: &SessionId) -> Result<Response, ApiError> {
+    fn delete(
+        &self,
+        caller: &Caller,
+        id: &SessionId,
+        mode: DeleteMode,
+    ) -> Result<Response, ApiError> {
         let mut state = self.lock();
         let record = self.target(&state, caller, Op::Delete, id)?;
-        let result = self.delete_session(&mut state, &record);
+        // An Exited header is a snapshot. Another client may have revived,
+        // pinned or made a session private while the confirmation was open.
+        let result = match mode {
+            DeleteMode::Exited { .. } if !caller.is_user() => Err(ApiError::new(
+                ErrorCode::PermissionDenied,
+                "only the user can delete an exited group",
+            )),
+            DeleteMode::Exited { shared_only }
+                if (shared_only && record.private)
+                    || record.pinned
+                    || state.runs.contains_key(id)
+                    || state.run_sessions.contains_key(id)
+                    || self.runtime(&state, &record).status != SessionStatus::Exited =>
+            {
+                Err(invalid("session is no longer in the exited group"))
+            }
+            _ => self.delete_session(&mut state, &record),
+        };
         self.audit_outcome(
             &state,
             caller,

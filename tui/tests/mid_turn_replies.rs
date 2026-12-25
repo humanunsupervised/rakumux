@@ -252,25 +252,7 @@ fn an_old_pin_survives_two_hundred_newer_exits_in_the_uploaded_session_list() {
     let world = World::unpaired();
     let mut daemon = world.start_daemon();
     let client = world.client();
-    let create = |name: String, command: &[&str]| {
-        client
-            .create(CreateSession {
-                scope: Some(ScopeRoot::resolve(&world.work).unwrap()),
-                name: Some(name),
-                cwd: None,
-                argv: Some(command.iter().map(|s| s.to_string()).collect()),
-                startup_cmds: Vec::new(),
-                env: Vec::new(),
-                cols: 80,
-                rows: 24,
-                machine: None,
-                prefill: None,
-                existing_prefill: None,
-                first_input: None,
-                workspace: None,
-            })
-            .unwrap()
-    };
+    let create = |name: String, command: &[&str]| world.start_program(&client, name, command);
     let pinned = create("keep".into(), &["/bin/true"]);
     let live = create("live".into(), &["/bin/sleep", "600"]);
     world.wait("the pinned session to exit", || {
@@ -1017,6 +999,57 @@ fn heartbeats_go_to_rakumux_com_and_only_pause_comes_back() {
 }
 
 #[test]
+fn a_signed_exited_selection_reaches_the_daemon_and_leaves_the_other_rows() {
+    use session_core::model::SessionStatus;
+    let world = World::new();
+    let mut daemon = world.start_daemon();
+    let client = world.client();
+    let [a, b, kept] = ["first", "second", "another workspace"]
+        .map(|name| world.start_program(&client, name.into(), &["/bin/true"]));
+    world.wait("all three sessions to exit", || {
+        [&a, &b, &kept]
+            .iter()
+            .all(|s| client.get(&s.id).unwrap().status == SessionStatus::Exited)
+    });
+    let mut service = world.start_service(1);
+    world.wait("exited deletion advertised with the session list", || {
+        let state = world.cloud.state();
+        state.says("delete_exited")
+            && state.sessions.as_ref().is_some_and(|list| {
+                list["sessions"]
+                    .as_array()
+                    .is_some_and(|rows| rows.len() == 3)
+            })
+    });
+    let request = ulid();
+    let at = fake_cloud::now_ms();
+    world.cloud.state().deletions.push(json!({
+        "id": request, "machine": MACHINE, "session": a.id, "exited": [a.id, b.id],
+        "status": "pending", "created_at": at, "status_at": at,
+    }));
+    world.wait("one signed deletion reported", || {
+        world
+            .cloud
+            .state()
+            .deletion_reports
+            .iter()
+            .any(|r| r["id"] == request)
+    });
+    let reports = world.cloud.state().deletion_reports.clone();
+    assert_eq!(reports.len(), 1);
+    assert_eq!(reports[0]["status"], "deleted", "{reports:?}");
+    assert!(client.get(&kept.id).is_ok());
+    let history = client.history(None, None, None).unwrap();
+    assert_eq!(history.sessions.len(), 2);
+    for session in [&a, &b] {
+        assert!(history.sessions.iter().any(|gone| gone.id == session.id));
+    }
+    service.stop();
+    let _ = client.shutdown();
+    daemon.stop();
+}
+
+#[test]
 fn a_session_asked_on_rakumux_com_to_be_deleted_goes_to_its_history_once() {
     let world = World::new();
     let mut daemon = world.start_daemon();
@@ -1602,6 +1635,26 @@ impl World {
             ptyd_path: None,
         })
         .unwrap()
+    }
+
+    fn start_program(&self, client: &Client, name: String, command: &[&str]) -> SessionView {
+        client
+            .create(CreateSession {
+                scope: Some(ScopeRoot::resolve(&self.work).unwrap()),
+                name: Some(name),
+                cwd: None,
+                argv: Some(command.iter().map(|s| s.to_string()).collect()),
+                startup_cmds: Vec::new(),
+                env: Vec::new(),
+                cols: 80,
+                rows: 24,
+                machine: None,
+                prefill: None,
+                existing_prefill: None,
+                first_input: None,
+                workspace: None,
+            })
+            .unwrap()
     }
 
     /// A session running the stand-in, once the daemon sees Claude Code at
