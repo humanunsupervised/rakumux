@@ -68,7 +68,8 @@ pub(crate) use session_deletions::{
     DeletionWork, SessionDeletionSync, DELETE_EXITED, DELETE_SESSIONS,
 };
 pub(crate) use session_moves::{
-    carry_out as carry_out_session_move, MoveWork, SessionMoveSync, WORKSPACES,
+    carry_out as carry_out_session_move, MoveTarget, MoveWork, SessionMoveSync, PIN_SESSIONS,
+    WORKSPACES,
 };
 pub(crate) use session_renames::{RenameWork, SessionRenameSync, RENAME_SESSIONS};
 pub(crate) use sessions::is_shell;

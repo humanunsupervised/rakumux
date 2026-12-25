@@ -558,6 +558,8 @@ impl SessionSync {
     /// machine that carries them out. A change goes with the next upload.
     pub fn set_workspaces(&mut self, supported: bool) {
         self.set_capability(super::WORKSPACES, supported);
+        // Daemons with workspace support already implement session_pin.
+        self.set_capability(super::PIN_SESSIONS, supported);
     }
 
     /// Whether the daemon renames and deletes workspaces (capabilities

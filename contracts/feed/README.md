@@ -337,6 +337,11 @@ conformance tests, not an HTTP server, database or local runtime.
   When the request is written the cloud pokes the account's machines, as for a reply. A workspace
   made on rakumux.com before any session is in it is the account's own until a session is moved
   into it: no machine is asked to make an empty one.
+  A machine advertising `pin_sessions` alongside `workspaces` also accepts signed moves
+  into and out of Pin. These use the same queue and reports. The request carries
+  `pinned` (true or false) and omits `workspace`. The device signs `pin_session`
+  for the session id and desired flag. The machine sets that flag through the daemon,
+  preserving the workspace, and its next session list reflects the change.
   A machine that also says `workspaces.edit` renames and deletes its workspaces asked on
   rakumux.com: the cloud stores one request per machine that has a workspace of that name
   (`workspaceChange`, `pending`, under an id the page made for each), and the machine's replies
@@ -363,6 +368,7 @@ conformance tests, not an HTTP server, database or local runtime.
   `prompt`, the first prompt asked for with it (the
   session message rakumux.com writes with that prompt once the session is `created` carries the
   same `signed`, and the machine takes it only into the session it started for that request);
+  `pin_session` covers `session` and the boolean `pinned`.
   `delete_session`: `session`; `rename_session`: `session`, `name`; `move_session`: `session`, `workspace` (null for none); `workspace_change`: `workspace`, `action`, `name` (null for a delete); `heartbeat_action`:
   `heartbeat`, `action` (`signed` on the heartbeat action; only `pause` is carried out); `update`:
   `version` (0.1.62 only: no update is asked of a machine any more). The signature (`signed` on

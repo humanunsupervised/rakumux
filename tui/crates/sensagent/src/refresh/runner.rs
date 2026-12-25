@@ -356,9 +356,8 @@ enum Work<A, C> {
     RenameSession(String, SessionId, String),
     /// Report a rename's status.
     SessionRenameReport(FeedJob<A, C>),
-    /// Move the session a request from rakumux.com (its id) names into the
-    /// workspace of that name, or out of any.
-    MoveSession(String, SessionId, Option<String>),
+    /// Apply a signed workspace or pin change to the named session.
+    MoveSession(String, SessionId, crate::feed::MoveTarget),
     /// Report a move's status.
     SessionMoveReport(FeedJob<A, C>),
     /// Rename or delete the workspace a request from rakumux.com (its id)
@@ -2268,9 +2267,9 @@ fn follow_moves<S, A, C>(
             Some(MoveWork::Move {
                 id,
                 session,
-                workspace,
+                target,
             }) => {
-                let _ = work.send(Work::MoveSession(id, session, workspace));
+                let _ = work.send(Work::MoveSession(id, session, target));
             }
             Some(MoveWork::Report(request)) => match refresher.feed_job(request) {
                 Some(job) => {
@@ -2906,9 +2905,8 @@ where
                     .map_err(|error| error.code);
                 Message::SessionRenamed(id, result)
             }
-            Ok(Work::MoveSession(id, session, workspace)) => {
-                let result =
-                    crate::feed::carry_out_session_move(api, &session, workspace.as_deref());
+            Ok(Work::MoveSession(id, session, target)) => {
+                let result = crate::feed::carry_out_session_move(api, &session, target);
                 Message::SessionMoved(id, result)
             }
             Ok(Work::ChangeWorkspace(id, workspace, action)) => {

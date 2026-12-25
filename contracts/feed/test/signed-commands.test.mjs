@@ -26,6 +26,17 @@ test("a signed Exited selection contains distinct session ids within one machine
     Array.from({ length: 201 }, (_, i) => String(i).padStart(26, "0"))]) assert.equal(valid(ids), false);
 });
 
+test("both directions of a pin require a signed request separate from a workspace move", () => {
+  const valid = (fields) => validators.sessionMove({ version: 1, session_move: { ...deletion, ...fields } });
+  for (const pinned of [false, true]) {
+    const signed = { ...phone, command: b64(JSON.stringify({ kind: "pin_session", session: deletion.session, pinned })) };
+    assert.equal(valid({ pinned, signed }), true);
+    assert.equal(valid({ pinned }), false);
+    assert.equal(valid({ pinned, signed, workspace: "Launch" }), false);
+    assert.equal(valid({ pinned: String(pinned), signed }), false);
+  }
+});
+
 test("a machine refuses a command for its signature", () => {
   for (const failure of ["unsigned", "unknown_device", "bad_signature", "expired"]) {
     assert.equal(validators.sessionDeletionStatus({ version: 1, id: deletion.id, machine: "studio", status: "failed", failure }), true, failure);

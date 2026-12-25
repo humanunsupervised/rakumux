@@ -673,6 +673,17 @@ fn sessions_move_between_workspaces_asked_on_rakumux_com_only_when_signed() {
         workspaces() == json!(["Launch", "Empty", "Research"])
             && listed(loose.id.as_str()).is_some_and(|s| s["workspace"] == "Research")
     });
+    assert!(world.cloud.state().says("pin_sessions"));
+    for pinned in [true, false] {
+        let pin = world.cloud.ask_pin(MACHINE, loose.id.as_str(), pinned);
+        world.wait("the signed pin state reported and uploaded", || {
+            reported(&pin).is_some_and(|report| report["status"] == "moved")
+                && listed(loose.id.as_str()).is_some_and(|s| s["pinned"] == pinned)
+        });
+        assert_eq!(client.get(&loose.id).unwrap().pinned, pinned);
+        assert_eq!(named(&loose.id).as_deref(), Some("Research"));
+        assert!(!client.get(&lead.id).unwrap().pinned);
+    }
     // Into one it has, named in another case: that one, none made.
     let into_launch = world
         .cloud

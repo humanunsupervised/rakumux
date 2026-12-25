@@ -1,10 +1,8 @@
-//! Sessions moved between workspaces from rakumux.com (`contracts/feed/`
-//! `sessionMove`): while the account's feed is on, the replies read brings
-//! the requests pending for this machine (the cloud sends them only because
-//! its session list says `workspaces`), and the status service moves each
-//! session through the daemon as the user: into the workspace of that name
-//! (made when the machine has none), or out of any. It then reports it
-//! `moved`, or `failed` with why.
+//! Workspace moves and pin changes from rakumux.com (`contracts/feed/`, `sessionMove`).
+//! While the account's feed is on, the replies read brings requests for
+//! this machine. Its list advertises `workspaces` for moves and also
+//! `pin_sessions` for pin changes. The status service asks the daemon
+//! for the signed change and reports it as `moved` or `failed` with why.
 //!
 //! A request names a session by its id, and only one this machine lists to
 //! rakumux.com is moved (live or exited, never private or another
@@ -33,6 +31,14 @@ use crate::signing::{Expected, Refusal, SharedGuard, Signature, Signed};
 /// workspaces and moves sessions asked of it on rakumux.com between them
 /// (`capabilities`), so the cloud sends it those.
 pub(crate) const WORKSPACES: &str = "workspaces";
+/// A move into or out of Pin has its own signed command and leaves the workspace alone.
+pub(crate) const PIN_SESSIONS: &str = "pin_sessions";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum MoveTarget {
+    Workspace(Option<String>),
+    Pinned(bool),
+}
 /// The most requests one read carries (contract).
 const MAX_ASKED: usize = 20;
 /// The longest workspace name, in characters (contract `workspaceName`).
@@ -50,8 +56,7 @@ pub(crate) struct MoveAsk {
     pub id: String,
     pub machine: String,
     pub session: SessionId,
-    /// The workspace to move it to; `None` to take it out of any.
-    pub workspace: Option<String>,
+    pub target: MoveTarget,
     /// What a paired device signed for it.
     pub signed: Signature,
 }
@@ -63,6 +68,7 @@ struct WireAsk {
     session: String,
     #[serde(default)]
     workspace: Option<String>,
+    pinned: Option<bool>,
     status: String,
     #[serde(default)]
     signed: Option<serde_json::Value>,
@@ -83,11 +89,16 @@ impl WireAsk {
             && crate::feed::is_entry_id(&self.id)
             && crate::feed::is_entry_id(&self.session)
             && self.workspace.as_deref().is_none_or(is_name);
+        let target = match (self.pinned, self.workspace) {
+            (Some(_), Some(_)) => return None,
+            (Some(pinned), None) => MoveTarget::Pinned(pinned),
+            (None, workspace) => MoveTarget::Workspace(workspace),
+        };
         valid.then(|| MoveAsk {
             id: self.id,
             machine: self.machine,
             session: SessionId::from_string(self.session),
-            workspace: self.workspace,
+            target,
             signed: Signed::of(self.signed),
         })
     }
@@ -192,12 +203,11 @@ pub(crate) fn reported(reply: &FeedHttpReply) -> Result<(), FeedFailure> {
 /// What to do next for moves.
 #[derive(Debug, PartialEq)]
 pub(crate) enum MoveWork {
-    /// Ask the daemon to put `session` in the workspace named `workspace`
-    /// (made when there's none), or in none, for request `id`.
+    /// Ask the daemon for exactly the placement the device signed.
     Move {
         id: String,
         session: SessionId,
-        workspace: Option<String>,
+        target: MoveTarget,
     },
     /// Report a request to rakumux.com.
     Report(FeedRequest),
@@ -312,18 +322,18 @@ impl SessionMoveSync {
                 .cloned()
                 .collect();
             for ask in waiting {
+                let (kind, field) = match &ask.target {
+                    MoveTarget::Workspace(name) => {
+                        ("move_session", ("workspace", serde_json::json!(name)))
+                    }
+                    MoveTarget::Pinned(value) => {
+                        ("pin_session", ("pinned", serde_json::Value::Bool(*value)))
+                    }
+                };
                 let expected = Expected {
-                    kind: "move_session",
+                    kind,
                     id: &ask.id,
-                    fields: vec![
-                        ("session", ask.session.as_str().into()),
-                        (
-                            "workspace",
-                            ask.workspace
-                                .as_deref()
-                                .map_or(serde_json::Value::Null, Into::into),
-                        ),
-                    ],
+                    fields: vec![("session", ask.session.as_str().into()), field],
                 };
                 let allowed = self.guard.borrow_mut().allows(
                     &ask.signed,
@@ -355,7 +365,7 @@ impl SessionMoveSync {
                 return Some(MoveWork::Move {
                     id: ask.id,
                     session: ask.session,
-                    workspace: ask.workspace,
+                    target: ask.target,
                 });
             }
         }
@@ -420,16 +430,23 @@ impl SessionMoveSync {
     }
 }
 
-/// Move `session` through the daemon as the user: into the workspace named
-/// `workspace` (the one of exactly that name, else of that name ignoring
-/// case, else a new one), or out of any. The daemon's error code when it
-/// can't.
+/// A pin changes only the daemon's pin flag. For a workspace, match the
+/// exact name first, then ignore case, then create it when missing.
 pub(crate) fn carry_out(
     api: &dyn SessionApi,
     session: &SessionId,
-    workspace: Option<&str>,
+    placement: MoveTarget,
 ) -> Result<(), ErrorCode> {
-    let target = match workspace {
+    let workspace = match placement {
+        MoveTarget::Pinned(pinned) => {
+            return api
+                .pin(session, pinned)
+                .map(|_| ())
+                .map_err(|error| error.code)
+        }
+        MoveTarget::Workspace(name) => name,
+    };
+    let target = match workspace.as_deref() {
         None => None,
         Some(name) => {
             let known = api.workspaces().map_err(|error| error.code)?;
@@ -548,6 +565,51 @@ mod tests {
     }
 
     #[test]
+    fn a_pin_is_bound_to_the_session_and_value_and_cannot_change_its_workspace() {
+        let command = |pinned: bool, session: &str| {
+            crate::signing::testing::signed_json(
+                "pin_session",
+                REQUEST,
+                json!({"session": session, "pinned": pinned}),
+            )
+        };
+        let run = |pinned: bool, signature: serde_json::Value| {
+            let mut sync = sync(true, None);
+            let mut rows = row(None, signature);
+            rows[0]["pinned"] = pinned.into();
+            sync.read(true, asks(Some(rows)));
+            sync.next_work(NOW)
+        };
+        for pinned in [true, false] {
+            assert_eq!(
+                run(pinned, command(pinned, SESSION)),
+                Some(MoveWork::Move {
+                    id: REQUEST.into(),
+                    session: SessionId::from_string(SESSION.to_owned()),
+                    target: MoveTarget::Pinned(pinned),
+                })
+            );
+        }
+        for wrong in [
+            command(false, SESSION),
+            command(true, REQUEST),
+            signed(None),
+        ] {
+            assert_eq!(report_of(run(true, wrong))["failure"], "bad_signature");
+        }
+        assert_eq!(
+            report_of(run(false, serde_json::Value::Null))["failure"],
+            "unsigned"
+        );
+        let mut both = row(Some("Launch"), command(true, SESSION));
+        both[0]["pinned"] = true.into();
+        assert!(asks(Some(both)).is_empty());
+        let mut no_pin = sync(true, None);
+        no_pin.read(true, asks(Some(row(None, command(false, SESSION)))));
+        assert_eq!(report_of(no_pin.next_work(NOW))["failure"], "bad_signature");
+    }
+
+    #[test]
     fn a_listed_session_is_moved_once_and_reported() {
         let mut sync = sync(true, Some("Launch"));
         assert_eq!(
@@ -555,7 +617,7 @@ mod tests {
             Some(MoveWork::Move {
                 id: REQUEST.into(),
                 session: SessionId::from_string(SESSION.to_owned()),
-                workspace: Some("Launch".into()),
+                target: MoveTarget::Workspace(Some("Launch".into())),
             })
         );
         // Read again while the daemon works: never asked twice.
@@ -585,7 +647,7 @@ mod tests {
             Some(MoveWork::Move {
                 id: REQUEST.into(),
                 session: SessionId::from_string(SESSION.to_owned()),
-                workspace: None,
+                target: MoveTarget::Workspace(None),
             })
         );
     }

@@ -885,7 +885,7 @@
       "enum": ["not_listed", "refused", "unsigned", "unknown_device", "bad_signature", "expired"]
     },
     "sessionMove": {
-      "description": "A session asked on rakumux.com to move to another workspace, for the machine that lists it. It names the session by its id and the workspace by its name (`workspace`; absent: out of any workspace), never a path or a command. The machine moves only a session it lists to rakumux.com, making the workspace when it has none of that name, and reports it.",
+      "description": "A session the user asked to move to a workspace or into or out of Pin. A pin request changes only the pin flag. Otherwise the machine moves the session into the named workspace, creating it if needed, or out of any workspace when the name is absent.",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "machine", "session", "status", "created_at", "status_at"],
@@ -903,11 +903,15 @@
           "$ref": "#/$defs/ulid"
         },
         "workspace": {
-          "description": "The workspace to move it to; absent to take it out of any workspace.",
+          "description": "The destination workspace. With neither workspace nor pinned, take the session out of any workspace.",
           "$ref": "#/$defs/workspaceName"
         },
+        "pinned": {
+          "description": "For pin_sessions only. Set the pin to this value and preserve the workspace.",
+          "type": "boolean"
+        },
         "signed": {
-          "description": "The command a device paired with the machine signed for it (`signedCommand`, kind `move_session`: `session`, `workspace`, null for none).",
+          "description": "The paired device signs pin_session with session and pinned, or move_session with session and workspace (null for none).",
           "$ref": "#/$defs/signedCommand"
         },
         "status": { "$ref": "#/$defs/sessionMoveStatus" },
@@ -918,6 +922,8 @@
           "$ref": "#/$defs/timestampMs"
         }
       },
+      "dependentRequired": { "pinned": ["signed"] },
+      "dependentSchemas": { "pinned": { "properties": { "workspace": false } } },
       "oneOf": [
         {
           "properties": {
