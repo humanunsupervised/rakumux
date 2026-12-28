@@ -582,7 +582,7 @@ fn requests_from_rakumux_com_are_read_while_titles_and_uploads_are_slow() {
 #[test]
 fn signed_session_model_changes_are_scoped_and_confirmed() {
     let world = World::new();
-    world.cloud.state().accepts = vec!["workspaces", "session_models"];
+    world.cloud.state().accepts = vec!["workspaces", "session_models", "session_reasoning"];
     let mut daemon = world.start_daemon();
     let client = world.client();
     let path = world.stand_in.join("codex");
@@ -598,7 +598,10 @@ while IFS= read -rsn1 key; do
     printf '%s\n' "$line" >> commands
     if [[ "$line" == "/model gpt-5-mini" ]]; then
         printf '• Model changed to gpt-5-mini low for this session only\n› Ask Codex to do anything\n GPT-5-mini low · ~\n'
+    elif [[ "$line" == "/model gpt-5 --reasoning=high" ]]; then
+        printf '• Model changed to gpt-5 high for this session only\n› Ask Codex to do anything\n GPT-5 high · ~\n'
     fi
+    line=""
 done
 "#).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -638,6 +641,41 @@ done
     assert_eq!(
         std::fs::read_to_string(world.work.join("commands")).unwrap(),
         "/model gpt-5-mini\n"
+    );
+    world.wait("reasoning levels", || {
+        let state = world.cloud.state();
+        state.says("session_reasoning")
+            && state
+                .sessions
+                .as_ref()
+                .is_some_and(|list| list["sessions"][0]["models"]["reasoning"]["current"] == "low")
+    });
+    let message =
+        |chat: Value, text: &str| {
+            world.cloud.write_with_model((session.id.as_str(), &session.name), "", text, &[],
+            Some(json!({"agent":"codex","name":"gpt-5","reasoning":"high","conversation_id":chat})))
+        };
+    let stale = message(json!("another-chat"), "never send this");
+    world.wait("model reply refused for another chat", || {
+        world
+            .cloud
+            .state()
+            .reports
+            .iter()
+            .any(|r| r.id == stale && r.status == "failed")
+    });
+    message(Value::Null, "new prompt");
+    world.wait(
+        "model and reasoning changed before submitting the message",
+        || {
+            std::fs::read_to_string(world.work.join("commands"))
+                .unwrap_or_default()
+                .ends_with("new prompt\n")
+        },
+    );
+    assert_eq!(
+        std::fs::read_to_string(world.work.join("commands")).unwrap(),
+        "/model gpt-5-mini\n/model gpt-5 --reasoning=high\nnew prompt\n"
     );
     service.stop();
     let _ = client.shutdown();

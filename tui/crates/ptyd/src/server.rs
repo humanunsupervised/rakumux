@@ -71,6 +71,7 @@ pub const CAPABILITIES: &[&str] = &[
     session_core::api::CAPABILITY_ANSWER,
     session_core::api::CAPABILITY_CHOOSE,
     session_core::api::CAPABILITY_SESSION_MODEL,
+    session_core::api::CAPABILITY_SESSION_REASONING,
     session_core::api::CAPABILITY_ANSWER_COPILOT,
     session_core::api::CAPABILITY_ANSWER_DROID,
     session_core::api::CAPABILITY_ANSWER_OPENCODE,
@@ -2076,6 +2077,7 @@ mod tests {
                 model: session_core::model::SessionModel {
                     agent: "codex".into(),
                     name: "gpt-5".into(),
+                    reasoning: None,
                     conversation_id: None,
                 },
             },

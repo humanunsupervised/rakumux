@@ -59,6 +59,7 @@ use antigravity::PROFILE as ANTIGRAVITY;
 use claude::PROFILE as CLAUDE;
 #[cfg(test)]
 use claude::{is_claude_activity_line, is_numbered_yes_option};
+pub(crate) use codex::composer_input as codex_composer;
 use codex::PROFILE as CODEX;
 use copilot::PROFILE as COPILOT;
 #[cfg(test)]
@@ -1247,6 +1248,27 @@ mod tests {
         assert!(is_env_assignment("NODE_OPTIONS=--max-old-space-size=4096"));
         assert!(!is_env_assignment("--flag=1"));
         assert!(!is_env_assignment("1X=2"));
+    }
+
+    #[test]
+    fn codex_ultra_has_an_idle_composer_and_still_respects_approvals() {
+        let agent = process("codex", &["codex"]);
+        let classify = |screen| {
+            detect(&DetectInput {
+                screen,
+                foreground: Some(&agent),
+                alternate_screen: false,
+                title: "",
+                ms_since_output: Some(30),
+            })
+            .lifecycle
+        };
+        assert_eq!(
+            classify("» Ask Codex to do anything\nGPT-6.3-Astra ultra · ~"),
+            Lifecycle::Idle
+        );
+        assert_eq!(classify("» /model --reasoning=high"), Lifecycle::Idle);
+        assert_eq!(classify("» text\nAllow command?"), Lifecycle::Blocked);
     }
 
     #[test]

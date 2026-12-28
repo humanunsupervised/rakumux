@@ -64,7 +64,7 @@ impl Inner {
             let terminal = self
                 .running_terminal(&state, id)
                 .ok_or_else(|| not_live(id))?;
-            if record.private || !SessionModel::valid_name(&model.agent, &model.name) {
+            if record.private || !model.valid_change() {
                 return Err(invalid("unavailable session or invalid model"));
             }
             let view = self.view(&state, &record, Vec::new(), None);
@@ -82,7 +82,26 @@ impl Inner {
             }
             (record, terminal)
         };
-        let result = self.change_model(terminal, &model);
+        // Codex supports one combined command. The other agents have
+        // separate menus. Verify the model before opening the effort menu.
+        let result =
+            if model.agent != "codex" && !model.name.is_empty() && model.reasoning.is_some() {
+                let first = SessionModel {
+                    reasoning: None,
+                    ..model.clone()
+                };
+                self.change_model(terminal, &first).and_then(|()| {
+                    self.change_model(
+                        terminal,
+                        &SessionModel {
+                            name: String::new(),
+                            ..model.clone()
+                        },
+                    )
+                })
+            } else {
+                self.change_model(terminal, &model)
+            };
         let mut state = self.lock();
         if result.is_ok() {
             if let Some(live) = state
@@ -90,7 +109,12 @@ impl Inner {
                 .get_mut(id)
                 .filter(|live| live.terminal == terminal)
             {
-                live.agent_model = Some(model.name.clone());
+                if !model.name.is_empty() {
+                    live.agent_model = Some(model.name.clone());
+                }
+                if model.reasoning.is_some() {
+                    live.agent_reasoning = model.reasoning.clone();
+                }
             }
             self.refresh(&mut state, id);
         }
@@ -120,10 +144,16 @@ impl Inner {
         {
             return Err(busy());
         }
-        let command = match model.agent.as_str() {
-            "codex" => format!("/model {}", model.name),
-            "claude-code" => "/model".to_owned(),
-            "opencode" => "/models".to_owned(),
+        let command = match (model.agent.as_str(), model.reasoning.as_deref()) {
+            ("codex", Some(level)) if model.name.is_empty() => {
+                format!("/model --reasoning={level}")
+            }
+            ("codex", Some(level)) => format!("/model {} --reasoning={level}", model.name),
+            ("codex", None) => format!("/model {}", model.name),
+            ("claude-code", None) => "/model".to_owned(),
+            ("claude-code", Some(_)) => "/effort".to_owned(),
+            ("opencode", None) => "/models".to_owned(),
+            ("opencode", Some(_)) => "/variants".to_owned(),
             _ => return Err(refused()),
         };
         let host = Arc::downgrade(&self.host);
@@ -180,7 +210,10 @@ impl Inner {
                 .map_err(host_error)?
                 .text;
             if selected {
-                if model.agent == "opencode" && ui::open_variant(&screen) {
+                if model.agent == "opencode"
+                    && model.reasoning.is_none()
+                    && ui::open_variant(&screen)
+                {
                     if !variant {
                         // Leave the current reasoning variant as it is.
                         send(&["esc".into()], None)?;
@@ -193,17 +226,37 @@ impl Inner {
                 }
                 continue;
             }
-            if model.agent == "claude-code" {
-                if let Some(offset) = ui::claude_offset(&screen, &model.name) {
+            if model.agent == "claude-code" || model.reasoning.is_some() {
+                let (offset, previous, next, confirm) = match model.reasoning.as_deref() {
+                    Some(level) if model.agent == "opencode" => {
+                        if !ui::open_variant(&screen) {
+                            continue;
+                        }
+                        (ui::variant_offset(&screen, level), "up", "down", "enter")
+                    }
+                    Some(level) => {
+                        if !ui::effort_menu(&screen) {
+                            continue;
+                        }
+                        (ui::effort_offset(&screen, level), "left", "right", "s")
+                    }
+                    None => {
+                        if !screen.contains("Select model") || !screen.contains("esc to cancel") {
+                            continue;
+                        }
+                        (ui::claude_offset(&screen, &model.name), "up", "down", "s")
+                    }
+                };
+                if let Some(offset) = offset {
                     if offset == 0 {
-                        send(&["s".into()], None)?;
+                        send(&[confirm.into()], None)?;
                         selected = true;
                     } else if !navigating && offset.unsigned_abs() <= 10 {
-                        let key = if offset > 0 { "down" } else { "up" };
+                        let key = if offset > 0 { next } else { previous };
                         send(&vec![key.into(); offset.unsigned_abs()], None)?;
                         navigating = true;
                     }
-                } else if screen.contains("Select model") && screen.contains("esc to cancel") {
+                } else {
                     send(&["esc".into()], None)?;
                     return Err(refused());
                 }

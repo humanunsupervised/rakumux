@@ -46,6 +46,7 @@ pub struct Reply {
     pub answer: Option<Value>,
     /// What a paired device signed for it (`signedCommand`), passed on as written.
     pub signed: Option<Value>,
+    model: Option<Value>,
     pub status: String,
     pub failure: Option<String>,
     pub created_at: u64,
@@ -69,6 +70,14 @@ impl Reply {
             "created_at": self.created_at,
             "status_at": self.status_at,
         });
+        if let Some(model) = &self.model {
+            // A message straight to a session, before the agent has a chat.
+            reply["entry"] = Value::Null;
+            reply["thread"] = Value::Null;
+            reply["conversation_id"] = Value::Null;
+            reply["agent"] = model["agent"].clone();
+            reply["model"] = model.clone();
+        }
         if !self.attachments.is_empty() {
             reply["attachments"] = Value::Array(self.attachments.clone());
         }
@@ -191,6 +200,14 @@ fn sign_read(phone: &Phone, machine: &str, files: &HashMap<String, Vec<u8>>, rea
                 continue;
             }
             let mut fields = pick(row, keys);
+            let mut kind = kind;
+            if list == "replies" && row.get("model").is_some() {
+                kind = "reply_with_model";
+                fields.insert(
+                    "model".into(),
+                    row.as_object_mut().unwrap().remove("model").unwrap(),
+                );
+            }
             if list == "replies" {
                 fields.insert("session".into(), row["session"]["id"].clone());
                 if let Some(Value::Array(attached)) = row.get("attachments") {
@@ -440,6 +457,17 @@ impl FakeCloud {
         text: &str,
         files: &[(&str, Vec<u8>)],
     ) -> String {
+        self.write_with_model(session, conversation, text, files, None)
+    }
+
+    pub fn write_with_model(
+        &self,
+        session: (&str, &str),
+        conversation: &str,
+        text: &str,
+        files: &[(&str, Vec<u8>)],
+        model: Option<Value>,
+    ) -> String {
         let mut state = self.state();
         let now = now_ms();
         let mut attachments = Vec::new();
@@ -462,6 +490,7 @@ impl FakeCloud {
             attachments,
             answer: None,
             signed: None,
+            model,
             status: "pending".into(),
             failure: None,
             created_at: now,

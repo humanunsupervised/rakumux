@@ -150,6 +150,7 @@ struct LiveSession {
     /// last output (`TerminalView::choice`, `session_choose`).
     choice: Option<session_core::model::ChoicePrompt>,
     agent_model: Option<String>,
+    agent_reasoning: Option<String>,
 }
 
 impl LiveSession {
@@ -181,6 +182,7 @@ impl LiveSession {
             first_input: None,
             choice: None,
             agent_model: None,
+            agent_reasoning: None,
         }
     }
 }
@@ -3113,6 +3115,10 @@ impl Inner {
             .as_ref()
             .and_then(|d| d.agent.as_deref())
             .and_then(|agent| crate::agent_output::models::current(agent, &screen));
+        let reasoning = detection
+            .as_ref()
+            .and_then(|d| d.agent.as_deref())
+            .and_then(|agent| crate::agent_output::models::reasoning(agent, &screen));
         let choice = detection
             .as_ref()
             .and_then(|detection| self.choice_on(terminal, detection));
@@ -3135,7 +3141,11 @@ impl Inner {
         live.output_ms = now;
         live.choice = choice;
         if let Some(detection) = detection {
-            if model.is_some() || live.tracker.detected_agent() != detection.agent.as_deref() {
+            let new_agent = live.tracker.detected_agent() != detection.agent.as_deref();
+            if reasoning.is_some() || new_agent || model.is_some() && model != live.agent_model {
+                live.agent_reasoning = reasoning;
+            }
+            if model.is_some() || new_agent {
                 live.agent_model = model;
             }
             let process = info.as_ref().and_then(|info| info.foreground.as_ref());
@@ -3816,6 +3826,7 @@ impl Inner {
                             alternate_screen: info.alternate_screen,
                             choice: live.choice.clone(),
                             agent_model: live.agent_model.clone(),
+                            agent_reasoning: live.agent_reasoning.clone(),
                             questions: if record.private {
                                 Vec::new()
                             } else {

@@ -154,6 +154,7 @@ struct DaemonFeatures {
     /// taken only then.
     choices: bool,
     models: bool,
+    reasoning: bool,
     /// It runs heartbeats (capability `heartbeats`): they're uploaded, and
     /// actions on them taken, only then.
     heartbeats: bool,
@@ -180,6 +181,7 @@ impl DaemonFeatures {
                 .map(|(daemon, _)| has(CAPABILITY_ANSWER) && has(daemon)),
             choices: has(session_core::api::CAPABILITY_CHOOSE),
             models: has(session_core::api::CAPABILITY_SESSION_MODEL),
+            reasoning: has(session_core::api::CAPABILITY_SESSION_REASONING),
             heartbeats: has(CAPABILITY_HEARTBEATS),
             workspaces: has(session_core::api::CAPABILITY_WORKSPACES),
             workspaces_rename: has(session_core::api::CAPABILITY_WORKSPACES_RENAME),
@@ -313,7 +315,13 @@ enum Work<A, C> {
     Realtime(FeedJob<A, C>),
     /// Type a reply (its id) into a session while the program seen in its
     /// foreground is still there.
-    Submit(String, SessionId, String, Option<String>),
+    Submit(
+        String,
+        SessionId,
+        String,
+        Option<String>,
+        Option<session_core::model::SessionModel>,
+    ),
     /// Give a reply's answers (its id) to the question (its call) a session's
     /// agent asks in its own dialog.
     Answer(String, SessionId, String, Vec<QuestionAnswer>),
@@ -1032,6 +1040,7 @@ fn own<S, A, C>(
                 sessions.set_agent_answers(&daemon.agent_answers);
                 sessions.set_choices(daemon.choices);
                 sessions.set_capability("session_models", daemon.models);
+                sessions.set_capability("session_reasoning", daemon.models && daemon.reasoning);
                 sessions.set_heartbeats(daemon.heartbeats);
                 daemon_heartbeats = daemon.heartbeats;
                 sessions.set_workspaces(daemon.workspaces);
@@ -2064,8 +2073,9 @@ fn follow_replies<S, A, C>(
                 session,
                 text,
                 foreground,
+                model,
             }) => {
-                let _ = work.send(Work::Submit(reply, session, text, foreground));
+                let _ = work.send(Work::Submit(reply, session, text, foreground, model));
             }
             Some(ReplyWork::Answer {
                 reply,
@@ -2749,18 +2759,24 @@ where
                     }),
                 }
             }
-            Ok(Work::Submit(reply, session, text, foreground)) => {
+            Ok(Work::Submit(reply, session, text, foreground, model)) => {
                 // Never while its agent asks something: the Enter would
                 // answer it (a daemon without the check submits anyway, so
                 // replies go into an agent at work only when it has it:
                 // `ReplySync::connected`).
-                let result = api
-                    .submit_unless_blocked(
-                        &session,
-                        &text,
-                        crate::feed::TYPING_QUIET,
-                        foreground.as_deref(),
-                    )
+                // A selection is signed with this reply. Never submit the
+                // text if the daemon refused it or couldn't confirm it.
+                let result = model
+                    .as_ref()
+                    .map_or(Ok(()), |settings| api.set_model(&session, settings))
+                    .and_then(|()| {
+                        api.submit_unless_blocked(
+                            &session,
+                            &text,
+                            crate::feed::TYPING_QUIET,
+                            foreground.as_deref(),
+                        )
+                    })
                     .map_err(|error| error.code);
                 Message::ReplySubmitted(reply, result)
             }

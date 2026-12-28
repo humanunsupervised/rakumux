@@ -14,6 +14,17 @@ pub(super) struct Options {
     options: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     current: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning: Option<Reasoning>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+struct Reasoning {
+    options: Vec<String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    by_model: BTreeMap<String, Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    current: Option<String>,
 }
 
 impl Options {
@@ -30,6 +41,16 @@ impl Options {
         Some(Self {
             current,
             options: Vec::new(),
+            reasoning: Some(Reasoning {
+                options: Vec::new(),
+                by_model: BTreeMap::new(),
+                current: view
+                    .terminal
+                    .as_ref()
+                    .and_then(|terminal| terminal.agent_reasoning.as_ref())
+                    .filter(|value| SessionModel::levels(agent).contains(&value.as_str()))
+                    .cloned(),
+            }),
         })
     }
 }
@@ -101,14 +122,76 @@ fn names(agent: &str, cache: &Value) -> Vec<String> {
     names
 }
 
-pub(super) fn fill(list: &mut [SessionState]) {
+/// Only surface known levels. Model caches also contain prompts and provider
+/// metadata which are not model choices and must stay on the machine.
+fn levels(agent: &str, current: Option<&str>, data: &Value) -> Vec<String> {
+    let supported = SessionModel::levels(agent);
+    if agent == "codex" {
+        if let Some(rows) = data["models"]
+            .as_array()
+            .and_then(|rows| {
+                rows.iter().find(|row| {
+                    row["visibility"] == "list"
+                        && row["slug"]
+                            .as_str()
+                            .is_some_and(|slug| Some(slug) == current)
+                })
+            })
+            .and_then(|row| row["supported_reasoning_levels"].as_array())
+        {
+            return supported
+                .iter()
+                .copied()
+                .filter(|level| {
+                    rows.iter()
+                        .any(|row| row["effort"].as_str() == Some(*level))
+                })
+                .map(String::from)
+                .collect();
+        }
+        return ["low", "medium", "high", "xhigh"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+    }
+    if agent == "opencode" {
+        return ["default", "low", "medium", "high", "xhigh", "max"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+    }
+    supported.iter().copied().map(String::from).collect()
+}
+
+pub(super) fn fill(list: &mut [SessionState], reasoning: bool) {
     let mut catalogs = BTreeMap::new();
     for session in list {
         if let (Some(agent), Some(models)) = (session.agent, session.models.as_mut()) {
-            models.options = catalogs
-                .entry(agent)
-                .or_insert_with(|| names(agent, &cache(agent).unwrap_or_default()))
-                .clone();
+            let (options, by_model) = catalogs.entry(agent).or_insert_with(|| {
+                let data = cache(agent).unwrap_or_default();
+                let options = names(agent, &data);
+                // A different Codex model can offer different levels. Send
+                // only the listed models and their public effort names.
+                let mut by_model = BTreeMap::new();
+                if reasoning && agent == "codex" {
+                    for name in &options {
+                        by_model.insert(name.clone(), levels(agent, Some(name), &data));
+                    }
+                }
+                (options, by_model)
+            });
+            models.options.clone_from(options);
+            if !reasoning {
+                models.reasoning = None;
+            } else if let Some(picker) = &mut models.reasoning {
+                picker.options = models
+                    .current
+                    .as_ref()
+                    .and_then(|name| by_model.get(name))
+                    .cloned()
+                    .unwrap_or_else(|| levels(agent, None, &Value::Null));
+                picker.by_model.clone_from(by_model);
+            }
         }
     }
 }
@@ -117,6 +200,19 @@ pub(super) fn fill(list: &mut [SessionState]) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn reasoning_choices_follow_the_selected_model() {
+        let cache = json!({"models": [{"visibility":"list", "slug":"gpt-5",
+            "supported_reasoning_levels":[{"effort":"low"}, {"effort":"private"},
+            {"effort":"low"}, {"effort":"xhigh"}]}]});
+        assert_eq!(levels("codex", Some("gpt-5"), &cache), ["low", "xhigh"]);
+        assert_eq!(
+            levels("codex", None, &cache),
+            ["low", "medium", "high", "xhigh"]
+        );
+        assert!(levels("claude-code", None, &cache).contains(&"max".to_string()));
+    }
 
     #[test]
     fn only_listed_model_identifiers_and_unique_favorites_leave_the_machine() {

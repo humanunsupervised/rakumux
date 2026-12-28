@@ -50,7 +50,7 @@ use serde::{Deserialize, Serialize};
 
 use session_core::api::{AgentReply, ErrorCode};
 use session_core::ids::SessionId;
-use session_core::model::{Lifecycle, SessionStatus, SessionView};
+use session_core::model::{Lifecycle, SessionModel, SessionStatus, SessionView};
 
 use super::cache::{FeedReply, ReplyAttachment, ReplyFailure, ReplyStatus};
 use super::job::FeedResult;
@@ -243,6 +243,7 @@ pub(crate) enum ReplyWork {
         session: SessionId,
         text: String,
         foreground: Option<String>,
+        model: Option<SessionModel>,
     },
     /// Give `answers` to the question `call_id` that `session`'s agent asks in
     /// its own dialog (`session_answer`).
@@ -461,6 +462,7 @@ struct Pending {
     seq: u64,
     session_id: String,
     target: Target,
+    model: Option<SessionModel>,
     text: String,
     attachments: Vec<ReplyAttachment>,
     /// When this machine's TUI wrote it, on the owner's clock, until a read
@@ -475,6 +477,7 @@ impl Pending {
             session_id: reply.session_id.clone(),
             target: Target::Chat(reply.conversation_id.clone()),
             text: reply.text.clone(),
+            model: None,
             attachments: reply.attachments.clone(),
             written: None,
         }
@@ -494,6 +497,7 @@ impl Pending {
             session_id: message.session_id.clone(),
             target,
             text: message.text.clone(),
+            model: None,
             attachments: message.attachments.clone(),
             written: None,
         }
@@ -1119,11 +1123,24 @@ impl ReplySync {
             }
             let session = SessionId::from_string(reply.session_id.clone());
             let guarded = self.guarded;
-            let takes = |seen: &Seen| seen.takes_input(guarded);
+            // A model command must be recognised at the real idle prompt. A
+            // working Codex would take the next text as steering input.
+            let takes = |seen: &Seen| seen.takes_input(guarded && reply.model.is_none());
             let outcome = match self.sessions.get(&session) {
                 None => Err(ReplyFailure::SessionGone),
                 Some(seen) if !seen.live => Err(ReplyFailure::SessionGone),
                 Some(seen) if seen.private => Err(ReplyFailure::Private),
+                // Even a reply addressed directly to a session has a specific
+                // chat when it carries settings. A chat change is terminal,
+                // not a busy prompt to retry until the reply expires.
+                Some(seen)
+                    if reply
+                        .model
+                        .as_ref()
+                        .is_some_and(|model| model.conversation_id != seen.conversation) =>
+                {
+                    Err(ReplyFailure::ConversationChanged)
+                }
                 Some(seen) => match &reply.target {
                     // No agent there any more: not that chat.
                     Target::Chat(_) if seen.lifecycle == Lifecycle::None => {
@@ -1237,6 +1254,7 @@ impl ReplySync {
                     session,
                     text,
                     foreground,
+                    model: reply.model.clone(),
                 })
             }
             None => {
@@ -1828,8 +1846,11 @@ impl ReplySync {
             }
             let own = self.own.contains(id);
             match self.guard.borrow_mut().reply(id, signature, own, now_ms) {
-                Ok(hashes) => {
-                    self.hashes.insert(id.clone(), hashes);
+                Ok(verified) => {
+                    if let Some(pending) = self.pending.get_mut(id) {
+                        pending.model = verified.model;
+                    }
+                    self.hashes.insert(id.clone(), verified.hashes);
                 }
                 Err(refusal) => refused.push((id.clone(), refusal)),
             }

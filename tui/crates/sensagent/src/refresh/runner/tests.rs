@@ -34,6 +34,7 @@ fn the_daemons_features_are_read_again_at_each_resubscribe() {
             CAPABILITY_ANSWER,
             session_core::api::CAPABILITY_DELETE_EXITED,
             session_core::api::CAPABILITY_SESSION_MODEL,
+            session_core::api::CAPABILITY_SESSION_REASONING,
             session_core::api::CAPABILITY_ANSWER_GROK,
             session_core::api::CAPABILITY_ANSWER_KIMI,
         ]);
@@ -54,6 +55,7 @@ fn the_daemons_features_are_read_again_at_each_resubscribe() {
             agent_answers: [false; 6],
             choices: false,
             models: false,
+            reasoning: false,
             heartbeats: false,
             workspaces: false,
             workspaces_rename: false,
@@ -71,6 +73,7 @@ fn the_daemons_features_are_read_again_at_each_resubscribe() {
             agent_answers: [false, false, false, true, true, false],
             choices: false,
             models: true,
+            reasoning: true,
             heartbeats: false,
             workspaces: false,
             workspaces_rename: false,

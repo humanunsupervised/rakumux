@@ -113,4 +113,19 @@ test("a model selection binds an agent and conversation, separate from pins and 
   assert.equal(upload({ options: ["gpt-5"], current: "gpt-5" }), true);
   assert.equal(upload({ options: ["gpt-5", "gpt-5"] }), false);
   assert.equal(upload({ options: ["/bad"] }), false);
+  const effort = { agent: "codex", conversation_id: "chat", reasoning: "high" };
+  assert.equal(valid({ model: effort, signed }), true);
+  assert.equal(valid({ model: { ...effort, name: "gpt-5" }, signed }), true);
+  for (const next of [{ reasoning: "high\n" }, { reasoning: "default" }, { reasoning: undefined },
+    { agent: "claude-code", reasoning: "ultra" }, { agent: "opencode", reasoning: "persistent" }]) {
+    assert.equal(valid({ model: { ...effort, ...next }, signed }), false);
+  }
+  const supports = (options) => upload({ options: ["gpt-5"], reasoning: { options, current: "low" } });
+  assert.equal(supports(["low", "high"]), true);
+  assert.equal(supports(["low", "low"]), false);
+  assert.equal(supports(["low", "bad"]), false);
+  const perModel = (by_model) => upload({ options: ["gpt-5"], reasoning: { options: ["low"], by_model } });
+  assert.equal(perModel({ "gpt-5": ["low", "xhigh"] }), true);
+  assert.equal(perModel({ "gpt-5": ["unknown"] }), false);
+  assert.equal(perModel({ "/bad": ["high"] }), false);
 });

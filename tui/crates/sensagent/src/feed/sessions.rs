@@ -414,6 +414,7 @@ pub(crate) struct SessionSync {
     /// options.
     choices: bool,
     models: bool,
+    reasoning: bool,
     /// The cloud's last answer said it takes heartbeats.
     heartbeats: bool,
     /// The cloud's last answer said it takes which run each session a run
@@ -468,6 +469,7 @@ impl SessionSync {
             output: false,
             choices: false,
             models: false,
+            reasoning: false,
             heartbeats: false,
             run_sessions: false,
             signed_commands: false,
@@ -512,6 +514,7 @@ impl SessionSync {
         self.output = false;
         self.choices = false;
         self.models = false;
+        self.reasoning = false;
         self.heartbeats = false;
         self.run_sessions = false;
         self.workspaces_accepted = false;
@@ -783,7 +786,10 @@ impl SessionSync {
         let workspaces = workspaces.as_deref();
         // Only read agent catalogs for an upload, once per running agent.
         let mut upload = list.clone();
-        models::fill(&mut upload);
+        models::fill(
+            &mut upload,
+            self.reasoning && capabilities.contains(&"session_reasoning"),
+        );
         let mut request = wire::signed_sessions_upload(
             &self.machine,
             &upload,
@@ -855,6 +861,7 @@ impl SessionSync {
                 self.output = stored.output;
                 self.choices = stored.choices;
                 self.models = stored.models;
+                self.reasoning = stored.reasoning;
                 self.heartbeats = stored.heartbeats;
                 self.run_sessions = stored.run_sessions;
                 let newly = stored.signed_commands && !self.signed_commands;

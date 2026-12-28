@@ -93,7 +93,7 @@ impl WireAsk {
             && self.workspace.as_deref().is_none_or(is_name);
         let target = match (self.model, self.pinned, self.workspace) {
             (Some(model), None, None)
-                if SessionModel::valid_name(&model.agent, &model.name)
+                if model.valid_change()
                     && model
                         .conversation_id
                         .as_deref()

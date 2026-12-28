@@ -548,19 +548,25 @@
       "maxLength": 64,
       "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9 ._+-]*[A-Za-z0-9._+-])?$"
     },
+    "reasoningLevel": {
+      "enum": ["default", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
+    },
     "sessionModel": {
       "description": "A model for one running agent in exactly the chat the user saw. Null identifies a session without a conversation yet.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["agent", "name", "conversation_id"],
+      "required": ["agent", "conversation_id"],
+      "anyOf": [{ "properties": { "name": {} }, "required": ["name"] }, { "properties": { "reasoning": {} }, "required": ["reasoning"] }],
       "properties": {
         "agent": { "enum": ["codex", "claude-code", "opencode"] },
         "name": { "$ref": "#/$defs/modelName" },
+        "reasoning": { "$ref": "#/$defs/reasoningLevel" },
         "conversation_id": { "anyOf": [{ "$ref": "#/$defs/conversationId" }, { "type": "null" }] }
       },
       "allOf": [
-        { "if": { "properties": { "agent": { "const": "claude-code" } } }, "then": { "properties": { "name": { "enum": ["opus", "sonnet", "haiku", "fable"] } } } },
-        { "if": { "properties": { "agent": { "const": "codex" } } }, "then": { "properties": { "name": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$" } } } }
+        { "if": { "properties": { "agent": { "const": "claude-code" } } }, "then": { "properties": { "name": { "enum": ["opus", "sonnet", "haiku", "fable"] }, "reasoning": { "enum": ["low", "medium", "high", "xhigh", "max"] } } } },
+        { "if": { "properties": { "agent": { "const": "codex" } } }, "then": { "properties": { "name": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$" }, "reasoning": { "not": { "const": "default" } } } } },
+        { "if": { "properties": { "agent": { "const": "opencode" } } }, "then": { "properties": { "reasoning": { "not": { "enum": ["ultra", "persistent"] } } } } }
       ]
     },
     "sessionModels": {
@@ -570,7 +576,21 @@
       "required": ["options"],
       "properties": {
         "options": { "type": "array", "items": { "$ref": "#/$defs/modelName" }, "uniqueItems": true, "maxItems": 20 },
-        "current": { "$ref": "#/$defs/modelName" }
+        "current": { "$ref": "#/$defs/modelName" },
+        "reasoning": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["options"],
+          "properties": {
+            "options": { "type": "array", "items": { "$ref": "#/$defs/reasoningLevel" }, "uniqueItems": true, "maxItems": 10 },
+            "current": { "$ref": "#/$defs/reasoningLevel" },
+            "by_model": {
+              "type": "object", "maxProperties": 20,
+              "propertyNames": { "$ref": "#/$defs/modelName" },
+              "additionalProperties": { "type": "array", "items": { "$ref": "#/$defs/reasoningLevel" }, "uniqueItems": true, "maxItems": 10 }
+            }
+          }
+        }
       }
     },
     "sessionState": {

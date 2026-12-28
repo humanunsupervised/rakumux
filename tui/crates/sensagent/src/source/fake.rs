@@ -60,6 +60,7 @@ pub(crate) fn live_view(id: &SessionId, folder: &str, pid: u32) -> SessionView {
             alternate_screen: false,
             choice: None,
             agent_model: None,
+            agent_reasoning: None,
             questions: Vec::new(),
         }),
         pinned: false,

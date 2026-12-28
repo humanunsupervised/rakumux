@@ -418,7 +418,10 @@ fn a_replys_files_are_signed_by_name_and_hash() {
             false,
             NOW
         ),
-        Ok(vec![hash.clone()])
+        Ok(VerifiedReply {
+            hashes: vec![hash.clone()],
+            model: None
+        })
     );
     assert_eq!(
         guard.reply(
@@ -446,7 +449,7 @@ fn a_replys_files_are_signed_by_name_and_hash() {
     );
     assert_eq!(
         guard.reply(REQUEST, &reply_signature(None, &[]), true, NOW),
-        Ok(Vec::new()),
+        Ok(VerifiedReply::default()),
         "written in this machine's TUI"
     );
     // With no device paired too: only this machine's own TUI goes unsigned.
@@ -457,7 +460,7 @@ fn a_replys_files_are_signed_by_name_and_hash() {
     );
     assert_eq!(
         unpaired.reply(REQUEST, &reply_signature(None, &[]), true, NOW),
-        Ok(Vec::new())
+        Ok(VerifiedReply::default())
     );
 }
 
@@ -485,7 +488,10 @@ fn the_log_keeps_what_became_of_each_signed_command_once() {
     let reply_signed = device.sign(&reply, SIGNER_ORIGIN);
     let mut signature = reply_signature(Some(reply_signed), &[]);
     signature.fields[2] = ("text", json!("a secret plan"));
-    assert_eq!(guard.reply(SESSION, &signature, false, NOW), Ok(Vec::new()));
+    assert_eq!(
+        guard.reply(SESSION, &signature, false, NOW),
+        Ok(VerifiedReply::default())
+    );
     assert_eq!(
         guard.reply(REQUEST, &reply_signature(None, &[]), false, NOW),
         Err(Refusal::Unsigned)
@@ -497,7 +503,7 @@ fn the_log_keeps_what_became_of_each_signed_command_once() {
             true,
             NOW
         ),
-        Ok(Vec::new()),
+        Ok(VerifiedReply::default()),
         "this machine's own reply isn't a signed command"
     );
 
@@ -588,7 +594,7 @@ fn a_browser_or_app_keys_signature_holds() {
         let id = command["id"].as_str().unwrap();
         assert_eq!(
             guard.reply(id, &signature, false, at),
-            Ok(Vec::new()),
+            Ok(VerifiedReply::default()),
             "{}",
             case["case"]
         );
@@ -601,4 +607,44 @@ fn a_browser_or_app_keys_signature_holds() {
             case["case"]
         );
     }
+}
+
+#[test]
+fn only_an_explicit_model_reply_can_request_real_settings() {
+    let device = Device::new(KeyFormat::P256);
+    let mut guard = guard_with(&[&device]).for_machine(MACHINE);
+    let settings =
+        json!({"agent":"codex","name":"gpt-5","reasoning":"high","conversation_id":"one"});
+    let make = |kind: &str, model: serde_json::Value| {
+        let command = json!({
+            "v":1,"kind":kind,"machine":MACHINE,"id":REQUEST,"at":NOW,"expires":NOW+60_000,
+            "session":SESSION,"entry":REQUEST,"text":"look at these","model":model,
+        });
+        reply_signature(Some(device.sign(&command, SIGNER_ORIGIN)), &[])
+    };
+    let signed = make("reply_with_model", settings.clone());
+    let verified = guard.reply(REQUEST, &signed, false, NOW).unwrap();
+    assert_eq!(serde_json::to_value(verified.model).unwrap(), settings);
+    for bad in [
+        make("reply", settings.clone()),
+        make(
+            "reply_with_model",
+            json!({"agent":"codex","reasoning":"high\\nexit","conversation_id":null}),
+        ),
+        make(
+            "reply_with_model",
+            json!({"agent":"codex","reasoning":"low"}),
+        ),
+    ] {
+        assert_eq!(
+            guard.reply(REQUEST, &bad, false, NOW),
+            Err(Refusal::BadSignature)
+        );
+    }
+    let mut changed = signed;
+    changed.fields[2].1 = json!("different text");
+    assert_eq!(
+        guard.reply(REQUEST, &changed, false, NOW),
+        Err(Refusal::BadSignature)
+    );
 }

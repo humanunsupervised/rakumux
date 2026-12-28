@@ -929,6 +929,7 @@ mod tests {
                 alternate_screen: true,
                 choice: None,
                 agent_model: None,
+                agent_reasoning: None,
                 questions: Vec::new(),
             }),
             pinned: true,

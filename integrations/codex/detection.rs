@@ -1,6 +1,12 @@
 //! Codex CLI composer, approval overlays, status and title.
 use super::*;
 
+/// Codex uses a double chevron at Ultra effort and a single one otherwise.
+pub(crate) fn composer_input(line: &str) -> Option<&str> {
+    let rest = line.strip_prefix(['›', '»'])?;
+    (rest.is_empty() || rest.starts_with(' ')).then(|| rest.trim())
+}
+
 pub(super) const PROFILE: Profile = Profile {
     label: "codex",
     names: &["codex"],
@@ -32,7 +38,7 @@ pub(super) const PROFILE: Profile = Profile {
     ],
     idle: &[marker(
         Region::Bottom(8),
-        Test::Line(|line| line == "›" || line.starts_with("› ")),
+        Test::Line(|line| composer_input(line).is_some()),
     )],
     quiet: Lifecycle::Unknown,
     output_means_working: false,
@@ -47,7 +53,7 @@ pub(super) fn async_composer(view: &ScreenView<'_>) -> bool {
         line.trim().ends_with("shift+← to answer")
             && footer[at + 1..].iter().any(|line| {
                 let line = line.trim();
-                line == "›" || line.starts_with("› ")
+                composer_input(line).is_some()
             })
     })
 }

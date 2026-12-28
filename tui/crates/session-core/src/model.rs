@@ -470,6 +470,9 @@ pub struct TerminalView {
     /// The model shown by the running coding agent, when identifiable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_model: Option<String>,
+    /// Current reasoning level reported by the foreground agent, if shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_reasoning: Option<String>,
     /// Unanswered questions in this terminal's current agent conversation.
     /// A Codex question may still be open while its agent works.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -482,11 +485,48 @@ pub struct TerminalView {
 #[serde(deny_unknown_fields)]
 pub struct SessionModel {
     pub agent: String,
+    /// Omit the name to adjust reasoning without reselecting a model.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning: Option<String>,
     pub conversation_id: Option<String>,
 }
 
 impl SessionModel {
+    /// A model, an effort level, or both for this prompt.
+    pub fn valid_change(&self) -> bool {
+        match self.reasoning.as_deref() {
+            None => Self::valid_name(&self.agent, &self.name),
+            Some(level) => {
+                Self::levels(&self.agent).contains(&level)
+                    && (self.name.is_empty() || Self::valid_name(&self.agent, &self.name))
+            }
+        }
+    }
+
+    /// Known effort identifiers. The running agent makes the final choice.
+    pub fn levels(agent: &str) -> &'static [&'static str] {
+        match agent {
+            "codex" => &[
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+                "ultra",
+                "persistent",
+            ],
+            "claude-code" => &["low", "medium", "high", "xhigh", "max"],
+            "opencode" => &[
+                "default", "none", "minimal", "low", "medium", "high", "xhigh", "max",
+            ],
+            _ => &[],
+        }
+    }
+
     /// The same small vocabulary on both sides of the daemon boundary.
     pub fn valid_name(agent: &str, name: &str) -> bool {
         if agent == "claude-code" {

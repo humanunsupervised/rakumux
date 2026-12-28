@@ -163,6 +163,7 @@ fn a_reply_written_here_is_typed_reported_and_answered() {
             reply: "01K8A1".into(),
             session: SessionId::from_string("S"),
             text: "Now add a test.".into(),
+            model: None,
             foreground: Some("synthetic-agent".into()),
         })
     );
@@ -208,6 +209,7 @@ fn a_reply_to_github_copilot_is_typed_while_it_runs_and_confirmed_by_its_prompt(
                 reply: "01K8A1".into(),
                 session: SessionId::from_string("S"),
                 text: "Now add a test.".into(),
+                model: None,
                 foreground: Some(foreground.into()),
             })
         );
@@ -650,6 +652,7 @@ fn a_session_message_waits_for_an_agent_then_goes_into_whatever_chat_it_shows() 
             reply: "01K8A2".into(),
             session: SessionId::from_string("S"),
             text: "Start on the parser.".into(),
+            model: None,
             foreground: Some("synthetic-agent".into()),
         })
     );
@@ -690,6 +693,7 @@ fn a_session_message_written_here_is_typed_once_read_when_its_agent_waits() {
             reply: "01K8A4".into(),
             session: SessionId::from_string("S"),
             text: "Start on the parser.".into(),
+            model: None,
             foreground: Some("synthetic-agent".into()),
         })
     );
@@ -1835,6 +1839,7 @@ fn a_reply_goes_into_an_agent_that_takes_input_during_a_turn_while_it_works() {
                 reply: "01K8A1".into(),
                 session: SessionId::from_string("S"),
                 text: "Now add a test.".into(),
+                model: None,
                 foreground: Some("synthetic-agent".into()),
             }),
             "{agent}"
@@ -3316,4 +3321,34 @@ fn reads_after_a_failure_wait_their_backoff_or_up_to_half_again_never_less() {
         assert!(!backoff.ready(now + Duration::from_secs(10)));
         assert!(backoff.ready(now + Duration::from_millis(12_500)));
     });
+}
+
+#[test]
+fn a_model_reply_waits_in_order_even_when_codex_could_take_mid_turn_input() {
+    let mut replies = on(&[running("codex", Lifecycle::Working)]);
+    assert_eq!(read_after(replies.next_work(NOW)), 0);
+    replies.request_done(
+        true,
+        read(vec![
+            reply("01K8A1", 4, Some("studio")),
+            reply("01K8A2", 5, Some("studio")),
+        ]),
+        NOW,
+    );
+    let settings = SessionModel {
+        agent: "codex".into(),
+        name: "gpt-5".into(),
+        reasoning: Some("high".into()),
+        conversation_id: Some(CHAT.into()),
+    };
+    replies.pending.get_mut("01K8A1").unwrap().model = Some(settings.clone());
+    assert_eq!(replies.next_work(NOW), None);
+    replies.observe(&running("codex", Lifecycle::Blocked));
+    assert_eq!(replies.next_work(NOW), None);
+    replies.observe(&running("codex", Lifecycle::Done));
+    assert!(
+        matches!(replies.next_work(NOW), Some(ReplyWork::Submit { reply, model: Some(m), .. })
+        if reply == "01K8A1" && m == settings)
+    );
+    assert_eq!(replies.next_work(NOW), None);
 }

@@ -266,6 +266,14 @@ pub struct Expected<'a> {
     pub fields: Vec<(&'a str, serde_json::Value)>,
 }
 
+/// Delivery instructions taken only from the verified command. A model
+/// selection travels with its own prompt through the normal reply queue.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct VerifiedReply {
+    pub hashes: Vec<String>,
+    pub model: Option<session_core::model::SessionModel>,
+}
+
 /// A reply's (or session message's) signature as read, with what the
 /// command must say: the reply's `session`, `entry`, `text`, `answer` and
 /// `choice` as they came (never as cleaned for typing), and its files' names.
@@ -409,7 +417,7 @@ impl Guard {
         signature: &ReplySignature,
         own: bool,
         now_ms: i64,
-    ) -> Result<Vec<String>, Refusal> {
+    ) -> Result<VerifiedReply, Refusal> {
         let result = self.reply_checked(id, signature, own, now_ms);
         let signed = signature.signature.as_ref().ok().and_then(Option::as_ref);
         let session = signature
@@ -430,10 +438,10 @@ impl Guard {
         signature: &ReplySignature,
         own: bool,
         now_ms: i64,
-    ) -> Result<Vec<String>, Refusal> {
+    ) -> Result<VerifiedReply, Refusal> {
         let signed = match &signature.signature {
             Err(()) => return Err(Refusal::BadSignature),
-            Ok(None) if own => return Ok(Vec::new()),
+            Ok(None) if own => return Ok(VerifiedReply::default()),
             Ok(None) => return Err(Refusal::Unsigned),
             Ok(Some(signed)) => signed,
         };
@@ -463,10 +471,35 @@ impl Guard {
                 return Err(Refusal::BadSignature);
             };
             self.first_prompt(signed, session, text, now_ms)?;
-            return Ok(Vec::new());
+            return Ok(VerifiedReply::default());
         }
+        // Older services reject this distinct kind instead of typing the
+        // message with their current model. Answers never change settings.
+        let selected =
+            command.get("kind").and_then(serde_json::Value::as_str) == Some("reply_with_model");
+        let model = if selected {
+            if !field("answer").is_null() || !field("choice").is_null() {
+                return Err(Refusal::BadSignature);
+            }
+            let raw = command.get("model").ok_or(Refusal::BadSignature)?;
+            let choice: session_core::model::SessionModel =
+                serde_json::from_value(raw.clone()).map_err(|_| Refusal::BadSignature)?;
+            if !choice.valid_change() || raw.get("conversation_id").is_none() {
+                return Err(Refusal::BadSignature);
+            }
+            Some(choice)
+        } else {
+            if command.contains_key("model") {
+                return Err(Refusal::BadSignature);
+            }
+            None
+        };
         let expected = Expected {
-            kind: "reply",
+            kind: if selected {
+                "reply_with_model"
+            } else {
+                "reply"
+            },
             id,
             fields: signature.fields.clone(),
         };
@@ -500,7 +533,7 @@ impl Guard {
         }
         let hashes = files.iter().map(|(_, hash)| (*hash).to_owned()).collect();
         self.devices.touch(&signed.device.clone(), now_ms);
-        Ok(hashes)
+        Ok(VerifiedReply { hashes, model })
     }
 
     /// Whether `expected`, asked of this machine with `signature`, may be

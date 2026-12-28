@@ -349,6 +349,16 @@ conformance tests, not an HTTP server, database or local runtime.
   conversation_id or null). The request uses the same queue and reports, without
   `pinned` or `workspace`. The machine checks the foreground agent, conversation and
   empty composer and only reports success after the agent confirms the change.
+  When both ends support `session_reasoning`, `models.reasoning` lists the available
+  levels and optionally the current one. The optional `by_model` maps listed model
+  names to their levels so the picker can update before Send. A `sessionModel` can name a model, a
+  reasoning level, or both. A paired device can sign `reply_with_model` with the
+  normal reply fields plus `model`, a `sessionModel` bound to that conversation.
+  The selected settings stay in the signed command. The machine holds the message
+  in order until its agent is idle, checks the settings and the agent's confirmation,
+  then submits the text. A refused change fails the reply without typing its text.
+  Older machines refuse the unfamiliar command. Question and choice answers always
+  use the ordinary reply command.
   A machine that also says `workspaces.edit` renames and deletes its workspaces asked on
   rakumux.com: the cloud stores one request per machine that has a workspace of that name
   (`workspaceChange`, `pending`, under an id the page made for each), and the machine's replies
