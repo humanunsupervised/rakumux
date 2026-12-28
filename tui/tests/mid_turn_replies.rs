@@ -577,6 +577,73 @@ fn requests_from_rakumux_com_are_read_while_titles_and_uploads_are_slow() {
     daemon.stop();
 }
 
+/// A signed model change reaches the real terminal, is never typed into
+/// another conversation, and publishes only the verified selection.
+#[test]
+fn signed_session_model_changes_are_scoped_and_confirmed() {
+    let world = World::new();
+    world.cloud.state().accepts = vec!["workspaces", "session_models"];
+    let mut daemon = world.start_daemon();
+    let client = world.client();
+    let path = world.stand_in.join("codex");
+    std::fs::write(&path, r#"#!/bin/bash
+printf '› Ask Codex to do anything\n GPT-5 low · ~\n'
+line=""
+while IFS= read -rsn1 key; do
+    if [[ -n "$key" ]]; then
+        line+="$key"
+        printf '\e[2J\e[H› %s\n GPT-5 low · ~\n' "$line"
+        continue
+    fi
+    printf '%s\n' "$line" >> commands
+    if [[ "$line" == "/model gpt-5-mini" ]]; then
+        printf '• Model changed to gpt-5-mini low for this session only\n› Ask Codex to do anything\n GPT-5-mini low · ~\n'
+    fi
+done
+"#).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let session = world.start_program(&client, "codex".into(), &[path.to_str().unwrap()]);
+    let mut service = world.start_service(1);
+    let lists = |name: &str| {
+        let state = world.cloud.state();
+        state.says("session_models")
+            && state
+                .sessions
+                .as_ref()
+                .is_some_and(|list| list["sessions"][0]["models"]["current"] == name)
+    };
+    world.wait("Codex model", || lists("gpt-5"));
+    let ask = |chat: Value| {
+        world.cloud.ask_model(
+            MACHINE,
+            session.id.as_str(),
+            json!({"agent":"codex","name":"gpt-5-mini","conversation_id":chat}),
+        )
+    };
+    let reported = |id: &str, status: &str| {
+        world
+            .cloud
+            .state()
+            .move_reports
+            .iter()
+            .any(|r| r["id"] == id && r["status"] == status)
+    };
+    let stale = ask(json!("older-chat"));
+    world.wait("refusal of an old chat", || reported(&stale, "failed"));
+    assert!(!world.work.join("commands").exists());
+    let requested = ask(Value::Null);
+    world.wait("model switch", || {
+        reported(&requested, "moved") && lists("gpt-5-mini")
+    });
+    assert_eq!(
+        std::fs::read_to_string(world.work.join("commands")).unwrap(),
+        "/model gpt-5-mini\n"
+    );
+    service.stop();
+    let _ = client.shutdown();
+    daemon.stop();
+}
+
 /// Workspaces on rakumux.com: once the cloud takes them, the session list
 /// names every workspace (an empty one too) and each session's; a signed move
 /// from rakumux.com puts a session in the workspace of that name (made on the

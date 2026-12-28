@@ -467,10 +467,44 @@ pub struct TerminalView {
     /// prompts for permission and its plan to approve. Absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub choice: Option<ChoicePrompt>,
+    /// The model shown by the running coding agent, when identifiable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_model: Option<String>,
     /// Unanswered questions in this terminal's current agent conversation.
     /// A Codex question may still be open while its agent works.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub questions: Vec<QuestionPreview>,
+}
+
+/// A session-only model change. The user selects an identifier, never
+/// terminal input. The target includes the agent and the current chat.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionModel {
+    pub agent: String,
+    pub name: String,
+    pub conversation_id: Option<String>,
+}
+
+impl SessionModel {
+    /// The same small vocabulary on both sides of the daemon boundary.
+    pub fn valid_name(agent: &str, name: &str) -> bool {
+        if agent == "claude-code" {
+            return matches!(name, "opus" | "sonnet" | "haiku" | "fable");
+        }
+        matches!(agent, "codex" | "opencode")
+            && name.len() <= 64
+            && name
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_alphanumeric)
+            && !name.ends_with(' ')
+            && name.bytes().all(|ch| {
+                ch.is_ascii_alphanumeric()
+                    || matches!(ch, b'.' | b'_' | b'-')
+                    || agent == "opencode" && matches!(ch, b' ' | b'+')
+            })
+    }
 }
 
 /// Enough to identify and display one pending item, without tool inputs,

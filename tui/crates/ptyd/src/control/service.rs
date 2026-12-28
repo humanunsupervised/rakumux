@@ -53,6 +53,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 mod heartbeats;
+mod models;
 mod workspaces;
 
 /// At most one `Activity` event per session per this interval.
@@ -148,6 +149,7 @@ struct LiveSession {
     /// The prompt with numbered options its agent's screen showed at its
     /// last output (`TerminalView::choice`, `session_choose`).
     choice: Option<session_core::model::ChoicePrompt>,
+    agent_model: Option<String>,
 }
 
 impl LiveSession {
@@ -178,6 +180,7 @@ impl LiveSession {
             questions: Default::default(),
             first_input: None,
             choice: None,
+            agent_model: None,
         }
     }
 }
@@ -798,6 +801,7 @@ impl Inner {
                 option,
                 quiet_ms.map(Duration::from_millis),
             ),
+            Request::SessionSetModel { id, model } => self.set_model(caller, &id, model),
             Request::SessionTouch { id } => self.touch(caller, &id),
             Request::SessionTurn { id } => self.turn(caller, &id),
             Request::SessionTranscript {
@@ -3104,7 +3108,11 @@ impl Inner {
     }
 
     fn on_output(&self, terminal: TerminalId, session_id: &SessionId) {
-        let detection = self.detect(terminal);
+        let (detection, screen) = detect_screen(&*self.host, self.detector, terminal);
+        let model = detection
+            .as_ref()
+            .and_then(|d| d.agent.as_deref())
+            .and_then(|agent| crate::agent_output::models::current(agent, &screen));
         let choice = detection
             .as_ref()
             .and_then(|detection| self.choice_on(terminal, detection));
@@ -3127,6 +3135,9 @@ impl Inner {
         live.output_ms = now;
         live.choice = choice;
         if let Some(detection) = detection {
+            if model.is_some() || live.tracker.detected_agent() != detection.agent.as_deref() {
+                live.agent_model = model;
+            }
             let process = info.as_ref().and_then(|info| info.foreground.as_ref());
             let changed_agent = live.working_directory.as_ref().is_some_and(|context| {
                 detection.agent.as_deref() != Some(context.agent.as_str())
@@ -3804,6 +3815,7 @@ impl Inner {
                             controlled: info.controlled,
                             alternate_screen: info.alternate_screen,
                             choice: live.choice.clone(),
+                            agent_model: live.agent_model.clone(),
                             questions: if record.private {
                                 Vec::new()
                             } else {
@@ -4650,7 +4662,17 @@ fn detect_on(
     detector: Detector,
     terminal: TerminalId,
 ) -> Option<Detection> {
-    let info = host.info(terminal)?;
+    detect_screen(host, detector, terminal).0
+}
+
+fn detect_screen(
+    host: &dyn TerminalHost,
+    detector: Detector,
+    terminal: TerminalId,
+) -> (Option<Detection>, String) {
+    let Some(info) = host.info(terminal) else {
+        return (None, String::new());
+    };
     let screen = host
         .read(terminal, ReadSource::Visible, None, TextFormat::Text)
         .map(|r| r.text)
@@ -4658,13 +4680,14 @@ fn detect_on(
     let ms_since_output = info
         .last_output_ms
         .map(|at| u64::try_from(now_ms().saturating_sub(at)).unwrap_or(0));
-    Some(detector(&DetectInput {
+    let detection = detector(&DetectInput {
         screen: &screen,
         foreground: info.foreground.as_ref(),
         alternate_screen: info.alternate_screen,
         title: &info.title,
         ms_since_output,
-    }))
+    });
+    (Some(detection), screen)
 }
 
 /// `detection` names an agent whose screen has a prompt to show

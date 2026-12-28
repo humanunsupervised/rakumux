@@ -74,6 +74,8 @@ mod droid;
 mod grok;
 #[path = "kimi/output.rs"]
 mod kimi;
+#[path = "models.rs"]
+pub(crate) mod models;
 #[path = "open-code/output.rs"]
 mod opencode;
 #[path = "pi/output.rs"]

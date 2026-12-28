@@ -1,4 +1,4 @@
-//! Workspace moves and pin changes from rakumux.com (`contracts/feed/`, `sessionMove`).
+//! Workspace moves, model changes and pin changes from rakumux.com (`contracts/feed/`, `sessionMove`).
 //! While the account's feed is on, the replies read brings requests for
 //! this machine. Its list advertises `workspaces` for moves and also
 //! `pin_sessions` for pin changes. The status service asks the daemon
@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use session_core::api::ErrorCode;
 use session_core::client::SessionApi;
 use session_core::ids::SessionId;
-use session_core::model::SessionView;
+use session_core::model::{SessionModel, SessionView};
 
 use super::new_sessions::kept::Kept;
 use super::new_sessions::listed_here;
@@ -38,6 +38,7 @@ pub(crate) const PIN_SESSIONS: &str = "pin_sessions";
 pub(crate) enum MoveTarget {
     Workspace(Option<String>),
     Pinned(bool),
+    Model(SessionModel),
 }
 /// The most requests one read carries (contract).
 const MAX_ASKED: usize = 20;
@@ -69,6 +70,7 @@ struct WireAsk {
     #[serde(default)]
     workspace: Option<String>,
     pinned: Option<bool>,
+    model: Option<SessionModel>,
     status: String,
     #[serde(default)]
     signed: Option<serde_json::Value>,
@@ -89,10 +91,19 @@ impl WireAsk {
             && crate::feed::is_entry_id(&self.id)
             && crate::feed::is_entry_id(&self.session)
             && self.workspace.as_deref().is_none_or(is_name);
-        let target = match (self.pinned, self.workspace) {
-            (Some(_), Some(_)) => return None,
-            (Some(pinned), None) => MoveTarget::Pinned(pinned),
-            (None, workspace) => MoveTarget::Workspace(workspace),
+        let target = match (self.model, self.pinned, self.workspace) {
+            (Some(model), None, None)
+                if SessionModel::valid_name(&model.agent, &model.name)
+                    && model
+                        .conversation_id
+                        .as_deref()
+                        .is_none_or(wire::conversation_id) =>
+            {
+                MoveTarget::Model(model)
+            }
+            (None, Some(pinned), None) => MoveTarget::Pinned(pinned),
+            (None, None, workspace) => MoveTarget::Workspace(workspace),
+            _ => return None,
         };
         valid.then(|| MoveAsk {
             id: self.id,
@@ -326,6 +337,9 @@ impl SessionMoveSync {
                     MoveTarget::Workspace(name) => {
                         ("move_session", ("workspace", serde_json::json!(name)))
                     }
+                    MoveTarget::Model(model) => {
+                        ("set_session_model", ("model", serde_json::json!(model)))
+                    }
                     MoveTarget::Pinned(value) => {
                         ("pin_session", ("pinned", serde_json::Value::Bool(*value)))
                     }
@@ -438,6 +452,9 @@ pub(crate) fn carry_out(
     placement: MoveTarget,
 ) -> Result<(), ErrorCode> {
     let workspace = match placement {
+        MoveTarget::Model(model) => {
+            return api.set_model(session, &model).map_err(|error| error.code)
+        }
         MoveTarget::Pinned(pinned) => {
             return api
                 .pin(session, pinned)
@@ -562,6 +579,42 @@ mod tests {
             refused(run(Some("Launch"), serde_json::Value::Null)),
             "unsigned"
         );
+    }
+
+    #[test]
+    fn model_changes_bind_the_chat_and_never_become_moves_or_input() {
+        let model = json!({"agent":"codex","conversation_id":"chat-1","name":"gpt-5"});
+        let signature = crate::signing::testing::signed_json(
+            "set_session_model",
+            REQUEST,
+            json!({"session": SESSION, "model":model}),
+        );
+        let mut rows = row(None, signature);
+        rows[0]["model"] = model;
+        let work = |rows| {
+            let mut state = sync(true, None);
+            state.read(true, asks(Some(rows)));
+            state.next_work(NOW)
+        };
+        assert!(matches!(
+            work(rows.clone()),
+            Some(MoveWork::Move {
+                target: MoveTarget::Model(_),
+                ..
+            })
+        ));
+        for field in ["name", "agent", "conversation_id"] {
+            let mut changed = rows.clone();
+            changed[0]["model"][field] = json!("opencode");
+            assert_eq!(report_of(work(changed))["failure"], "bad_signature");
+        }
+        for name in ["", "--help", "gpt-5\nwhoami", "gpt-5;id", "gpt-5 /bye"] {
+            let mut changed = rows.clone();
+            changed[0]["model"]["name"] = json!(name);
+            assert!(asks(Some(changed)).is_empty());
+        }
+        rows[0]["pinned"] = json!(false);
+        assert!(asks(Some(rows)).is_empty());
     }
 
     #[test]

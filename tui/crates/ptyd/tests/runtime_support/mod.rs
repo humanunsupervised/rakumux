@@ -234,6 +234,7 @@ impl FakeControl {
                 controlled: i.controlled,
                 alternate_screen: i.alternate_screen,
                 choice: None,
+                agent_model: None,
                 questions: Vec::new(),
             }),
             machine: None,

@@ -20,6 +20,7 @@ use session_core::model::{Lifecycle, ScopeRoot, SessionPlace, SessionStatus, Ses
 use session_core::workspace::Workspace;
 
 use super::wire::{self, FeedFailure, FeedRequest};
+mod models;
 
 /// The shortest time between two uploads of a changing list.
 const SETTLE: Duration = Duration::from_secs(3);
@@ -71,6 +72,8 @@ pub(crate) struct SessionState {
     /// The prompt with numbered options its agent shows while it asks.
     #[serde(skip_serializing_if = "Option::is_none")]
     choice: Option<ChoiceState>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    models: Option<models::Options>,
     /// The heartbeat this session is a run of.
     #[serde(skip_serializing_if = "Option::is_none")]
     heartbeat: Option<HeartbeatRef>,
@@ -306,6 +309,9 @@ impl SessionState {
             } else {
                 None
             },
+            models: agent
+                .filter(|_| status == "live" && view.lifecycle != Lifecycle::Blocked)
+                .and_then(|agent| models::Options::for_session(agent, view)),
             choice: if status == "live" && view.lifecycle == Lifecycle::Blocked {
                 view.terminal
                     .as_ref()
@@ -407,6 +413,7 @@ pub(crate) struct SessionSync {
     /// The cloud's last answer said it takes agents' prompts with numbered
     /// options.
     choices: bool,
+    models: bool,
     /// The cloud's last answer said it takes heartbeats.
     heartbeats: bool,
     /// The cloud's last answer said it takes which run each session a run
@@ -460,6 +467,7 @@ impl SessionSync {
             subagents: false,
             output: false,
             choices: false,
+            models: false,
             heartbeats: false,
             run_sessions: false,
             signed_commands: false,
@@ -503,6 +511,7 @@ impl SessionSync {
         self.subagents = false;
         self.output = false;
         self.choices = false;
+        self.models = false;
         self.heartbeats = false;
         self.run_sessions = false;
         self.workspaces_accepted = false;
@@ -729,6 +738,11 @@ impl SessionSync {
         if !self.choices || !self.capabilities.contains(&wire::CHOICE_ANSWERS) {
             without_choices(&mut list);
         }
+        if !self.models || !self.capabilities.contains(&"session_models") {
+            for session in &mut list {
+                session.models = None;
+            }
+        }
         if !self.heartbeats {
             for session in &mut list {
                 session.heartbeat = None;
@@ -767,9 +781,12 @@ impl SessionSync {
         let signing = self.signing.as_ref().filter(|_| self.signed_commands);
         let workspaces = self.names_workspaces().then(|| self.workspace_names());
         let workspaces = workspaces.as_deref();
+        // Only read agent catalogs for an upload, once per running agent.
+        let mut upload = list.clone();
+        models::fill(&mut upload);
         let mut request = wire::signed_sessions_upload(
             &self.machine,
-            &list,
+            &upload,
             wall_ms,
             capabilities,
             self.version.as_deref(),
@@ -784,6 +801,9 @@ impl SessionSync {
             without_places(&mut smaller);
             without_output(&mut smaller);
             without_choices(&mut smaller);
+            for session in &mut smaller {
+                session.models = None;
+            }
             request = wire::signed_sessions_upload(
                 &self.machine,
                 &smaller,
@@ -834,6 +854,7 @@ impl SessionSync {
                 self.subagents = stored.subagents;
                 self.output = stored.output;
                 self.choices = stored.choices;
+                self.models = stored.models;
                 self.heartbeats = stored.heartbeats;
                 self.run_sessions = stored.run_sessions;
                 let newly = stored.signed_commands && !self.signed_commands;

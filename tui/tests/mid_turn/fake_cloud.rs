@@ -163,6 +163,15 @@ fn sign_read(phone: &Phone, machine: &str, files: &HashMap<String, Vec<u8>>, rea
             return;
         };
         for row in rows.iter_mut().filter(|row| row.get("signed").is_none()) {
+            if list == "session_moves" && row.get("model").is_some() {
+                row["signed"] = phone.sign(
+                    "set_session_model",
+                    machine,
+                    row["id"].as_str().unwrap(),
+                    json!({"session": row["session"], "model": row["model"]}),
+                );
+                continue;
+            }
             if list == "session_moves" && row.get("pinned").is_some() {
                 row["signed"] = phone.sign(
                     "pin_session",
@@ -534,6 +543,17 @@ impl FakeCloud {
             asked["signed"] = Value::Null;
         }
         self.state().moves.push(asked);
+        id
+    }
+
+    #[allow(dead_code)]
+    pub fn ask_model(&self, machine: &str, session: &str, model: Value) -> String {
+        let id = ulid();
+        let at = now_ms();
+        self.state()
+            .moves
+            .push(json!({"id": id, "machine": machine, "session": session,
+            "model": model, "status": "pending", "created_at": at, "status_at": at}));
         id
     }
 

@@ -42,6 +42,7 @@ fn stored(places: bool) -> wire::SessionsStored {
         subagents: false,
         output: false,
         choices: false,
+        models: false,
         heartbeats: false,
         run_sessions: false,
         signed_commands: false,
@@ -115,6 +116,7 @@ fn the_list_says_what_the_tuis_status_and_folders_tabs_group_by() {
         Ok(wire::SessionsStored {
             output: true,
             choices: false,
+            models: false,
             heartbeats: false,
             run_sessions: false,
             signed_commands: false,
@@ -215,6 +217,7 @@ fn rakumux_com_says_how_many_it_holds() {
             subagents: false,
             output: false,
             choices: false,
+            models: false,
             heartbeats: false,
             run_sessions: false,
             signed_commands: false,
@@ -233,6 +236,7 @@ fn rakumux_com_says_how_many_it_holds() {
             subagents: false,
             output: false,
             choices: false,
+            models: false,
             heartbeats: false,
             run_sessions: false,
             signed_commands: false,
@@ -251,6 +255,7 @@ fn rakumux_com_says_how_many_it_holds() {
             subagents: true,
             output: false,
             choices: false,
+            models: false,
             heartbeats: false,
             run_sessions: false,
             signed_commands: false,
@@ -269,6 +274,7 @@ fn rakumux_com_says_how_many_it_holds() {
             subagents: true,
             output: true,
             choices: false,
+            models: false,
             heartbeats: false,
             run_sessions: false,
             signed_commands: false,
@@ -860,4 +866,32 @@ fn sessions_a_run_started_belong_to_it_once_rakumux_com_takes_them() {
     assert!(by_id(&upload, started.id.as_str())
         .get("heartbeat_run")
         .is_none());
+}
+
+#[test]
+fn model_information_requires_support_at_both_ends_and_never_overlaps_a_choice() {
+    let mut session = agent(view("01K89ZQ4D2F6H8J0K2M4N6P8R0"));
+    session.lifecycle = Lifecycle::Idle;
+    session.terminal.as_mut().unwrap().agent_model = Some("haiku".into());
+    let mut sessions = on(&[session.clone()]);
+    sessions.set_capability("session_models", true);
+    let first = body(sessions.next_request(NOW, WALL));
+    assert!(first["sessions"][0].get("models").is_none());
+    sessions.done(
+        true,
+        Ok(wire::SessionsStored {
+            models: true,
+            ..stored(false)
+        }),
+        NOW,
+    );
+    let next = body(sessions.next_request(NOW + SETTLE, WALL));
+    assert_eq!(next["sessions"][0]["models"]["current"], "haiku");
+    assert_eq!(next["sessions"][0]["models"]["options"][0], "opus");
+    sessions.set_capability("session_models", false);
+    assert!(sessions.list()[0].models.is_none());
+    sessions.set_capability("session_models", true);
+    session.lifecycle = Lifecycle::Blocked;
+    sessions.observe(&session);
+    assert!(sessions.list()[0].models.is_none());
 }

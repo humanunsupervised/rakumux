@@ -49,6 +49,7 @@ pub(crate) enum Op {
     Submit,
     Answer,
     Choose,
+    SetModel,
     Touch,
     Pin,
     Bind,
@@ -97,6 +98,7 @@ impl Op {
             Op::Submit => "session.submit",
             Op::Answer => "session.answer",
             Op::Choose => "session.choose",
+            Op::SetModel => "session.model",
             Op::Touch => "session.touch",
             Op::Pin => "session.pin",
             Op::Bind => "session.bind",
@@ -142,6 +144,7 @@ impl Op {
                 | Op::Submit
                 | Op::Answer
                 | Op::Choose
+                | Op::SetModel
                 | Op::Touch
                 | Op::Pin
                 | Op::Bind
@@ -221,6 +224,7 @@ pub(crate) fn authorize(
             op,
             "answering an agent's question is for user clients",
         )),
+        Op::SetModel => Err(denied(op, "changing the agent model is for user clients")),
         Op::Choose => Err(denied(
             op,
             "answering an agent's prompt is for user clients",
@@ -267,7 +271,7 @@ mod tests {
         }
     }
 
-    const ALL: [Op; 42] = [
+    const ALL: [Op; 43] = [
         Op::TerminalOpen,
         Op::TerminalAttach,
         Op::Get,
@@ -288,6 +292,7 @@ mod tests {
         Op::Submit,
         Op::Answer,
         Op::Choose,
+        Op::SetModel,
         Op::Touch,
         Op::Pin,
         Op::Bind,

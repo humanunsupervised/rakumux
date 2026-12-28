@@ -234,6 +234,11 @@ pub trait SessionApi: Send + Sync {
         let _ = (id, key, option, quiet);
         Err(unsupported("picking an option of an agent's prompt"))
     }
+    /// Switch the model of the current coding agent (user only, session.model).
+    fn set_model(&self, id: &SessionId, model: &crate::model::SessionModel) -> Result<()> {
+        let _ = (id, model);
+        Err(unsupported("changing an agent's model"))
+    }
     fn touch(&self, id: &SessionId) -> Result<()>;
     fn status(&self) -> Result<DaemonStatusInfo>;
     fn shutdown(&self) -> Result<()>;
@@ -1058,6 +1063,13 @@ impl SessionApi for Client {
             key: key.to_owned(),
             option,
             quiet_ms: Some(u64::try_from(quiet.as_millis()).unwrap_or(u64::MAX)),
+        })
+    }
+
+    fn set_model(&self, id: &SessionId, model: &crate::model::SessionModel) -> Result<()> {
+        self.expect_ok(&Request::SessionSetModel {
+            id: id.clone(),
+            model: model.clone(),
         })
     }
 
@@ -2190,6 +2202,7 @@ mod tests {
                 | Request::SessionSubmit { .. }
                 | Request::SessionAnswer { .. }
                 | Request::SessionChoose { .. }
+                | Request::SessionSetModel { .. }
                 | Request::SessionTouch { .. } => Response::Ok,
                 Request::SessionRevive(revive) => Response::Session {
                     session: named(revive.id.as_str(), "revived"),

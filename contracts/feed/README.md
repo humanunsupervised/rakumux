@@ -342,6 +342,13 @@ conformance tests, not an HTTP server, database or local runtime.
   `pinned` (true or false) and omits `workspace`. The device signs `pin_session`
   for the session id and desired flag. The machine sets that flag through the daemon,
   preserving the workspace, and its next session list reflects the change.
+  A machine advertising `session_models` can switch an idle Codex, Claude Code or
+  OpenCode session to a different model. Once the cloud accepts `session_models`, the
+  session list can carry `models` with up to 20 names and the current selection when
+  known. The device signs `set_session_model` with `session` and `model` (agent, name,
+  conversation_id or null). The request uses the same queue and reports, without
+  `pinned` or `workspace`. The machine checks the foreground agent, conversation and
+  empty composer and only reports success after the agent confirms the change.
   A machine that also says `workspaces.edit` renames and deletes its workspaces asked on
   rakumux.com: the cloud stores one request per machine that has a workspace of that name
   (`workspaceChange`, `pending`, under an id the page made for each), and the machine's replies

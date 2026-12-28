@@ -153,6 +153,7 @@ struct DaemonFeatures {
     /// options (capability `session.choose`): picks from rakumux.com are
     /// taken only then.
     choices: bool,
+    models: bool,
     /// It runs heartbeats (capability `heartbeats`): they're uploaded, and
     /// actions on them taken, only then.
     heartbeats: bool,
@@ -178,6 +179,7 @@ impl DaemonFeatures {
             agent_answers: crate::feed::AGENT_ANSWERS
                 .map(|(daemon, _)| has(CAPABILITY_ANSWER) && has(daemon)),
             choices: has(session_core::api::CAPABILITY_CHOOSE),
+            models: has(session_core::api::CAPABILITY_SESSION_MODEL),
             heartbeats: has(CAPABILITY_HEARTBEATS),
             workspaces: has(session_core::api::CAPABILITY_WORKSPACES),
             workspaces_rename: has(session_core::api::CAPABILITY_WORKSPACES_RENAME),
@@ -1029,6 +1031,7 @@ fn own<S, A, C>(
                 sessions.set_answers(daemon.answers);
                 sessions.set_agent_answers(&daemon.agent_answers);
                 sessions.set_choices(daemon.choices);
+                sessions.set_capability("session_models", daemon.models);
                 sessions.set_heartbeats(daemon.heartbeats);
                 daemon_heartbeats = daemon.heartbeats;
                 sessions.set_workspaces(daemon.workspaces);

@@ -260,6 +260,12 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         quiet_ms: Option<u64>,
     },
+    /// User only. Change the model of an idle foreground agent in the
+    /// specified conversation, confirming the result on its screen.
+    SessionSetModel {
+        id: SessionId,
+        model: crate::model::SessionModel,
+    },
     /// Mark a session as just used (list ordering, `done` → `idle`).
     SessionTouch {
         id: SessionId,
@@ -873,6 +879,8 @@ pub const CAPABILITY_ANSWER: &str = "session.answer";
 /// options read from an agent's screen (Claude Code's prompts for
 /// permission and its plan to approve), and picking one.
 pub const CAPABILITY_CHOOSE: &str = "session.choose";
+/// Guarded session-only model selection and TerminalView::agent_model.
+pub const CAPABILITY_SESSION_MODEL: &str = "session.model";
 /// `session_answer` answers GitHub Copilot's `ask_user` form.
 pub const CAPABILITY_ANSWER_COPILOT: &str = "session.answer.copilot";
 /// `session_answer` answers Droid's `AskUser` questionnaire.

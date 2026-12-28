@@ -928,6 +928,7 @@ mod tests {
                 controlled: false,
                 alternate_screen: true,
                 choice: None,
+                agent_model: None,
                 questions: Vec::new(),
             }),
             pinned: true,

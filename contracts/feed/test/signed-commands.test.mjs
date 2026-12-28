@@ -93,3 +93,24 @@ test("a machine that takes only signed commands says so, and pause is signed", (
     assert.equal(validators.heartbeatActionStatus({ version: 1, id: deletion.id, machine: "studio", status: "failed", failure }), true, failure);
   }
 });
+
+test("a model selection binds an agent and conversation, separate from pins and workspaces", () => {
+  const model = { agent: "codex", name: "gpt-5", conversation_id: null };
+  const signed = { ...phone, command: b64(JSON.stringify({ kind: "set_session_model", session: deletion.session, model })) };
+  const valid = (extra) => validators.sessionMove({ version: 1, session_move: { ...deletion, ...extra } });
+  assert.equal(valid({ model, signed }), true);
+  assert.equal(valid({ model }), false);
+  assert.equal(valid({ model, signed, pinned: false }), false);
+  assert.equal(valid({ model, signed, workspace: "Launch" }), false);
+  for (const bad of [{ name: "a\nls" }, { name: "-h" }, { name: "b c" }, { agent: "shell" },
+    { agent: "claude-code", name: "invalid" }, { conversation_id: "" }, { command: "/model" }]) {
+    assert.equal(valid({ model: { ...model, ...bad }, signed }), false);
+  }
+  const session = { id: deletion.session, name: "Demo", agent: "codex", lifecycle: "idle",
+    status: "live", pinned: false, last_active_at: deletion.created_at };
+  const upload = (models) => validators.sessionsUpload({ version: 1, machine: "studio", at: deletion.created_at,
+    capabilities: ["session_models"], sessions: [{ ...session, models }] });
+  assert.equal(upload({ options: ["gpt-5"], current: "gpt-5" }), true);
+  assert.equal(upload({ options: ["gpt-5", "gpt-5"] }), false);
+  assert.equal(upload({ options: ["/bad"] }), false);
+});
