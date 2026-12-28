@@ -15,7 +15,7 @@ info:
     (`remote_urls` only while a remote listener runs). A file whose `pid` no
     longer exists is stale.
 
-    **Authentication.** Every route except `GET /v1/health` needs
+    **Authentication.** On the two general listeners every route except `GET /v1/health` needs
     `Authorization: Bearer <token>`. On the loopback listener the token is
     api.json's; requests whose `Host` is not a loopback name (`127.0.0.1`,
     `localhost`, `[::1]`, any port) and requests carrying an `Origin` or
@@ -574,6 +574,31 @@ paths:
         "409": { $ref: "#/components/responses/NotLive" }
         "426": { $ref: "#/components/responses/UpgradeRequired" }
         "503": { $ref: "#/components/responses/DaemonUnavailable" }
+  /v1/terminal:
+    get:
+      tags: [streams]
+      operationId: phoneTerminal
+      summary: Attach a paired phone to a live session through Tailscale Serve.
+      description: |
+        Available only on the dedicated loopback listener configured by
+        `rakumux remote terminal on`, behind a private Tailscale Serve HTTPS proxy.
+        The WebSocket upgrade grants no session access. The first server message
+        is `{"type":"challenge","nonce":"…"}`. Within 45 seconds, send one text
+        message with `device` (paired P-256 key id), `session` and `signature`
+        (base64url, unpadded DER ECDSA P-256 with SHA-256). Sign the UTF-8 lines
+        `rakumux-terminal-v1`, the configured `host:port`, this machine's id,
+        session id and nonce, separated by LF with no trailing newline.
+        Failure closes the socket with an `error` event whose `code` is
+        `unauthorized` or `unavailable`. Success starts the same stream as
+        `attachSession` in observer mode. Only local, live, non-private sessions
+        are available. Each connection requires a new challenge and signature.
+      security: []
+      responses:
+        "101":
+          description: A WebSocket waiting for a signed challenge response.
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "426": { $ref: "#/components/responses/UpgradeRequired" }
   /v1/daemon:
     get:
       tags: [streams]

@@ -105,6 +105,11 @@ pub async fn serve(
         .iter()
         .map(|listener| listener.local_addr().map(remote::url))
         .collect::<io::Result<Vec<_>>>()?;
+    let phone = crate::phone::Endpoint::load(&options.layout);
+    let phone_listener = phone
+        .as_ref()
+        .map(|p| bind((Ipv4Addr::LOCALHOST, p.port).into()))
+        .transpose()?;
     let token = Token::generate();
     let info = ApiInfo {
         url: format!("http://{address}"),
@@ -115,6 +120,7 @@ pub async fn serve(
     };
     let (stop, stopped) = watch::channel(false);
     let state = Arc::new(AppState {
+        phone,
         token,
         remote_token,
         pool: DaemonPool::new(DaemonConfig {
@@ -131,6 +137,14 @@ pub async fn serve(
         &state,
         stopped.clone(),
     )?];
+    if let Some(listener) = phone_listener {
+        servers.push(http_server(
+            listener,
+            Listener::Phone,
+            &state,
+            stopped.clone(),
+        )?);
+    }
     for listener in remote_listeners {
         servers.push(http_server(
             listener,

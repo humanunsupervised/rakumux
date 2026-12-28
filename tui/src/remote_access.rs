@@ -70,6 +70,7 @@ pub fn disable(layout: &Layout, ptyd_path: Option<&Path>) -> Result<bool, String
         return Ok(false);
     };
     config.enabled = false;
+    config.terminal = None;
     save(&config, layout)?;
     if stop_api(layout)? {
         start_api(layout, ptyd_path)?;
@@ -367,7 +368,12 @@ fn process_name(_pid: u32) -> Option<String> {
 /// the background (so remote access comes back after a reboot once
 /// Rakumux is opened). Never blocks and never fails the TUI.
 pub fn autostart(layout: &Layout, ptyd_path: Option<PathBuf>) {
-    if !is_enabled(layout) || running_api(layout).is_some() {
+    if !load(layout)
+        .ok()
+        .flatten()
+        .is_some_and(|c| c.enabled || c.terminal.is_some())
+        || running_api(layout).is_some()
+    {
         return;
     }
     let _ = std::thread::Builder::new()

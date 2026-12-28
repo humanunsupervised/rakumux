@@ -319,6 +319,7 @@ impl PairingSync {
                 .list()
                 .iter()
                 .map(|device| wire::ListedDevice {
+                    terminal_address: None,
                     key_id: device.key_id.clone(),
                     format: device.format,
                     name: device.name.clone(),

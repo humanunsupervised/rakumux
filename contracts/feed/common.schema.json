@@ -1390,7 +1390,16 @@
       "properties": {
         "key_id": { "type": "string", "$ref": "#/$defs/base64url", "minLength": 1, "maxLength": 683 },
         "format": { "$ref": "#/$defs/keyFormat" },
-        "name": { "$ref": "#/$defs/deviceName" }
+        "name": { "$ref": "#/$defs/deviceName" },
+        "terminal_address": {
+          "description": "Only on a paired phone (p256), for a cloud accepting phone_terminal and a machine that opted in. The private Tailscale Serve authority for wss /v1/terminal. No path, token or credentials.",
+          "type": "string",
+          "maxLength": 140,
+          "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?[.][a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?[.]ts[.]net:[1-9][0-9]{0,4}$"
+        }
+      },
+      "dependentSchemas": {
+        "terminal_address": { "properties": { "format": { "const": "p256" } } }
       }
     },
     "pairingId": {

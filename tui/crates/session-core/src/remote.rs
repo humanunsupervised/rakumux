@@ -31,6 +31,33 @@ pub const TOKEN_LEN: usize = 26;
 /// RFC 4648 base32, lowercase.
 const ALPHABET: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
 
+/// A paired phone can open one live terminal at a time via Tailscale Serve.
+/// The API binds only the loopback port. This is independent of the remote
+/// bearer token and never enables the general remote listener.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PhoneTerminal {
+    pub host: String,
+    pub port: u16,
+}
+
+impl PhoneTerminal {
+    /// A DNS name and port, never a URL, path, credentials or arbitrary proxy.
+    pub fn authority(&self) -> Option<String> {
+        let host = self.host.strip_suffix(".ts.net")?;
+        let (node, network) = host.split_once('.')?;
+        let label = |part: &str| {
+            (1..=63).contains(&part.len())
+                && !part.starts_with('-')
+                && !part.ends_with('-')
+                && part
+                    .bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+        };
+        (label(node) && label(network) && self.port > 0)
+            .then(|| format!("{}:{}", self.host, self.port))
+    }
+}
+
 /// Contents of `remote.json`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RemoteConfig {
@@ -45,6 +72,9 @@ pub struct RemoteConfig {
     /// `ADDR:PORT` to bind instead of the Tailscale addresses.
     #[serde(default)]
     pub listen: Vec<String>,
+    /// Optional loopback-only WebSocket for paired phones via Tailscale Serve.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<PhoneTerminal>,
 }
 
 fn default_port() -> u16 {
@@ -58,6 +88,7 @@ impl std::fmt::Debug for RemoteConfig {
             .field("port", &self.port)
             .field("token", &"…")
             .field("listen", &self.listen)
+            .field("terminal", &self.terminal)
             .finish()
     }
 }
@@ -70,6 +101,7 @@ impl RemoteConfig {
             port: DEFAULT_PORT,
             token: generate_token()?,
             listen: Vec::new(),
+            terminal: None,
         })
     }
 
@@ -196,6 +228,36 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn phone_terminal_takes_only_a_tailscale_https_name_and_port() {
+        let addr = |host: &str, port| {
+            super::PhoneTerminal {
+                host: host.into(),
+                port,
+            }
+            .authority()
+        };
+        assert_eq!(
+            addr("dev-1.network.ts.net", 7338).as_deref(),
+            Some("dev-1.network.ts.net:7338")
+        );
+        assert!(addr("dev.network.ts.net", 0).is_none());
+        for bad in [
+            "dev",
+            "a.ts.net",
+            "a.b.ts.net.evil.org",
+            "-x.b.ts.net",
+            "d.a-.ts.net",
+            "a@b.c.ts.net",
+            "https://a.b.ts.net",
+            "a.b.c.ts.net",
+            "a..ts.net",
+            "a.b.ts.net/path",
+        ] {
+            assert!(addr(bad, 7338).is_none(), "{bad}");
+        }
+    }
+
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 

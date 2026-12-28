@@ -596,6 +596,11 @@ pub enum DaemonCommand {
 
 #[derive(Subcommand, Debug, PartialEq)]
 pub enum RemoteCommand {
+    /// Allow paired phones to attach directly to a session through Tailscale Serve
+    Terminal {
+        #[command(subcommand)]
+        action: TerminalAccess,
+    },
     /// Turn remote access on (it stays on) and print the URL, the token and
     /// a link that fills them in on the phone
     On {
@@ -620,6 +625,18 @@ pub enum RemoteCommand {
         #[arg(long)]
         rotate: bool,
     },
+}
+
+#[derive(Subcommand, Debug, PartialEq)]
+pub enum TerminalAccess {
+    /// Listen on loopback and tell paired phones the Tailscale Serve address
+    On {
+        /// HTTPS port on Tailscale and HTTP port on 127.0.0.1
+        #[arg(long, default_value_t = 7338, value_parser = clap::value_parser!(u16).range(1..))]
+        port: u16,
+    },
+    /// Stop the phone terminal listener and detach its clients
+    Off,
 }
 
 #[derive(Subcommand, Debug, PartialEq)]

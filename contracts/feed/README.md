@@ -402,6 +402,13 @@ conformance tests, not an HTTP server, database or local runtime.
   over an hour before or ahead of its clock (`expired`): each kind's failure has these four. Pages and the app never write a
   command unsigned: the cloud refuses one written without `signed` (403 `forbidden`), except a
   reply a machine writes (`from`) to one of its own sessions.
+- **Phone terminals.** Once `sessions-stored` accepts `phone_terminal`, a machine that enabled
+  `rakumux remote terminal on` can name its Tailscale Serve address as `terminal_address`
+  on its paired P-256 phones. The address is a hostname and port such as
+  `studio.example.ts.net:7338`. It has no credential. The account's session list passes it to
+  the phone. The phone opens a separate WebSocket directly to that machine and signs a fresh
+  challenge for the session there. The feed never carries terminal frames, input or this signature.
+  See [the direct terminal protocol](../../api/README.md#paired-phone-terminal).
 - **Pairing:** a device is paired at the machine. The machine shows a one-time code
   (`ABCD-EFGH-JKMN`: Crockford base32, 60 bits, good five minutes, one try) and the signer
   site's link `https://rakumux-sign.com/pair#CODE` (also as a QR code, which the phone app

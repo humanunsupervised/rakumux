@@ -402,6 +402,9 @@ struct SessionsUpload<'a> {
 /// (`pairedDevice`): never its public key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct ListedDevice {
+    /// Only P-256 phones on machines that opted in, for a cloud that accepts it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub terminal_address: Option<String>,
     pub key_id: String,
     pub format: crate::signing::KeyFormat,
     pub name: String,
@@ -497,6 +500,7 @@ pub(crate) struct SessionsStored {
     /// It takes this machine's id and paired devices (`accepts` has
     /// `signed_commands`).
     pub signed_commands: bool,
+    pub phone_terminal: bool,
     /// It takes this machine's workspaces and each session's (`accepts`
     /// has `workspaces`).
     pub workspaces: bool,
@@ -526,6 +530,7 @@ pub(crate) fn sessions_stored(reply: &FeedHttpReply) -> Result<SessionsStored, F
             .any(|name| name == "session_reasoning"),
         heartbeats: stored.accepts.iter().any(|name| name == "heartbeats"),
         run_sessions: stored.accepts.iter().any(|name| name == "run_sessions"),
+        phone_terminal: stored.accepts.iter().any(|name| name == "phone_terminal"),
         signed_commands: stored.accepts.iter().any(|name| name == "signed_commands"),
         workspaces: stored.accepts.iter().any(|name| name == "workspaces"),
     })

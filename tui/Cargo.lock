@@ -1291,6 +1291,7 @@ dependencies = [
  "hyper",
  "libc",
  "rakumux-session-core",
+ "ring",
  "serde",
  "serde_json",
  "tempfile",

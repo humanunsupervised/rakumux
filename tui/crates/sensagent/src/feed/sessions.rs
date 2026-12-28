@@ -423,6 +423,8 @@ pub(crate) struct SessionSync {
     /// The cloud's last answer said it takes this machine's id and paired
     /// devices.
     signed_commands: bool,
+    phone_terminal: bool,
+    terminal_layout: Option<session_core::paths::Layout>,
     /// The cloud's last answer said it takes workspaces.
     workspaces_accepted: bool,
     /// The daemon's workspaces, oldest first, as last read.
@@ -473,6 +475,8 @@ impl SessionSync {
             heartbeats: false,
             run_sessions: false,
             signed_commands: false,
+            phone_terminal: false,
+            terminal_layout: None,
             workspaces_accepted: false,
             workspaces: Vec::new(),
             signing: None,
@@ -492,6 +496,38 @@ impl SessionSync {
     pub fn with_version(mut self, version: Option<String>) -> Self {
         self.version = version;
         self
+    }
+
+    /// Check for a local opt-in when an upload is due, including after the
+    /// user turns it on or off without restarting the account service.
+    pub fn with_terminal_layout(mut self, layout: Option<session_core::paths::Layout>) -> Self {
+        self.terminal_layout = layout;
+        self
+    }
+
+    fn listed_signing(&self) -> Option<wire::ListedSigning> {
+        let mut signing = self
+            .signing
+            .as_ref()
+            .filter(|_| self.signed_commands)?
+            .clone();
+        if self.phone_terminal {
+            let address = self
+                .terminal_layout
+                .as_ref()
+                .and_then(|layout| {
+                    session_core::remote::RemoteConfig::load(layout)
+                        .ok()
+                        .flatten()
+                })
+                .and_then(|config| config.terminal?.authority());
+            for device in &mut signing.devices {
+                if device.format == crate::signing::KeyFormat::P256 {
+                    device.terminal_address.clone_from(&address);
+                }
+            }
+        }
+        Some(signing)
     }
 
     /// Also say `capability` with every upload (what this machine handles).
@@ -515,6 +551,7 @@ impl SessionSync {
         self.choices = false;
         self.models = false;
         self.reasoning = false;
+        self.phone_terminal = false;
         self.heartbeats = false;
         self.run_sessions = false;
         self.workspaces_accepted = false;
@@ -781,7 +818,8 @@ impl SessionSync {
             return None;
         }
         let capabilities = &self.capabilities;
-        let signing = self.signing.as_ref().filter(|_| self.signed_commands);
+        let signing = self.listed_signing();
+        let signing = signing.as_ref();
         let workspaces = self.names_workspaces().then(|| self.workspace_names());
         let workspaces = workspaces.as_deref();
         // Only read agent catalogs for an upload, once per running agent.
@@ -866,6 +904,7 @@ impl SessionSync {
                 self.run_sessions = stored.run_sessions;
                 let newly = stored.signed_commands && !self.signed_commands;
                 self.signed_commands = stored.signed_commands;
+                self.phone_terminal = stored.phone_terminal;
                 // Said again with its workspaces once the cloud takes them.
                 let workspaces = stored.workspaces && !self.workspaces_accepted;
                 self.workspaces_accepted = stored.workspaces;

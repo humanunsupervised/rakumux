@@ -58,8 +58,29 @@ const MAX_CLIENT_MESSAGE: usize = 1024 * 1024;
 /// Longest close reason a WebSocket close frame carries.
 const MAX_CLOSE_REASON: usize = 123;
 
-type Socket = WebSocketStream<Upgraded>;
+pub(crate) type Socket = WebSocketStream<Upgraded>;
 type Sink = SplitSink<Socket, Message>;
+
+/// Only the dedicated loopback listener. Upgrade first to obtain proof of
+/// possession on this socket before ever opening a daemon stream.
+pub(crate) fn phone(
+    state: &Arc<AppState>,
+    request: &mut Request<Body>,
+) -> Result<Response<Body>, HttpError> {
+    let endpoint = state
+        .phone
+        .clone()
+        .ok_or_else(|| HttpError::not_found("no phone terminal"))?;
+    let accept = handshake(request.headers())?;
+    let shared = state.clone();
+    spawn_stream(
+        state,
+        "phone",
+        move |socket, shutdown| crate::phone::connect(shared, endpoint, socket, shutdown),
+        hyper::upgrade::on(request),
+    );
+    Ok(switching_protocols(&accept))
+}
 
 /// `GET /v1/sessions/{id}/attach`.
 pub async fn attach(
@@ -414,7 +435,11 @@ fn write_daemon(mut writer: UnixStream, inputs: std::sync::mpsc::Receiver<Vec<u8
 
 // ---------------------------------------------------------------- attach
 
-async fn run_attach(socket: Socket, stream: AttachStream, mut shutdown: watch::Receiver<bool>) {
+pub(crate) async fn run_attach(
+    socket: Socket,
+    stream: AttachStream,
+    mut shutdown: watch::Receiver<bool>,
+) {
     let (mut sink, mut source) = socket.split();
     let sender = stream.sender();
     let first = AttachMessage::attached(stream.attached.clone());

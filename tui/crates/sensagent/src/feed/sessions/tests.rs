@@ -47,6 +47,7 @@ fn stored(places: bool) -> wire::SessionsStored {
         heartbeats: false,
         run_sessions: false,
         signed_commands: false,
+        phone_terminal: false,
         workspaces: false,
     }
 }
@@ -122,6 +123,7 @@ fn the_list_says_what_the_tuis_status_and_folders_tabs_group_by() {
             heartbeats: false,
             run_sessions: false,
             signed_commands: false,
+            phone_terminal: false,
             ..stored(false)
         }),
         NOW,
@@ -224,6 +226,7 @@ fn rakumux_com_says_how_many_it_holds() {
             heartbeats: false,
             run_sessions: false,
             signed_commands: false,
+            phone_terminal: false,
             workspaces: false,
         })
     );
@@ -244,6 +247,7 @@ fn rakumux_com_says_how_many_it_holds() {
             heartbeats: false,
             run_sessions: false,
             signed_commands: false,
+            phone_terminal: false,
             workspaces: false,
         })
     );
@@ -264,6 +268,7 @@ fn rakumux_com_says_how_many_it_holds() {
             heartbeats: false,
             run_sessions: false,
             signed_commands: false,
+            phone_terminal: false,
             workspaces: false,
         })
     );
@@ -284,6 +289,7 @@ fn rakumux_com_says_how_many_it_holds() {
             heartbeats: false,
             run_sessions: false,
             signed_commands: false,
+            phone_terminal: false,
             workspaces: false,
         })
     );
@@ -900,4 +906,59 @@ fn model_information_requires_support_at_both_ends_and_never_overlaps_a_choice()
     session.lifecycle = Lifecycle::Blocked;
     sessions.observe(&session);
     assert!(sessions.list()[0].models.is_none());
+}
+
+#[test]
+fn only_opted_in_paired_phones_on_a_compatible_cloud_get_the_terminal_address() {
+    use crate::signing::KeyFormat;
+    use session_core::remote::{PhoneTerminal, RemoteConfig};
+    let home = tempfile::tempdir().unwrap();
+    let layout = session_core::paths::Layout::with_home(home.path().to_owned());
+    let mut config = RemoteConfig::new().unwrap();
+    config.terminal = Some(PhoneTerminal {
+        host: "studio.example.ts.net".into(),
+        port: 7338,
+    });
+    config.save(&layout).unwrap();
+    let mut sessions =
+        on(&[view("01K89ZQ4D2F6H8J0K2M4N6P8R0")]).with_terminal_layout(Some(layout.clone()));
+    let device = |name: &str, format| wire::ListedDevice {
+        key_id: name.into(),
+        name: name.into(),
+        format,
+        terminal_address: None,
+    };
+    sessions.set_signing(wire::ListedSigning {
+        machine_id: SessionId::generate().to_string(),
+        devices: vec![
+            device("phone", KeyFormat::P256),
+            device("browser", KeyFormat::Webauthn),
+        ],
+    });
+    let initial = body(sessions.next_request(NOW, WALL));
+    assert!(initial.get("paired_devices").is_none());
+    let accepts = |phone_terminal| {
+        Ok(wire::SessionsStored {
+            signed_commands: true,
+            phone_terminal,
+            ..stored(false)
+        })
+    };
+    sessions.done(true, accepts(false), NOW);
+    let next = body(sessions.next_request(NOW + SETTLE, WALL));
+    assert!(next["paired_devices"][0].get("terminal_address").is_none());
+    sessions.done(true, accepts(true), NOW + SETTLE);
+    let later = NOW + Duration::from_secs(70);
+    let with = body(sessions.next_request(later, WALL));
+    assert_eq!(
+        with["paired_devices"][0]["terminal_address"],
+        "studio.example.ts.net:7338"
+    );
+    assert!(with["paired_devices"][1].get("terminal_address").is_none());
+    assert!(!with.to_string().contains(&config.token));
+    sessions.done(true, accepts(true), later);
+    config.terminal = None;
+    config.save(&layout).unwrap();
+    let off = body(sessions.next_request(later + Duration::from_secs(70), WALL));
+    assert!(off["paired_devices"][0].get("terminal_address").is_none());
 }

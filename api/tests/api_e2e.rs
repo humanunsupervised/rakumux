@@ -1680,3 +1680,161 @@ fn a_heartbeat_runs_sessions_are_left_out_of_lists_but_for_its_own() {
         reply.body
     );
 }
+
+#[test]
+fn phone_terminal_uses_a_fresh_signature_for_only_the_selected_live_session() {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD as b64;
+    use base64::Engine;
+    use futures_util::SinkExt;
+    use ring::rand::SystemRandom;
+    use ring::signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_ASN1_SIGNING};
+    use session_core::remote::{PhoneTerminal, RemoteConfig};
+    use tokio_tungstenite::tungstenite::Message;
+
+    let env = TestEnv::new();
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let addr = format!("127.0.0.1:{port}");
+    let endpoint = "studio.example.ts.net";
+    let config = RemoteConfig {
+        terminal: Some(PhoneTerminal {
+            host: endpoint.into(),
+            port,
+        }),
+        ..RemoteConfig::new().unwrap()
+    };
+    config.save(&env.layout).unwrap();
+    let machine = session_core::ids::SessionId::generate().to_string();
+    let rng = SystemRandom::new();
+    let algorithm = &ECDSA_P256_SHA256_ASN1_SIGNING;
+    let pkcs8 = EcdsaKeyPair::generate_pkcs8(algorithm, &rng).unwrap();
+    let key = EcdsaKeyPair::from_pkcs8(algorithm, pkcs8.as_ref(), &rng).unwrap();
+    let root = env.layout.home.join("sensagent");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("machine.json"),
+        json!({"version":1,"id":machine,"base":"studio"}).to_string(),
+    )
+    .unwrap();
+    let paired = root.join("paired-devices.json");
+    let devices = json!({"version":1,"devices":[{
+        "key_id":"testPhone", "format":"p256","public_key":b64.encode(key.public_key()),"name":"Phone","paired_at":1
+    }]});
+    std::fs::write(&paired, devices.to_string()).unwrap();
+    let api = Api::start_in(env);
+    assert!(
+        api.info.remote_urls.is_empty(),
+        "the general remote listener is still off"
+    );
+    for path in [
+        "/v1/health",
+        "/v1/daemon",
+        "/v1/sessions",
+        "/v1/events",
+        "/v1/terminal?token=bad",
+    ] {
+        assert_eq!(http(&addr, "GET", path, &[], None).status, 404);
+    }
+    let session = create(&api, &api.env.project, "phone", &[]);
+    let other = create(&api, &api.env.project, "other", &[]);
+    let id = session["id"].as_str().unwrap();
+    let sign = |challenge: &Value, signed_id: &str, address: &str| {
+        assert_eq!(challenge["type"], "challenge");
+        let nonce = challenge["nonce"].as_str().unwrap();
+        let bytes =
+            format!("rakumux-terminal-v1\n{address}:{port}\n{machine}\n{signed_id}\n{nonce}");
+        let signature = b64.encode(key.sign(&rng, bytes.as_bytes()).unwrap());
+        Message::Text(json!({"device":"testPhone","session":id,"signature":signature}).to_string())
+    };
+    runtime().block_on(async {
+        let open = || ws_connect(&addr, "/v1/terminal", &[]);
+        for (target, host) in [
+            (other["id"].as_str().unwrap(), endpoint),
+            (id, "elsewhere.example.ts.net"),
+        ] {
+            let mut socket = open().await.unwrap();
+            let challenge = next_json(&mut socket).await.unwrap();
+            socket.send(sign(&challenge, target, host)).await.unwrap();
+            assert_eq!(
+                next_json(&mut socket).await.unwrap()["code"],
+                "unauthorized"
+            );
+            assert!(next_json(&mut socket).await.is_none());
+        }
+        let mut socket = open().await.unwrap();
+        let challenge = next_json(&mut socket).await.unwrap();
+        let proof = sign(&challenge, id, endpoint);
+        socket.send(proof.clone()).await.unwrap();
+        let attached = next_json(&mut socket).await.unwrap();
+        assert_eq!(attached["type"], "attached");
+        assert_eq!(attached["session"]["id"], id);
+        assert_eq!(attached["role"], "observer");
+        assert!(!attached["checkpoint"].as_str().unwrap().is_empty());
+        let mut replay = open().await.unwrap();
+        assert_ne!(next_json(&mut replay).await.unwrap(), challenge);
+        replay.send(proof).await.unwrap();
+        assert_eq!(
+            next_json(&mut replay).await.unwrap()["code"],
+            "unauthorized"
+        );
+        socket
+            .send(Message::Binary(b"echo SHOULD_NOT_RUN\r".to_vec()))
+            .await
+            .unwrap();
+        socket
+            .send(Message::Text(
+                json!({"type":"promote","cols":56,"rows":25}).to_string(),
+            ))
+            .await
+            .unwrap();
+        let control = read_until(&mut socket, &mut Vec::new(), |m, _| {
+            m.is_some_and(|m| m["type"] == "role_changed")
+        })
+        .await
+        .unwrap();
+        assert_eq!(control["role"], "controller");
+        socket
+            .send(Message::Binary(b"printf 'PHONE_%d\\n' 1234\r".to_vec()))
+            .await
+            .unwrap();
+        read_until(&mut socket, &mut Vec::new(), |_, out| {
+            String::from_utf8_lossy(out).contains("PHONE_1234")
+        })
+        .await;
+        assert!(!wait_for_text(&api, id, "PHONE_1234").contains("SHOULD_NOT_RUN"));
+        socket
+            .send(Message::Text(
+                json!({"type":"resize","cols":64,"rows":22}).to_string(),
+            ))
+            .await
+            .unwrap();
+        let resized = read_until(&mut socket, &mut Vec::new(), |m, _| {
+            m.is_some_and(|m| m["type"] == "resized")
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            (resized["cols"].as_u64(), resized["rows"].as_u64()),
+            (Some(64), Some(22))
+        );
+        std::fs::remove_file(&paired).unwrap();
+        assert!(
+            next_json(&mut socket).await.is_none(),
+            "unpairing detaches an open terminal"
+        );
+        let mut revoked = open().await.unwrap();
+        let challenge = next_json(&mut revoked).await.unwrap();
+        revoked.send(sign(&challenge, id, endpoint)).await.unwrap();
+        assert_eq!(
+            next_json(&mut revoked).await.unwrap()["code"],
+            "unauthorized"
+        );
+        assert_eq!(
+            api.call("GET", &format!("/v1/sessions/{id}"), None).body["session"]["status"],
+            "live"
+        );
+    });
+}

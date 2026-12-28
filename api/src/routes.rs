@@ -41,10 +41,13 @@ pub enum Listener {
     /// Remote access: the pairing token from `remote.json`; any `Host`,
     /// `Origin` allowed; always the user.
     Remote,
+    /// Only GET /v1/terminal, proxied by Tailscale Serve on its own port.
+    Phone,
 }
 
 /// Shared by every request.
 pub struct AppState {
+    pub(crate) phone: Option<crate::phone::Endpoint>,
     /// The bearer token published in `api.json`.
     pub token: Token,
     /// The remote pairing token, while a remote listener runs.
@@ -186,7 +189,7 @@ async fn route(
         guard::check_not_browser(request.headers())?;
     }
     let route = Route::parse(request.uri().path());
-    if route == Some(Route::Health) {
+    if listener != Listener::Phone && route == Some(Route::Health) {
         check_method(&Route::Health, request.method())?;
         // No token needed; but on the network, why the daemon is down (it
         // names local paths) is only told to callers with the token.
@@ -195,11 +198,21 @@ async fn route(
             (Listener::Remote, Some(token)) => {
                 guard::check_remote_bearer(request.headers(), token).is_ok()
             }
-            (Listener::Remote, None) => false,
+            (Listener::Remote, None) | (Listener::Phone, _) => false,
         };
         return health(state, detailed).await;
     }
     let identity = match listener {
+        Listener::Phone => {
+            if request.method() != Method::GET
+                || request.uri().path() != "/v1/terminal"
+                || request.uri().query().is_some()
+            {
+                return Err(HttpError::not_found("no such route"));
+            }
+            guard::refuse_identity(request.headers())?;
+            return streams::phone(state, &mut request);
+        }
         Listener::Loopback => {
             guard::check_bearer(request.headers(), &state.token)?;
             guard::identity(request.headers())?

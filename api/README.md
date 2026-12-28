@@ -180,6 +180,45 @@ and drops a client that didn't answer the previous ping; it closes the socket wh
   controller at this size), `{"type":"demote"}`, `{"type":"fit","cols","rows"}` (observer: take this
   size unless the controller is typing). Closing the socket detaches.
 
+## Paired phone terminal
+
+To open a live session in the native app over Tailscale, pair that phone with
+`rakumux devices pair` and enable the dedicated listener on the machine.
+
+```bash
+rakumux remote terminal on
+tailscale serve --bg --https=7338 http://127.0.0.1:7338
+```
+
+Tailscale must be running with MagicDNS and HTTPS enabled. Use Serve, never Funnel.
+[HTTPS certificates](https://tailscale.com/kb/1153/enabling-https) make the full
+machine DNS name visible in public certificate logs. To change ports, use
+`rakumux remote terminal on --port N` and use the same port twice in the Serve
+command. `rakumux remote status` shows the configured address. Using the same
+account, open a live chat, tap the terminal icon, then authenticate on the phone.
+It opens in view-only mode. **Take control** transfers input from the previous
+controller and fits the terminal to the phone. Going back detaches.
+
+This setting adds `terminal: {host,port}` to `remote.json`. It leaves general
+remote access unchanged. The only route on the dedicated loopback port is
+`GET /v1/terminal` (WebSocket), reached at `wss://<node>.<tailnet>.ts.net:7338/v1/terminal`.
+Machines advertise that address to paired phones via the account's session list.
+No remote bearer token or SSH key is needed. The app talks directly to the API
+for the terminal stream. Terminal output can contain unmasked secrets.
+
+On this socket the server sends `{"type":"challenge","nonce":"…"}`. Within 45 s the
+phone replies with `{"device":"…","session":"…","signature":"…"}`. The signature is
+DER ECDSA P-256 with SHA-256, unpadded base64url, over five UTF-8 lines separated
+by LF without a final newline. They contain `rakumux-terminal-v1`, the configured
+`host:port`, the machine id, the exact session id and the nonce. The proof is
+specific to this one socket. On failure the server sends an `error` event with
+code `unauthorized` or `unavailable` and closes. On success a local live non-private
+session opens in observer mode using the attach protocol above. An open stream
+checks its pairing and session access every five seconds.
+
+To switch off just this access, run `tailscale serve --https=7338 off`
+and `rakumux remote terminal off`. `rakumux remote off` stops both listeners.
+
 ## Remote access
 
 Off by default: nothing listens on the network until you turn it on.

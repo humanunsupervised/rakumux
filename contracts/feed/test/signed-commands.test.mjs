@@ -54,6 +54,16 @@ test("a session list names its paired devices and its id", () => {
   assert.equal(validators.sessionsUpload({ ...list, paired_devices: [{ ...device }] }), false, "never a public key");
 });
 
+test("only a phone may advertise a private terminal address, without credentials or a path", () => {
+  const phone = { key_id: device.key_id, name: "Phone", format: "p256", terminal_address: "studio.tail123.ts.net:7338" };
+  const list = (paired) => ({ version: 1, at: 1761220000000, machine: "studio", capabilities: ["signed_commands"], sessions: [], paired_devices: [paired] });
+  assert.equal(validators.sessionsUpload(list(phone)), true);
+  assert.equal(validators.sessionsUpload(list({ ...phone, format: "webauthn" })), false);
+  for (const terminal_address of ["public.example:7338", "a.b.ts.net:0", "secret@studio.tail123.ts.net:7338", "studio.tail123.ts.net:7338/path"]) {
+    assert.equal(validators.sessionsUpload(list({ ...phone, terminal_address })), false, terminal_address);
+  }
+});
+
 test("a pairing goes by the code's first group only", () => {
   assert.equal(validators.pairingOpen({ version: 1, machine: "studio", pairing: "K7QM", expires_at: 1761220300000 }), true);
   assert.equal(validators.pairingOpen({ version: 1, machine: "studio", pairing: "K7QM4XPA", expires_at: 1761220300000 }), false);

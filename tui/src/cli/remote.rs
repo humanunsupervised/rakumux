@@ -3,7 +3,7 @@
 //! (see `api/README.md`). The work is in `crate::remote_access`, which
 //! the TUI shares.
 
-use super::args::RemoteCommand;
+use super::args::{RemoteCommand, TerminalAccess};
 use super::{layout, output_error, CliError, Globals};
 use crate::qr::Qr;
 use crate::remote_access::{self, Pairing, RunningApi};
@@ -22,6 +22,7 @@ pub(crate) fn run(
     // The QR code only on a terminal (not in a pipe or a file).
     let qr = std::io::stdout().is_terminal();
     match command {
+        RemoteCommand::Terminal { action } => terminal(globals, &layout, action, out),
         RemoteCommand::On { port } => on(globals, &layout, port, qr, out),
         RemoteCommand::Off => off(globals, &layout, out),
         RemoteCommand::Pair => pair(globals, &layout, qr, out),
@@ -35,6 +36,61 @@ fn internal(message: String) -> CliError {
 }
 
 // ---------------------------------------------------------------- commands
+
+/// This listener never grants bearer access to the API. Tailscale Serve owns
+/// HTTPS and must separately be enabled by the user on the same port.
+fn terminal(
+    globals: &Globals,
+    layout: &Layout,
+    action: TerminalAccess,
+    out: &mut dyn Write,
+) -> Result<i32, CliError> {
+    use session_core::remote::PhoneTerminal;
+
+    let (mut config, _) = remote_access::load_or_new(layout).map_err(internal)?;
+    let previous = config.clone();
+    let message = match action {
+        TerminalAccess::On { port } => {
+            let host = session_core::tailscale::status()
+                .filter(|s| s.running)
+                .and_then(|s| s.dns_name)
+                .ok_or_else(|| {
+                    internal("Connect to Tailscale and enable MagicDNS first.".into())
+                })?;
+            let endpoint = PhoneTerminal { host, port };
+            let address = endpoint
+                .authority()
+                .ok_or_else(|| internal("This machine needs a Tailscale .ts.net name.".into()))?;
+            config.terminal = Some(endpoint);
+            format!(
+                "Phone terminal enabled for paired phones at {address}.\n\
+                 To serve it privately, run:\n  tailscale serve --bg --https={port} http://127.0.0.1:{port}\n\
+                 This shares the address with your account. Pair your phone with `rakumux devices pair`."
+            )
+        }
+        TerminalAccess::Off => {
+            let Some(old) = config.terminal.take() else {
+                writeln!(out, "Phone terminal is off.").map_err(output_error)?;
+                return Ok(0);
+            };
+            format!("Phone terminal is off. Remove its Tailscale Serve route with `tailscale serve --https={} off`.", old.port)
+        }
+    };
+    let path = globals.ptyd_path.as_deref();
+    remote_access::save(&config, layout).map_err(internal)?;
+    let running = remote_access::stop_api(layout).map_err(internal)?;
+    if running || config.terminal.is_some() {
+        if let Err(error) = remote_access::start_api(layout, path) {
+            remote_access::save(&previous, layout).map_err(internal)?;
+            if running {
+                remote_access::start_api(layout, path).map_err(internal)?;
+            }
+            return Err(internal(error));
+        }
+    }
+    writeln!(out, "{message}").map_err(output_error)?;
+    Ok(0)
+}
 
 fn on(
     globals: &Globals,
@@ -142,9 +198,14 @@ fn status(layout: &Layout, as_json: bool, out: &mut dyn Write) -> Result<i32, Cl
     let config = remote_access::load(layout).map_err(internal)?;
     let api = remote_access::running_api(layout);
     let enabled = config.as_ref().is_some_and(|c| c.enabled);
+    let terminal = config
+        .as_ref()
+        .and_then(|c| c.terminal.as_ref())
+        .and_then(|term| term.authority());
     let text = if as_json {
         json!({
             "enabled": enabled,
+            "phone_terminal": terminal,
             "port": config.as_ref().map_or(session_core::remote::DEFAULT_PORT, |c| c.port),
             "listen": config.as_ref().map(|c| c.listen.clone()).unwrap_or_default(),
             "token_prefix": config.as_ref().map(|c| c.token_prefix().to_owned()),
@@ -160,7 +221,11 @@ fn status(layout: &Layout, as_json: bool, out: &mut dyn Write) -> Result<i32, Cl
         })
         .to_string()
     } else {
-        describe(config.as_ref(), api.as_ref())
+        let text = describe(config.as_ref(), api.as_ref());
+        match terminal {
+            Some(address) => format!("{text}\nPhone terminal for paired phones: {address}"),
+            None => text,
+        }
     };
     writeln!(out, "{text}").map_err(output_error)?;
     Ok(0)

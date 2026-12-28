@@ -577,6 +577,44 @@ fn requests_from_rakumux_com_are_read_while_titles_and_uploads_are_slow() {
     daemon.stop();
 }
 
+/// The running service advertises the opt-in address to a paired phone
+/// and removes it on the next upload after the user turns it off.
+#[test]
+fn a_paired_phone_discovers_the_private_terminal_without_a_bearer_token() {
+    use session_core::remote::{PhoneTerminal, RemoteConfig};
+    let world = World::new();
+    world.cloud.state().accepts = vec!["signed_commands", "phone_terminal"];
+    let mut config = RemoteConfig::new().unwrap();
+    config.terminal = Some(PhoneTerminal {
+        host: "studio.example.ts.net".into(),
+        port: 7338,
+    });
+    config.save(&world.layout).unwrap();
+    let mut daemon = world.start_daemon();
+    let client = world.client();
+    let session = world.start_claude(&client);
+    let mut service = world.start_service(1);
+    let listed = |address: Option<&str>| {
+        world.cloud.state().sessions.as_ref().is_some_and(|list| {
+            let phone = &list["paired_devices"][0];
+            phone["format"] == "p256"
+                && phone["terminal_address"].as_str() == address
+                && phone.get("public_key").is_none()
+                && !list.to_string().contains(&config.token)
+        })
+    };
+    world.wait("the paired phone to get its address", || {
+        listed(Some("studio.example.ts.net:7338"))
+    });
+    config.terminal = None;
+    config.save(&world.layout).unwrap();
+    client.rename(&session.id, "after opt-out").unwrap();
+    world.wait("the terminal address to disappear", || listed(None));
+    service.stop();
+    let _ = client.shutdown();
+    daemon.stop();
+}
+
 /// A signed model change reaches the real terminal, is never typed into
 /// another conversation, and publishes only the verified selection.
 #[test]

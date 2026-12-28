@@ -870,7 +870,13 @@ fn own<S, A, C>(
     // The daemon runs heartbeats (capability `heartbeats`).
     let mut daemon_heartbeats = false;
     let uploads = refresher.uploads().map(Uploads::new);
+    let terminal_layout = refresher.paired_devices().and_then(|path| {
+        path.parent()?
+            .parent()
+            .map(|home| session_core::paths::Layout::with_home(home.to_owned()))
+    });
     let mut sessions = SessionSync::new(machine.clone(), uploads.is_some())
+        .with_terminal_layout(terminal_layout)
         .handling(crate::feed::NEW_SESSIONS)
         .handling(crate::feed::NEW_SESSION_AGENTS)
         .handling(crate::feed::NEW_SESSION_ANTIGRAVITY)

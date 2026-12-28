@@ -29,6 +29,7 @@ pub mod guard;
 pub mod heartbeats;
 pub mod instance;
 pub mod log;
+mod phone;
 pub mod probe;
 pub mod query;
 pub mod remote;
