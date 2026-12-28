@@ -67,9 +67,14 @@ fn activity_hooks_update_all_clients_without_replacing_semantic_reports() {
             Some("keep this report")
         );
     }
+    // The subscriber's merge thread can still be forwarding events after the report returns.
     for receiver in [first, second] {
-        let found = receiver.try_iter().any(|event| matches!(event.event, SessionEvent::Updated { session } if session.activity.is_some()));
-        assert!(found, "each subscriber receives normalized activity");
+        eventually("each subscriber receives normalized activity", || {
+            receiver.try_iter().find_map(|event| match event.event {
+                SessionEvent::Updated { session } if session.activity.is_some() => Some(()),
+                _ => None,
+            })
+        });
     }
     harness.handle(
         &caller,
