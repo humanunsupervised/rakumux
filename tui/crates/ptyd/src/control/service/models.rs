@@ -6,7 +6,9 @@ use crate::agent_output::models as ui;
 use session_core::model::SessionModel;
 
 const QUIET: Duration = Duration::from_secs(5);
-const WAIT: Duration = Duration::from_secs(5);
+const PASTE_WAIT: Duration = Duration::from_secs(4);
+const PICKER_WAIT: Duration = Duration::from_secs(10);
+const POLL: Duration = Duration::from_millis(50);
 
 fn refused() -> ApiError {
     ApiError::new(
@@ -20,6 +22,33 @@ fn busy() -> ApiError {
         ErrorCode::SessionInUse,
         "wait for an empty, idle agent prompt in the same chat",
     )
+}
+
+/// A busy machine can still show the empty prompt when the usual submit
+/// pause ends. Wait for this one paste to appear, without pasting again.
+/// Stop immediately on a different draft, question, or missing composer.
+fn paste_ready(
+    agent: &str,
+    command: &str,
+    deadline: Instant,
+    mut read: impl FnMut() -> Option<(Lifecycle, String)>,
+) -> bool {
+    while Instant::now() < deadline {
+        let Some((lifecycle, screen)) = read() else {
+            return false;
+        };
+        if matches!(lifecycle, Lifecycle::Blocked | Lifecycle::Working) {
+            return false;
+        }
+        if ui::composer(agent, &screen) == Some(command) {
+            return true;
+        }
+        if !ui::empty(agent, &screen) {
+            return false;
+        }
+        std::thread::sleep(POLL);
+    }
+    false
 }
 
 impl Inner {
@@ -101,8 +130,8 @@ impl Inner {
         let detector = self.detector;
         let agent = model.agent.clone();
         let pasted = command.clone();
-        let entered = Arc::new(AtomicBool::new(false));
-        let checked = entered.clone();
+        let (ready, entered) = std::sync::mpsc::channel();
+        let deadline = Instant::now() + PASTE_WAIT;
         self.host
             .submit_checked(
                 terminal,
@@ -113,15 +142,14 @@ impl Inner {
                     let Some(host) = host.upgrade() else {
                         return false;
                     };
-                    let (detected, screen) = detect_screen(&*host, detector, terminal);
-                    let allowed = detected.is_some_and(|d| {
-                        !matches!(d.lifecycle, Lifecycle::Blocked | Lifecycle::Working)
-                    }) && ui::composer(&agent, &screen) == Some(pasted.as_str());
-                    checked.store(allowed, Ordering::Release);
-                    allowed
+                    paste_ready(&agent, &pasted, deadline, || {
+                        let (detected, screen) = detect_screen(&*host, detector, terminal);
+                        Some((detected?.lifecycle, screen))
+                    }) && ready.send(()).is_ok()
                 }),
             )
             .map_err(host_error)?;
+        entered.recv_timeout(PASTE_WAIT).map_err(|_| refused())?;
 
         let same_agent = || {
             self.host
@@ -141,11 +169,8 @@ impl Inner {
         let mut selected = model.agent == "codex";
         let mut variant = false;
         let started = Instant::now();
-        while started.elapsed() < WAIT {
-            std::thread::sleep(Duration::from_millis(50));
-            if !entered.load(Ordering::Acquire) {
-                continue;
-            }
+        while started.elapsed() < PICKER_WAIT {
+            std::thread::sleep(POLL);
             if !same_agent() {
                 return Err(busy());
             }
@@ -204,5 +229,54 @@ impl Inner {
             }
         }
         Err(refused())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn waits_for_the_pasted_model_command_to_be_visible() {
+        let mut screens = [
+            "┃\n┃ Ask anything…\n┃\n┃ Build · Flint 40B Free OpenCode\nctrl+p commands",
+            "┃\n┃ /models\n┃\n┃ Build · Flint 40B Free OpenCode\nctrl+p commands",
+        ]
+        .into_iter();
+        assert!(paste_ready(
+            "opencode",
+            "/models",
+            Instant::now() + PASTE_WAIT,
+            || { Some((Lifecycle::Idle, screens.next()?.into())) }
+        ));
+        assert!(screens.next().is_none());
+    }
+
+    #[test]
+    fn never_enters_over_a_draft_or_dialog_while_waiting_for_the_paste() {
+        for (state, text) in [
+            (Lifecycle::Idle, "› existing draft"),
+            (Lifecycle::Idle, "Select model"),
+            (Lifecycle::Working, "› /model gpt-5"),
+            (Lifecycle::Blocked, "› /model gpt-5"),
+        ] {
+            let mut reads = 0;
+            assert!(!paste_ready(
+                "codex",
+                "/model gpt-5",
+                Instant::now() + PASTE_WAIT,
+                || {
+                    reads += 1;
+                    Some((state, text.into()))
+                }
+            ));
+            assert_eq!(reads, 1);
+        }
+        assert!(!paste_ready(
+            "codex",
+            "/model gpt-5",
+            Instant::now(),
+            || { panic!("the paste deadline has already passed") }
+        ));
     }
 }

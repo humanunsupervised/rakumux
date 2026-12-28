@@ -128,12 +128,14 @@ fn write_inputs(mut pty: impl Write, rx: Receiver<PtyInput>, foreground: impl Fn
         }
         if let Some((pause, bytes)) = input.then {
             std::thread::sleep(pause);
-            if guarded && foreground() != before {
-                log_info!("the foreground changed after a submit's text; its Enter is dropped");
-                continue;
-            }
             if input.then_if.is_some_and(|check| !check()) {
                 log_debug!("a submit's Enter is held back: its check refused it");
+                continue;
+            }
+            // A model command's check may wait for the paste to be drawn.
+            // Compare the process groups immediately before writing Enter.
+            if guarded && foreground() != before {
+                log_info!("the foreground changed after a submit's text; its Enter is dropped");
                 continue;
             }
             if let Err(e) = pty.write_all(&bytes) {
@@ -305,6 +307,25 @@ mod tests {
             ..submit("echo next")
         };
         assert_eq!(written_by(vec![ahead], foreground), b"echo next\r");
+    }
+
+    #[test]
+    fn no_enter_if_the_foreground_changes_during_the_screen_check() {
+        let group = Arc::new(std::sync::atomic::AtomicI32::new(42));
+        let during = group.clone();
+        let guarded = PtyInput {
+            then_if: Some(Box::new(move || {
+                during.store(7, std::sync::atomic::Ordering::SeqCst);
+                true
+            })),
+            ..submit("/models")
+        };
+        assert_eq!(
+            written_by(vec![guarded], || Some(
+                group.load(std::sync::atomic::Ordering::SeqCst)
+            )),
+            b"/models"
+        );
     }
 
     #[test]
