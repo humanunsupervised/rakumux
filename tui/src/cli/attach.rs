@@ -125,6 +125,7 @@ pub(crate) fn run(
         role: Role::Controller,
         cols,
         rows,
+        scrollback: false,
     })?;
     let (tx, rx) = mpsc::channel();
     let guard = TerminalGuard::enter()
@@ -577,6 +578,7 @@ impl<'a, W: Write, S: FnMut() -> (u16, u16)> AttachLoop<'a, W, S> {
             role: Role::Controller,
             cols,
             rows,
+            scrollback: false,
         };
         match self.api.attach(request) {
             Ok(stream) => {
@@ -785,6 +787,7 @@ mod tests {
                         role: Role::Controller,
                         cols: initial.0,
                         rows: initial.1,
+                        scrollback: false,
                     })
                     .unwrap();
                 let size_fn = move || *size.lock().unwrap();

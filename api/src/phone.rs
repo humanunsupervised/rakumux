@@ -144,6 +144,7 @@ async fn open(state: &Arc<AppState>, id: SessionId) -> Result<AttachStream, Http
             role: Role::Observer,
             cols: 0,
             rows: 0,
+            scrollback: true,
         })?;
         allowed(&stream.attached.session)?;
         Ok(stream)

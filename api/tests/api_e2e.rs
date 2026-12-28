@@ -1738,9 +1738,21 @@ fn phone_terminal_uses_a_fresh_signature_for_only_the_selected_live_session() {
     ] {
         assert_eq!(http(&addr, "GET", path, &[], None).status, 404);
     }
-    let session = create(&api, &api.env.project, "phone", &[]);
+    let session = create(
+        &api,
+        &api.env.project,
+        "phone",
+        &["printf 'ROW_%04d\\n' {1..150}"],
+    );
     let other = create(&api, &api.env.project, "other", &[]);
     let id = session["id"].as_str().unwrap();
+    assert!(!wait_for_text(&api, id, "ROW_0150").contains("ROW_0001"));
+    let checkpoint = |frame: &Value| {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(frame["checkpoint"].as_str().unwrap())
+            .unwrap();
+        String::from_utf8(bytes).unwrap()
+    };
     let sign = |challenge: &Value, signed_id: &str, address: &str| {
         assert_eq!(challenge["type"], "challenge");
         let nonce = challenge["nonce"].as_str().unwrap();
@@ -1772,7 +1784,22 @@ fn phone_terminal_uses_a_fresh_signature_for_only_the_selected_live_session() {
         assert_eq!(attached["type"], "attached");
         assert_eq!(attached["session"]["id"], id);
         assert_eq!(attached["role"], "observer");
-        assert!(!attached["checkpoint"].as_str().unwrap().is_empty());
+        let initial = checkpoint(&attached);
+        assert!(initial.contains("ROW_0001"));
+        assert!(initial.contains("ROW_0150"));
+        assert_eq!(initial.matches("ROW_0075").count(), 1);
+        // Ordinary attach still gets the visible screen alone.
+        let mut observer = ws_connect(
+            &api.addr(),
+            &format!("/v1/sessions/{id}/attach?role=observer"),
+            &[("Authorization", &format!("Bearer {}", api.info.token))],
+        )
+        .await
+        .unwrap();
+        let visible = checkpoint(&next_json(&mut observer).await.unwrap());
+        assert!(visible.contains("ROW_0150"));
+        assert!(!visible.contains("ROW_0001"));
+        drop(observer);
         let mut replay = open().await.unwrap();
         assert_ne!(next_json(&mut replay).await.unwrap(), challenge);
         replay.send(proof).await.unwrap();
@@ -1796,6 +1823,15 @@ fn phone_terminal_uses_a_fresh_signature_for_only_the_selected_live_session() {
         .await
         .unwrap();
         assert_eq!(control["role"], "controller");
+        let fitted = read_until(&mut socket, &mut Vec::new(), |m, _| {
+            m.is_some_and(|m| m["type"] == "resized")
+        })
+        .await
+        .unwrap();
+        assert!(
+            checkpoint(&fitted).contains("ROW_0150"),
+            "fitting the phone must retain the most recent output"
+        );
         socket
             .send(Message::Binary(b"printf 'PHONE_%d\\n' 1234\r".to_vec()))
             .await
@@ -1820,6 +1856,7 @@ fn phone_terminal_uses_a_fresh_signature_for_only_the_selected_live_session() {
             (resized["cols"].as_u64(), resized["rows"].as_u64()),
             (Some(64), Some(22))
         );
+        assert!(!checkpoint(&resized).contains("ROW_0001"));
         std::fs::remove_file(&paired).unwrap();
         assert!(
             next_json(&mut socket).await.is_none(),

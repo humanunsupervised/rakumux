@@ -165,6 +165,7 @@ impl Screen {
                 role: Role::Controller,
                 cols: 160,
                 rows: 48,
+                scrollback: false,
             })
             .unwrap();
         let click = format!("\u{1b}[<0;{column};{row}M\u{1b}[<0;{column};{row}m");
@@ -183,6 +184,7 @@ impl Screen {
                 role: Role::Controller,
                 cols: 160,
                 rows: 48,
+                scrollback: false,
             })
             .unwrap();
         stream.sender().input(bytes.to_vec()).unwrap();
@@ -363,6 +365,7 @@ fn first_sprite_setup_keeps_the_token_visible_in_a_short_terminal() {
             role: Role::Controller,
             cols: 80,
             rows: 24,
+            scrollback: false,
         })
         .unwrap();
     let short = screen.until("compact Sprite setup", |text| {

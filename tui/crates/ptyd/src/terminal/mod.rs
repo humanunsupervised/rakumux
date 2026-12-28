@@ -847,6 +847,7 @@ impl TerminalHost for Host {
             role,
             cols,
             rows,
+            scrollback: false,
             reply,
         })??;
         Ok(HostAttachment {
@@ -1015,6 +1016,17 @@ impl TerminalHost for Host {
         cols: u16,
         rows: u16,
     ) -> Result<HostAttachment, HostError> {
+        self.attach_with_scrollback(id, role, cols, rows, false)
+    }
+
+    fn attach_with_scrollback(
+        &self,
+        id: TerminalId,
+        role: Role,
+        cols: u16,
+        rows: u16,
+        scrollback: bool,
+    ) -> Result<HostAttachment, HostError> {
         let shared = self.inner.get(id)?;
         let session_id = shared
             .owner
@@ -1025,6 +1037,7 @@ impl TerminalHost for Host {
             role,
             cols,
             rows,
+            scrollback,
             reply,
         })??;
         Ok(HostAttachment {

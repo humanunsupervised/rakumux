@@ -96,6 +96,7 @@ pub async fn attach(
         role: query.role,
         cols: query.cols,
         rows: query.rows,
+        scrollback: false,
     };
     let stream = routes::call(state, identity, move |api| Ok(api.attach(attach)?)).await?;
     let upgrade = hyper::upgrade::on(request);

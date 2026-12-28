@@ -397,6 +397,18 @@ pub trait TerminalHost: Send + Sync + 'static {
         cols: u16,
         rows: u16,
     ) -> Result<HostAttachment, HostError>;
+    /// Optionally include retained rows at the same offset as the screen.
+    /// Hosts without scrollback provide their usual screen checkpoint.
+    fn attach_with_scrollback(
+        &self,
+        id: TerminalId,
+        role: Role,
+        cols: u16,
+        rows: u16,
+        _scrollback: bool,
+    ) -> Result<HostAttachment, HostError> {
+        self.attach(id, role, cols, rows)
+    }
     /// A new receiver of all host events from now on.
     fn subscribe(&self) -> Receiver<HostEvent>;
     /// Terminate everything (daemon shutdown).

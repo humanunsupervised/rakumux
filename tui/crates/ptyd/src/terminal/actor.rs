@@ -65,6 +65,7 @@ pub(crate) enum ActorMsg {
         role: Role,
         cols: u16,
         rows: u16,
+        scrollback: bool,
         reply: Sender<Result<AttachReply, HostError>>,
     },
     Detach(AttachmentId),
@@ -357,9 +358,10 @@ impl Actor {
                 role,
                 cols,
                 rows,
+                scrollback,
                 reply,
             } => {
-                let result = self.attach(role, cols, rows, now);
+                let result = self.attach(role, cols, rows, scrollback, now);
                 let _ = reply.send(result);
             }
             ActorMsg::Detach(id) => self.detach(id),
@@ -877,6 +879,7 @@ impl Actor {
         role: Role,
         cols: u16,
         rows: u16,
+        scrollback: bool,
         now: Instant,
     ) -> Result<AttachReply, HostError> {
         if self.forgotten || self.shared.is_forgotten() {
@@ -900,7 +903,13 @@ impl Actor {
             // Take over first, so the checkpoint is taken at the new size.
             self.take_control(id, cols, rows, now)?;
         }
-        let checkpoint = self.emulator.checkpoint();
+        // One snapshot at one output offset. Later resizes only update the
+        // visible screen and must not append the same history again.
+        let checkpoint = if scrollback {
+            self.emulator.checkpoint_with_scrollback(2000, 512 * 1024)
+        } else {
+            self.emulator.checkpoint()
+        };
         self.sinks.push(Sink::new(id, role, tx));
         self.pane_reconnect_due = None;
         Ok(AttachReply {

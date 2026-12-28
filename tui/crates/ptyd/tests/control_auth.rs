@@ -407,6 +407,7 @@ fn session_caller_permission_matrix() {
                     role: Role::Observer,
                     cols: 80,
                     rows: 24,
+                    scrollback: false,
                 },
             )
             .unwrap_err();

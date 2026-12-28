@@ -1318,10 +1318,13 @@ fn attach_stream(
             return Ok(false);
         }
     };
-    let attachment = match state
-        .host
-        .attach(terminal, request.role, request.cols, request.rows)
-    {
+    let attachment = match state.host.attach_with_scrollback(
+        terminal,
+        request.role,
+        request.cols,
+        request.rows,
+        request.scrollback,
+    ) {
         Ok(attachment) => attachment,
         Err(error) => {
             reply_error(stream, host_error(error))?;
@@ -2114,6 +2117,7 @@ mod tests {
                 role: Role::Observer,
                 cols: 80,
                 rows: 24,
+                scrollback: false,
             }),
             Request::TerminalOpen(session_core::api::OpenTerminal {
                 id: session_core::ids::PaneId::generate(),

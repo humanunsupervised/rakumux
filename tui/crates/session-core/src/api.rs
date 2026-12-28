@@ -684,6 +684,10 @@ pub struct AttachRequest {
     /// The client's pane size. Applied to the PTY only for controllers.
     pub cols: u16,
     pub rows: u16,
+    /// Seed the initial checkpoint with recent scrollback. Older daemons
+    /// ignore this and send the visible screen alone.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub scrollback: bool,
 }
 
 /// Start a window-local terminal without creating a Rakumux session.
@@ -1682,6 +1686,27 @@ mod tests {
         let json = serde_json::to_string(&machine).unwrap();
         assert!(json.starts_with(r#"{"op":"machine_add""#), "{json}");
         assert_eq!(serde_json::from_str::<Request>(&json).unwrap(), machine);
+    }
+
+    #[test]
+    fn scrollback_is_opt_in_on_the_existing_attach_wire() {
+        let legacy =
+            serde_json::json!({"op":"attach","id":"S1","role":"observer","cols":0,"rows":0});
+        let Request::Attach(mut request) = serde_json::from_value(legacy.clone()).unwrap() else {
+            panic!("expected attach");
+        };
+        assert!(!request.scrollback);
+        assert_eq!(
+            serde_json::to_value(Request::Attach(request.clone())).unwrap(),
+            legacy
+        );
+        request.scrollback = true;
+        let json = serde_json::to_value(Request::Attach(request.clone())).unwrap();
+        assert_eq!(json["scrollback"], true);
+        assert_eq!(
+            serde_json::from_value::<Request>(json).unwrap(),
+            Request::Attach(request)
+        );
     }
 
     #[test]

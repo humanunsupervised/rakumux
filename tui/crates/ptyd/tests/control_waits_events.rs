@@ -339,6 +339,7 @@ fn working_then_idle_is_done_until_touched_or_controlled() {
         role,
         cols: 80,
         rows: 24,
+        scrollback: false,
     };
     h.control
         .prepare_attach(&h.user, &attach(Role::Observer))

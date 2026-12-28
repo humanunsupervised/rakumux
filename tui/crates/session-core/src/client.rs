@@ -2850,6 +2850,7 @@ mod tests {
                 role: Role::Controller,
                 cols: 100,
                 rows: 30,
+                scrollback: false,
             })
             .unwrap();
         assert_eq!(stream.attached.role, Role::Controller);
@@ -2919,6 +2920,7 @@ mod tests {
                 role: Role::Observer,
                 cols: 80,
                 rows: 24,
+                scrollback: false,
             })
             .unwrap();
         assert!(matches!(recv(&stream), AttachEvent::Output { .. }));
@@ -2939,6 +2941,7 @@ mod tests {
                 role: Role::Observer,
                 cols: 80,
                 rows: 24,
+                scrollback: false,
             })
             .unwrap();
         drop(stream);

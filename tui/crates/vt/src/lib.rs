@@ -405,8 +405,21 @@ impl Emulator {
         }
     }
 
+    /// Preserve the prompt when a shorter viewport would cut off the cursor.
     pub fn resize(&mut self, rows: u16, cols: u16) {
-        self.parser.screen_mut().set_size(rows, cols);
+        let screen = self.parser.screen_mut();
+        let (cursor, _) = screen.cursor_position();
+        if !screen.alternate_screen() && cursor >= rows {
+            // vt100 truncates from the bottom. Scroll just enough rows into
+            // history first. Use a separate parser so a resize between PTY
+            // reads cannot consume half of a UTF-8 character or escape.
+            let mut resize = vt100::Parser::new(1, 1, 0);
+            std::mem::swap(screen, resize.screen_mut());
+            let lines = cursor - rows + 1;
+            resize.process(format!("\x1b[{lines}S").as_bytes());
+            std::mem::swap(screen, resize.screen_mut());
+        }
+        screen.set_size(rows, cols);
     }
 
     /// `(rows, cols)`.
@@ -446,6 +459,50 @@ impl Emulator {
         }
         out.extend_from_slice(&screen.state_formatted());
         out
+    }
+
+    /// Like `checkpoint`, preceded by the newest whole rows that fit both
+    /// history limits. Replay only styled cells, never raw PTY input such as
+    /// a clipboard request, bell or cursor query.
+    pub fn checkpoint_with_scrollback(&mut self, max_rows: usize, max_bytes: usize) -> Vec<u8> {
+        let mut end = self.history_len();
+        let start = end.saturating_sub(max_rows);
+        let mut history = Vec::new();
+        let mut size = 0;
+        // Read backwards in small batches so a screen of colour-heavy
+        // output needn't be formatted in full to find the byte boundary.
+        'batches: while end > start {
+            let first = end.saturating_sub(32).max(start);
+            for row in self
+                .history_rows_formatted(first, end - first)
+                .into_iter()
+                .rev()
+            {
+                let len = row.content.len() + 2;
+                if len > max_bytes - size {
+                    break 'batches;
+                }
+                size += len;
+                history.push(row.content);
+            }
+            end = first;
+        }
+        let screen = self.checkpoint();
+        if history.is_empty() {
+            return screen;
+        }
+        let mut bytes = Vec::with_capacity(size + self.size().0 as usize + screen.len());
+        for row in history.into_iter().rev() {
+            bytes.extend_from_slice(&row);
+            bytes.extend_from_slice(b"\r\n");
+        }
+        // Push the final history row just above the first visible row.
+        bytes.extend(std::iter::repeat_n(
+            b'\n',
+            self.size().0.saturating_sub(1) as usize,
+        ));
+        bytes.extend_from_slice(&screen);
+        bytes
     }
 
     /// Number of rows in the scrollback above the visible screen.
@@ -697,6 +754,68 @@ mod tests {
         let cell = mirror.screen().cell(0, 0).unwrap();
         assert_eq!(cell.fgcolor(), vt100::Color::Idx(2));
         assert!(cell.bold());
+    }
+
+    #[test]
+    fn shrinking_the_screen_retains_the_prompt_and_preserves_pending_input() {
+        let mut emu = Emulator::passive(5, 20, 20);
+        emu.feed(b"one\r\ntwo\r\nthree\r\nfour\r\n$ \xe4");
+        emu.resize(3, 18);
+        emu.feed(b"\xb8\xad");
+        assert_eq!(emu.text(), "three\nfour\n$ 中");
+        assert_eq!(emu.history_rows(0, 2), ["one", "two"]);
+        assert_eq!(emu.screen().cursor_position(), (2, 4));
+        emu.resize(6, 18);
+        emu.resize(4, 18);
+        assert_eq!(emu.history_len(), 2);
+        assert_eq!(emu.screen().cursor_position(), (2, 4));
+        emu.feed(b"\x1b[?1049hheader\x1b[4;1Hfooter");
+        emu.resize(2, 18);
+        assert!(emu.text().starts_with("header"));
+        assert_eq!(emu.history_len(), 0);
+    }
+
+    #[test]
+    fn scrollback_checkpoint_restores_whole_recent_rows_and_the_same_live_screen() {
+        let mut source = Emulator::passive(3, 12, 100);
+        for i in 0..50 {
+            source.feed(format!("row {i:02}\r\n").as_bytes());
+        }
+        source.feed(b"\x1b[32mprompt\x1b[?2004h");
+        let screen = source.checkpoint();
+        assert_eq!(source.checkpoint_with_scrollback(0, 999), screen);
+        assert_eq!(source.checkpoint_with_scrollback(50, 7), screen);
+        for (max_rows, max_bytes, count) in [(100, 999, 48), (3, 999, 3), (50, 17, 2)] {
+            let mut mirror = Emulator::passive(3, 12, 100);
+            mirror.feed(&source.checkpoint_with_scrollback(max_rows, max_bytes));
+            assert_eq!(mirror.history_len(), count);
+            assert_eq!(
+                mirror.history_rows(0, count),
+                source.history_rows(48 - count, count)
+            );
+            assert_eq!(mirror.checkpoint(), screen);
+            assert_eq!(source.checkpoint(), screen);
+        }
+    }
+
+    #[test]
+    fn scrollback_checkpoint_keeps_colours_without_replaying_terminal_events() {
+        let mut source = Emulator::passive(2, 15, 20);
+        source.feed(b"\x1b[31mred\x1b[m\x07\x1b[6n\r\nhere\r\nnow");
+        let mut mirror = Emulator::responding(2, 15, 20, Colors::default());
+        let output = mirror.feed(&source.checkpoint_with_scrollback(20, 999));
+        assert!(output.replies.is_empty());
+        assert!(output.events.is_empty());
+        assert_eq!(
+            mirror.history_rows_formatted(0, 1),
+            source.history_rows_formatted(0, 1)
+        );
+        assert_eq!(mirror.text(), source.text());
+        source.feed(b"\x1b[?1049hfull screen");
+        assert_eq!(
+            source.checkpoint_with_scrollback(20, 999),
+            source.checkpoint()
+        );
     }
 
     #[test]

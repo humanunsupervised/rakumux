@@ -196,8 +196,10 @@ machine DNS name visible in public certificate logs. To change ports, use
 `rakumux remote terminal on --port N` and use the same port twice in the Serve
 command. `rakumux remote status` shows the configured address. Using the same
 account, open a live chat, tap the terminal icon, then authenticate on the phone.
-It opens in view-only mode. **Take control** transfers input from the previous
-controller and fits the terminal to the phone. Going back detaches.
+The phone takes input from the previous controller and fits the terminal to
+the available space. The keyboard button hides or shows the keyboard. Swipe
+down to see earlier output and up to return to the prompt. If another window
+takes input, tap the terminal to type again. Going back detaches.
 
 This setting adds `terminal: {host,port}` to `remote.json`. It leaves general
 remote access unchanged. The only route on the dedicated loopback port is
@@ -213,8 +215,13 @@ by LF without a final newline. They contain `rakumux-terminal-v1`, the configure
 `host:port`, the machine id, the exact session id and the nonce. The proof is
 specific to this one socket. On failure the server sends an `error` event with
 code `unauthorized` or `unavailable` and closes. On success a local live non-private
-session opens in observer mode using the attach protocol above. An open stream
-checks its pairing and session access every five seconds.
+session opens in observer mode using the attach protocol above. Since 0.1.134
+the initial checkpoint includes the newest whole rows above the screen in
+chronological order, up to 2,000 rows or 512 KiB of styled history.
+Full-screen programs using the alternate screen manage
+their own history. The app sends `promote` with its measured size and waits
+for the controller role before forwarding input. An open stream checks its
+pairing and session access every five seconds.
 
 To switch off just this access, run `tailscale serve --https=7338 off`
 and `rakumux remote terminal off`. `rakumux remote off` stops both listeners.

@@ -240,6 +240,7 @@ fn completed_replies_stay_seen_across_snapshots_and_daemon_handoff() {
                     role: Role::Observer,
                     cols: 80,
                     rows: 24,
+                    scrollback: false,
                 },
             )
             .unwrap();

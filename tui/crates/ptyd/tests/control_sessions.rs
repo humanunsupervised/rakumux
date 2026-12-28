@@ -776,6 +776,7 @@ fn attach_requires_a_running_terminal() {
         role: Role::Observer,
         cols: 80,
         rows: 24,
+        scrollback: false,
     };
     let (terminal, view) = h.control.prepare_attach(&h.user, &request).unwrap();
     assert_eq!(terminal, h.host.terminal_of(&s.id));

@@ -543,6 +543,7 @@ impl TestClient {
             role,
             cols,
             rows,
+            scrollback: false,
         }));
         let attached = match response {
             Response::Attached(attached) => attached,

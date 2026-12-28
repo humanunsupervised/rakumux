@@ -281,6 +281,7 @@ impl App {
             role,
             cols,
             rows,
+            scrollback: false,
         };
         self.exec.job(move || AppEvent::Attached {
             generation,
