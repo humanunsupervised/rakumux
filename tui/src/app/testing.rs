@@ -76,6 +76,7 @@ pub fn view(id: &str, name: &str, last_active_at: i64) -> SessionView {
             agent_model: None,
             agent_reasoning: None,
             questions: Vec::new(),
+            answered_questions: Vec::new(),
         }),
         machine: None,
         heartbeat: None,

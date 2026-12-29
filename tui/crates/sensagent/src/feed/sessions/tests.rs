@@ -43,6 +43,7 @@ fn stored(places: bool) -> wire::SessionsStored {
         output: false,
         choices: false,
         models: false,
+        answered_questions: false,
         reasoning: false,
         heartbeats: false,
         run_sessions: false,
@@ -222,6 +223,7 @@ fn rakumux_com_says_how_many_it_holds() {
             output: false,
             choices: false,
             models: false,
+            answered_questions: false,
             reasoning: false,
             heartbeats: false,
             run_sessions: false,
@@ -243,6 +245,7 @@ fn rakumux_com_says_how_many_it_holds() {
             output: false,
             choices: false,
             models: false,
+            answered_questions: false,
             reasoning: false,
             heartbeats: false,
             run_sessions: false,
@@ -264,6 +267,7 @@ fn rakumux_com_says_how_many_it_holds() {
             output: false,
             choices: false,
             models: false,
+            answered_questions: false,
             reasoning: false,
             heartbeats: false,
             run_sessions: false,
@@ -285,6 +289,7 @@ fn rakumux_com_says_how_many_it_holds() {
             output: true,
             choices: false,
             models: false,
+            answered_questions: false,
             reasoning: false,
             heartbeats: false,
             run_sessions: false,
@@ -878,6 +883,51 @@ fn sessions_a_run_started_belong_to_it_once_rakumux_com_takes_them() {
     assert!(by_id(&upload, started.id.as_str())
         .get("heartbeat_run")
         .is_none());
+}
+
+#[test]
+fn only_accepted_live_codex_answer_ids_are_shared_with_their_conversation() {
+    let mut session = agent(view("01K89ZQ4D2F6H8J0K2M4N6P8R0"));
+    session.terminal.as_mut().unwrap().answered_questions = vec![
+        QuestionItemId {
+            call_id: "call_a".into(),
+            index: 1,
+        },
+        QuestionItemId {
+            call_id: "not a call".into(),
+            index: 1,
+        },
+        QuestionItemId {
+            call_id: "call_b".into(),
+            index: 65536,
+        },
+    ];
+    assert!(SessionState::of(&session)
+        .unwrap()
+        .answered_questions
+        .is_empty());
+    session.agent.as_mut().unwrap().kind = "codex".into();
+    let mut sessions = on(&[session.clone()]);
+    let first = body(sessions.next_request(NOW, WALL));
+    assert!(first["sessions"][0].get("answered_questions").is_none());
+    sessions.done(
+        true,
+        Ok(wire::SessionsStored {
+            answered_questions: true,
+            ..stored(false)
+        }),
+        NOW,
+    );
+    let sent = body(sessions.next_request(NOW + SETTLE, WALL));
+    assert_eq!(
+        sent["sessions"][0]["answered_questions"],
+        serde_json::json!([{"call_id":"call_a","index":1}])
+    );
+    session.agent_turn = None;
+    assert!(SessionState::of(&session)
+        .unwrap()
+        .answered_questions
+        .is_empty());
 }
 
 #[test]

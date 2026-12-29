@@ -3,7 +3,6 @@
 use super::*;
 use crate::agent_output::models;
 use session_core::codex_reply::{as_prompt, Selection};
-use session_core::model::QuestionPreview;
 
 const PICKER_WAIT: Duration = Duration::from_secs(3);
 const POLL: Duration = Duration::from_millis(40);
@@ -12,6 +11,59 @@ const POLL: Duration = Duration::from_millis(40);
 /// exact same question. Terminal line-wrapping can split words anywhere.
 fn compact(text: &str) -> String {
     text.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+/// During a tool call Codex shows a submitted item as a quoted question,
+/// a blank line, then an answer (sometimes just an ellipsis). Until the
+/// log has the message, use only unique titles in this live queue. Never
+/// use a draft, option highlight, or the displayed answer as transcript text.
+pub(super) fn queued(screen: &str, posted: &[QuestionPreview]) -> Vec<QuestionItemId> {
+    if posted.is_empty() {
+        return Vec::new();
+    }
+    let Some((before, queue)) = screen.rsplit_once("• Messages to be submitted") else {
+        return Vec::new();
+    };
+    let mut rows = queue.split("\n  ↳ ");
+    let header = rows.next().unwrap_or_default();
+    if !before
+        .lines()
+        .rev()
+        .take(6)
+        .any(|line| line.contains("esc to interrupt)"))
+        || compact(header) != "afternexttoolcall(pressesctointerruptandsendimmediately)"
+    {
+        return Vec::new();
+    }
+    let mut ids = Vec::new();
+    for row in rows {
+        let Some(quote) = row.strip_prefix("> ") else {
+            continue;
+        };
+        // On a narrow screen the quote can fill three lines. The
+        // fourth is then just an ellipsis, with no intervening blank.
+        let (block, rest) = quote.split_once("\n\n").unwrap_or((quote, ""));
+        let title = if let Some(title) = block.strip_suffix("\n    …") {
+            title
+        } else if rest
+            .lines()
+            .next()
+            .is_some_and(|line| line.starts_with("    ") && !line.trim().is_empty())
+        {
+            block
+        } else {
+            continue;
+        };
+        let title = compact(title);
+        let mut matching = posted.iter().filter(|q| compact(&q.question) == title);
+        if let (Some(item), None) = (matching.next(), matching.next()) {
+            let id = QuestionItemId::from(item);
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+    }
+    ids
 }
 
 fn picker(screen: &str) -> Option<&str> {
@@ -117,7 +169,7 @@ impl Inner {
                 .get(id)
                 .filter(|live| live.terminal == terminal)
                 .ok_or_else(|| not_live(id))?;
-            live.questions.previews(false)
+            live.open_questions(false)
         };
         if !items
             .iter()
@@ -283,6 +335,52 @@ mod tests {
             question: "Which branch?".into(),
             answer: "Stage it".into(),
         }
+    }
+
+    #[test]
+    fn only_submitted_unambiguous_items_in_the_codex_queue_count() {
+        let screen = concat!(
+            "• Working (7s • esc to interrupt)\n\n",
+            "• Messages to be submitted after next tool call (press esc to interrupt and\n",
+            "  send immediately)\n",
+            "  ↳ > Which\n    branch?\n\n    …\n",
+            "  ↳ Another message\n",
+            "  ↳ > Folder?\n\n    src\n\n",
+            "› > Draft?\n\n    still typing",
+        );
+        let mut posted = ["Which branch?", "Folder?", "Draft?"]
+            .into_iter()
+            .enumerate()
+            .map(|(index, question)| QuestionPreview {
+                call_id: "call_a".into(),
+                index,
+                question: question.into(),
+                asynchronous: true,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            queued(screen, &posted),
+            [
+                QuestionItemId::from(&posted[0]),
+                QuestionItemId::from(&posted[1])
+            ]
+        );
+        let narrow = screen.replace(
+            "Which\n    branch?\n\n    …",
+            "Wh\n    ich\n    branch?\n    …",
+        );
+        assert_eq!(queued(&narrow, &posted), queued(screen, &posted));
+        assert!(queued(&screen.replace("esc to interrupt)", "done)"), &posted).is_empty());
+        assert!(queued(
+            "• Queued follow-up inputs\n  Which branch?\n  Type your answer",
+            &posted
+        )
+        .is_empty());
+        posted.push(QuestionPreview {
+            call_id: "call_b".into(),
+            ..posted[0].clone()
+        });
+        assert_eq!(queued(screen, &posted), [QuestionItemId::from(&posted[1])]);
     }
 
     #[test]

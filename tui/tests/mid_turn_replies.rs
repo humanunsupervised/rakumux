@@ -615,6 +615,65 @@ fn a_paired_phone_discovers_the_private_terminal_without_a_bearer_token() {
     daemon.stop();
 }
 
+/// The session upload can settle an answer before Codex adds a user message.
+#[test]
+fn codex_terminal_answer_reaches_the_cloud_without_the_queue_text() {
+    let world = World::new();
+    world.cloud.state().accepts = vec!["answered_questions"];
+    let codex = world.home.join(".codex/sessions");
+    std::fs::create_dir_all(&codex).unwrap();
+    let log = codex.join(format!("rollout-date-{CONVERSATION}.jsonl"));
+    let arguments = json!({"questions":[{"title":"Branch?"},{"title":"Folder?"}]}).to_string();
+    let entries = [
+        json!({"type":"session_meta","payload":{"id":CONVERSATION,"source":"cli","cwd":world.work}}),
+        json!({"type":"event_msg","payload":{"type":"user_message","message":"Check this project"}}),
+        json!({"type":"response_item","payload":{"type":"function_call","name":"request_user_input_async","call_id":"ask","arguments":arguments}}),
+        json!({"type":"response_item","payload":{"type":"function_call_output","call_id":"ask","output":"{\"accepted\":true}"}}),
+    ];
+    let contents = entries
+        .iter()
+        .map(|row| format!("{row}\n"))
+        .collect::<String>();
+    std::fs::write(&log, &contents).unwrap();
+    let path = world.stand_in.join("codex");
+    std::fs::write(&path, r#"#!/bin/bash
+exec 9< "$1"
+printf '• Working (5s • esc to interrupt)\n'
+printf '• Messages to be submitted after next tool call (press esc to interrupt and\n  send immediately)\n'
+printf '  ↳ > Folder?\n\n    local-answer\n\n› Ask Codex to do anything\n GPT-5 low · ~\n'
+while sleep 0.25; do printf '\033[0m'; done
+"#).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut daemon = world.start_daemon();
+    let client = world.client();
+    let session = world.start_program(
+        &client,
+        "codex".into(),
+        &[path.to_str().unwrap(), log.to_str().unwrap()],
+    );
+    let mut service = world.start_service(1);
+    world.wait("the queued question ID on the next list", || {
+        world.cloud.state().sessions.as_ref().is_some_and(|list| {
+            let row = &list["sessions"][0];
+            row["id"] == session.id.as_str()
+                && row["conversation_id"] == CONVERSATION
+                && row["answered_questions"] == json!([{"call_id":"ask","index":1}])
+        })
+    });
+    assert!(!world
+        .cloud
+        .state()
+        .sessions
+        .as_ref()
+        .unwrap()
+        .to_string()
+        .contains("local-answer"));
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), contents);
+    service.stop();
+    let _ = client.shutdown();
+    daemon.stop();
+}
+
 /// A full-length prompt still goes through signature verification and
 /// reaches a terminal as one paste, even at four UTF-8 bytes per character.
 #[test]

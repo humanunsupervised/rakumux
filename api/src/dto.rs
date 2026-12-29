@@ -931,6 +931,7 @@ mod tests {
                 agent_model: None,
                 agent_reasoning: None,
                 questions: Vec::new(),
+                answered_questions: Vec::new(),
             }),
             pinned: true,
             git: Some(GitInfo {

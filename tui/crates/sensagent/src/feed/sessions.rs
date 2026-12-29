@@ -16,7 +16,9 @@ use std::time::Duration;
 use serde::Serialize;
 use session_core::activity::ActivityPhase;
 use session_core::ids::{SessionId, WorkspaceId};
-use session_core::model::{Lifecycle, ScopeRoot, SessionPlace, SessionStatus, SessionView};
+use session_core::model::{
+    Lifecycle, QuestionItemId, ScopeRoot, SessionPlace, SessionStatus, SessionView,
+};
 use session_core::workspace::Workspace;
 
 use super::wire::{self, FeedFailure, FeedRequest};
@@ -74,6 +76,9 @@ pub(crate) struct SessionState {
     choice: Option<ChoiceState>,
     #[serde(skip_serializing_if = "Option::is_none")]
     models: Option<models::Options>,
+    /// Items answered on the machine, including those waiting on a tool.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    answered_questions: Vec<QuestionItemId>,
     /// The heartbeat this session is a run of.
     #[serde(skip_serializing_if = "Option::is_none")]
     heartbeat: Option<HeartbeatRef>,
@@ -277,6 +282,21 @@ impl SessionState {
         if name.trim().is_empty() {
             return None;
         }
+        let conversation_id = view
+            .agent_turn
+            .as_ref()
+            .and_then(|turn| turn.conversation_id.clone())
+            .filter(|id| wire::conversation_id(id));
+        let answered_questions = view
+            .terminal
+            .as_ref()
+            .filter(|_| status == "live" && agent == Some("codex") && conversation_id.is_some())
+            .into_iter()
+            .flat_map(|terminal| &terminal.answered_questions)
+            .filter(|item| wire::call_id(&item.call_id) && item.index <= 65535)
+            .take(32)
+            .cloned()
+            .collect();
         Some(Self {
             id: view.id.as_str().to_owned(),
             name,
@@ -287,11 +307,8 @@ impl SessionState {
             status,
             lifecycle,
             phase,
-            conversation_id: view
-                .agent_turn
-                .as_ref()
-                .and_then(|turn| turn.conversation_id.clone())
-                .filter(|id| wire::conversation_id(id)),
+            conversation_id,
+            answered_questions,
             pinned: view.pinned,
             // Unix seconds on the daemon's side; never before 2020 on the wire.
             last_active_at: view
@@ -414,6 +431,7 @@ pub(crate) struct SessionSync {
     /// options.
     choices: bool,
     models: bool,
+    answered_questions: bool,
     reasoning: bool,
     /// The cloud's last answer said it takes heartbeats.
     heartbeats: bool,
@@ -471,6 +489,7 @@ impl SessionSync {
             output: false,
             choices: false,
             models: false,
+            answered_questions: false,
             reasoning: false,
             heartbeats: false,
             run_sessions: false,
@@ -550,6 +569,7 @@ impl SessionSync {
         self.output = false;
         self.choices = false;
         self.models = false;
+        self.answered_questions = false;
         self.reasoning = false;
         self.phone_terminal = false;
         self.heartbeats = false;
@@ -783,6 +803,11 @@ impl SessionSync {
                 session.models = None;
             }
         }
+        if !self.answered_questions {
+            for session in &mut list {
+                session.answered_questions.clear();
+            }
+        }
         if !self.heartbeats {
             for session in &mut list {
                 session.heartbeat = None;
@@ -847,6 +872,7 @@ impl SessionSync {
             without_choices(&mut smaller);
             for session in &mut smaller {
                 session.models = None;
+                session.answered_questions.clear();
             }
             request = wire::signed_sessions_upload(
                 &self.machine,
@@ -899,6 +925,7 @@ impl SessionSync {
                 self.output = stored.output;
                 self.choices = stored.choices;
                 self.models = stored.models;
+                self.answered_questions = stored.answered_questions;
                 self.reasoning = stored.reasoning;
                 self.heartbeats = stored.heartbeats;
                 self.run_sessions = stored.run_sessions;

@@ -26,6 +26,10 @@ used as the main thread's worktree; no transcript is parsed to guess one.
 - `detection.rs`: screen fallback.
 - `questions.rs` tracks open dialogs and accepted asynchronous questions for Catchup.
   A tagged reply closes the items it names. An ordinary user prompt clears the queue.
+  During a tool call, Codex may show an answer in its submission queue before logging it.
+  The daemon matches a complete, unique question title in that queue to the posted item
+  and shares its call ID and index. It waits for the log for ambiguous titles and all
+  answer text. Recalling a queued answer makes the item available again.
 - `recovery.rs`: root-thread lookup and safe resume flags.
 
 Reference: <https://developers.openai.com/codex/hooks>.

@@ -62,6 +62,7 @@ pub(crate) fn live_view(id: &SessionId, folder: &str, pid: u32) -> SessionView {
             agent_model: None,
             agent_reasoning: None,
             questions: Vec::new(),
+            answered_questions: Vec::new(),
         }),
         pinned: false,
         git: None,

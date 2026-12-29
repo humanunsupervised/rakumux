@@ -488,6 +488,7 @@ pub(crate) struct SessionsStored {
     /// `choices`).
     pub choices: bool,
     pub models: bool,
+    pub answered_questions: bool,
     pub reasoning: bool,
     /// It takes this machine's heartbeats, and which sessions are their runs
     /// (`accepts` has `heartbeats`).
@@ -522,6 +523,10 @@ pub(crate) fn sessions_stored(reply: &FeedHttpReply) -> Result<SessionsStored, F
         output: stored.accepts.iter().any(|name| name == "output"),
         choices: stored.accepts.iter().any(|name| name == "choices"),
         models: stored.accepts.iter().any(|name| name == "session_models"),
+        answered_questions: stored
+            .accepts
+            .iter()
+            .any(|name| name == "answered_questions"),
         reasoning: stored
             .accepts
             .iter()

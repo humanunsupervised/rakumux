@@ -345,6 +345,13 @@ conformance tests, not an HTTP server, database or local runtime.
   `pinned` (true or false) and omits `workspace`. The device signs `pin_session`
   for the session id and desired flag. The machine sets that flag through the daemon,
   preserving the workspace, and its next session list reflects the change.
+  Once the cloud accepts `answered_questions`, the machine can include up to 32
+  recent Codex question items answered in a live session. Each item names a
+  `call_id` and a zero-based `index` within the session's `conversation_id`.
+  Codex can queue an answer while a tool runs. The cloud stops offering that item
+  immediately and reads the answer itself from the chat once Codex records it.
+  Each list replaces the previous set, so recalling a queued answer can reopen
+  the item. A recorded answer in the chat keeps that item closed.
   A machine advertising `session_models` can switch an idle Codex, Claude Code or
   OpenCode session to a different model. Once the cloud accepts `session_models`, the
   session list can carry `models` with up to 20 names and the current selection when

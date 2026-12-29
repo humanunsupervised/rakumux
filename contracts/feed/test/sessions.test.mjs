@@ -18,6 +18,22 @@ test("session lists validate", () => {
   }
 });
 
+test("recent answers carry distinct call and item IDs only", () => {
+  const upload = structuredClone(fixtures.upload.valid[0]);
+  const session = upload.sessions[0];
+  const item = { call_id: "call_1", index: 0 };
+  const accepts = (items) => {
+    session.answered_questions = items;
+    return validators.sessionsUpload(upload);
+  };
+  assert.equal(accepts([item, { ...item, index: 1 }]), true);
+  assert.equal(accepts([item, item]), false);
+  assert.equal(accepts([{ ...item, answer: "text" }]), false);
+  assert.equal(accepts([{ ...item, index: -1 }]), false);
+  assert.equal(accepts([{ ...item, index: 65536 }]), false);
+  assert.equal(accepts(Array.from({ length: 33 }, (_, index) => ({ ...item, index }))), false);
+});
+
 test("a machine lists at most 200 sessions", () => {
   const base = fixtures.upload.valid[0];
   const one = base.sessions[1];

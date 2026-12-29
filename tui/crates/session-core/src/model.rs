@@ -477,6 +477,10 @@ pub struct TerminalView {
     /// A Codex question may still be open while its agent works.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub questions: Vec<QuestionPreview>,
+    /// Items answered in this conversation, including submissions queued by
+    /// the agent while a tool runs. The transcript supplies the answer text.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub answered_questions: Vec<QuestionItemId>,
 }
 
 /// A session-only model change. The user selects an identifier, never
@@ -557,6 +561,29 @@ pub struct QuestionPreview {
     /// Stays open independently of a dialog in the terminal.
     #[serde(default)]
     pub asynchronous: bool,
+}
+
+/// An item in a question call. Scoped to one agent conversation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionItemId {
+    pub call_id: String,
+    pub index: usize,
+}
+
+impl QuestionItemId {
+    /// Does this identify the given question in the same conversation?
+    pub fn matches(&self, item: &QuestionPreview) -> bool {
+        self.index == item.index && self.call_id == item.call_id
+    }
+}
+
+impl From<&QuestionPreview> for QuestionItemId {
+    fn from(item: &QuestionPreview) -> Self {
+        Self {
+            call_id: item.call_id.clone(),
+            index: item.index,
+        }
+    }
 }
 
 /// A prompt an agent shows on its screen that is answered by picking one of

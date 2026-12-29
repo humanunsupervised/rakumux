@@ -1401,6 +1401,7 @@ sleep 20
 #[test]
 fn a_working_codex_session_reports_only_unanswered_items_in_its_live_view() {
     use serde_json::json;
+    use session_core::api::ErrorCode;
     use std::fs;
     use std::io::Write;
     use std::os::unix::fs::PermissionsExt;
@@ -1428,7 +1429,14 @@ fn a_working_codex_session_reports_only_unanswered_items_in_its_live_view() {
         r#"#!/bin/bash
 printf '\033]0;[ ! ] Action Required | Review | repo\007\033[2J\033[H'
 cat working
-while sleep 0.25; do printf '\033[0m'; done
+while sleep 0.25; do
+    if [ -s queued ] && [ "$(<queued)" != "$shown" ]; then
+        shown=$(<queued)
+        printf '\033[2J\033[H%s' "$shown"
+    else
+        printf '\033[0m'
+    fi
+done
 "#,
     )
     .unwrap();
@@ -1443,16 +1451,71 @@ while sleep 0.25; do printf '\033[0m'; done
             .is_some_and(|terminal| terminal.questions.len() == 2)
     });
     assert_eq!(first.lifecycle, session_core::model::Lifecycle::Working);
+    // A terminal answer is queued immediately. Codex writes the user message
+    // only once its current tool finishes, possibly minutes later.
+    fs::write(
+        home.work.join("queued"),
+        concat!(
+            "• Working (5s • esc to interrupt)\n",
+            "• Messages to be submitted after next tool call (press esc to interrupt and\n",
+            "  send immediately)\n",
+            "  ↳ > Folder?\n\n    src\n",
+            "• Queued follow-up inputs\n  ? 1 question\n    shift+← to answer\n",
+            "› Ask Codex to do anything\n",
+        ),
+    )
+    .unwrap();
+    let queued = wait_session(
+        &mut client,
+        &id,
+        "hiding the queued answer before the log changes",
+        |s| {
+            s.terminal.as_ref().is_some_and(|terminal| {
+                terminal.questions.len() == 1
+                    && terminal.questions[0].index == 0
+                    && json!(terminal.answered_questions)
+                        == json!([{"call_id":"call_1", "index":1}])
+            })
+        },
+    );
     let selection = json!([{"question":"Folder?", "answer":"src",
         "questionItemId":json!([tool,"call_1",1]).to_string()}]);
-    for (text, remaining) in [
-        (format!("<send_user_message_question_reply>\n{selection}\n</send_user_message_question_reply>"),1),
-        ("Use main".to_string(),0),
-    ] {
-        writeln!(log,"{}",json!({"type":"event_msg","payload":{"type":"user_message","message":text}})).unwrap();
-        wait_session(&mut client,&id,"updating Catchup after the answer", |s| {
-            s.terminal.as_ref().is_some_and(|terminal| terminal.questions.len() == remaining &&
-                terminal.questions.iter().all(|q| q.question == "Branch?" && q.index == 0))
+    let reply = format!(
+        "<send_user_message_question_reply>\n{selection}\n</send_user_message_question_reply>"
+    );
+    let stale = Request::SessionSubmit {
+        id: id.clone(),
+        text: reply.clone(),
+        quiet_ms: Some(10000),
+        expect_foreground: queued.terminal.unwrap().foreground_process,
+        refuse_if_blocked: true,
+    };
+    assert!(
+        matches!(client.request(&stale), Response::Error { error } if error.code == ErrorCode::QuestionGone)
+    );
+    // A recalled answer should re-open until it is actually recorded.
+    fs::copy(home.work.join("working"), home.work.join("queued")).unwrap();
+    wait_session(&mut client, &id, "showing the recalled item", |s| {
+        s.terminal
+            .as_ref()
+            .is_some_and(|t| t.questions.len() == 2 && t.answered_questions.is_empty())
+    });
+    for (text, remaining) in [(reply, 1), ("Use main".to_string(), 0)] {
+        writeln!(
+            log,
+            "{}",
+            json!({"type":"event_msg","payload":{"type":"user_message","message":text}})
+        )
+        .unwrap();
+        wait_session(&mut client, &id, "updating Catchup after the answer", |s| {
+            s.terminal.as_ref().is_some_and(|terminal| {
+                terminal.questions.len() == remaining
+                    && terminal.answered_questions.len() == remaining
+                    && terminal
+                        .questions
+                        .iter()
+                        .all(|q| q.question == "Branch?" && q.index == 0)
+            })
         });
     }
     assert_eq!(client.request(&Request::DaemonShutdown), Response::Ok);

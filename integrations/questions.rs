@@ -41,7 +41,7 @@
 use super::LogAgent;
 use serde_json::Value;
 use session_core::api::{QuestionAnswer, MAX_ANSWER_TEXT_CHARS};
-use session_core::model::QuestionPreview;
+use session_core::model::{QuestionItemId, QuestionPreview};
 use std::collections::VecDeque;
 
 #[path = "antigravity/questions.rs"]
@@ -192,6 +192,16 @@ impl Asked {
     pub fn switched(&mut self) {
         self.open = None;
         self.codex = codex::Pending::default();
+    }
+
+    /// The outstanding asynchronous items in this Codex conversation.
+    pub fn codex_posted(&self) -> &[QuestionPreview] {
+        &self.codex.posted
+    }
+
+    /// Recently recorded answers in this Codex conversation.
+    pub fn codex_answers(&self) -> &[QuestionItemId] {
+        &self.codex.answered
     }
 
     /// Preview a blocking dialog only while it is on screen. Codex also

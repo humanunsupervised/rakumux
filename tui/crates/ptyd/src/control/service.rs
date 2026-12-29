@@ -43,8 +43,8 @@ use session_core::api::{
 use session_core::heartbeat::{Heartbeat, HeartbeatRunParent, HeartbeatRunRef};
 use session_core::ids::{HeartbeatId, ReplyId, SessionId, TerminalId, Token};
 use session_core::model::{
-    AgentInfo, Creator, LaunchSpec, Lifecycle, ProjectView, Reported, ResumeSource, ResumeSpec,
-    ScopeRoot, SessionStatus, SessionView, TerminalView,
+    AgentInfo, Creator, LaunchSpec, Lifecycle, ProjectView, QuestionItemId, QuestionPreview,
+    Reported, ResumeSource, ResumeSpec, ScopeRoot, SessionStatus, SessionView, TerminalView,
 };
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -149,6 +149,8 @@ struct LiveSession {
     /// What the agent's conversation showed of its questions, as of its last
     /// read (`session_answer`).
     questions: crate::agent_output::questions::Asked,
+    /// Submitted in Codex, waiting for a running tool before entering its log.
+    queued_answers: Vec<QuestionItemId>,
     /// Text for its agent once its prompt shows (`CreateSession::first_input`).
     first_input: Option<heartbeats::PendingInput>,
     /// The prompt with numbered options its agent's screen showed at its
@@ -185,6 +187,7 @@ impl LiveSession {
             places_scan: None,
             places_checked_ms: 0,
             questions: Default::default(),
+            queued_answers: Vec::new(),
             first_input: None,
             choice: None,
             agent_model: None,
@@ -201,7 +204,15 @@ impl LiveSession {
             .map(|f| f.turn().clone())
             .filter(|turn| turn.prompt.is_some() || turn.total > 0);
         self.questions = reader.map(|f| f.questions().clone()).unwrap_or_default();
+        self.queued_answers
+            .retain(|id| self.questions.codex_posted().iter().any(|q| id.matches(q)));
         self.output = follower;
+    }
+
+    fn open_questions(&self, blocked: bool) -> Vec<QuestionPreview> {
+        let mut open = self.questions.previews(blocked);
+        open.retain(|q| !q.asynchronous || !self.queued_answers.iter().any(|id| id.matches(q)));
+        open
     }
 
     fn conversation(&self) -> Option<&str> {
@@ -3177,6 +3188,11 @@ impl Inner {
         live.output_ms = now;
         live.choice = choice;
         if let Some(detection) = detection {
+            live.queued_answers = if detection.agent.as_deref() == Some("codex") {
+                codex_answers::queued(&screen, live.questions.codex_posted())
+            } else {
+                Vec::new()
+            };
             let new_agent = live.tracker.detected_agent() != detection.agent.as_deref();
             if reasoning.is_some() || new_agent || model.is_some() && model != live.agent_model {
                 live.agent_reasoning = reasoning;
@@ -3853,10 +3869,20 @@ impl Inner {
                             } else {
                                 // A numbered choice already describes the current dialog.
                                 // Earlier, asynchronous questions remain independent of it.
-                                live.questions.previews(
+                                live.open_questions(
                                     live.choice.is_none()
                                         && live.tracker.current() == Lifecycle::Blocked,
                                 )
+                            },
+                            answered_questions: if record.private {
+                                Vec::new()
+                            } else {
+                                live.queued_answers
+                                    .iter()
+                                    .chain(live.questions.codex_answers())
+                                    .take(32)
+                                    .cloned()
+                                    .collect()
                             },
                         }),
                     },

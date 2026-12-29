@@ -653,6 +653,22 @@
           "$ref": "#/$defs/choicePrompt"
         },
         "models": { "$ref": "#/$defs/sessionModels" },
+        "answered_questions": {
+          "description": "Recently answered Codex items in this live conversation, including submissions queued during a tool call. The next session list replaces these IDs. Answer text comes from the chat.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["call_id", "index"],
+            "properties": {
+              "call_id": { "$ref": "#/$defs/callId" },
+              "index": { "type": "integer", "minimum": 0, "maximum": 65535 }
+            }
+          }
+        },
         "workspace": {
           "description": "The workspace the session is in on its machine, by name; absent when it's in none. Only to a cloud that said it takes it (`sessions-stored` `accepts` has `workspaces`).",
           "$ref": "#/$defs/workspaceName"

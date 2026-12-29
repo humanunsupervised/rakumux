@@ -237,6 +237,7 @@ impl FakeControl {
                 agent_model: None,
                 agent_reasoning: None,
                 questions: Vec::new(),
+                answered_questions: Vec::new(),
             }),
             machine: None,
             heartbeat: None,

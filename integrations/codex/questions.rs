@@ -4,7 +4,7 @@
 
 use super::preview;
 use serde_json::Value;
-use session_core::model::QuestionPreview;
+use session_core::model::{QuestionItemId, QuestionPreview};
 
 const ASYNC: &str = "request_user_input_async";
 
@@ -12,7 +12,9 @@ const ASYNC: &str = "request_user_input_async";
 pub(super) struct Pending {
     /// Waiting for a receipt, or for the result of a blocking dialog.
     calls: Vec<Call>,
-    posted: Vec<QuestionPreview>,
+    pub(super) posted: Vec<QuestionPreview>,
+    /// Recently answered items, while the separate transcript upload catches up.
+    pub(super) answered: Vec<QuestionItemId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,7 +89,9 @@ impl Pending {
     fn user_message(&mut self, text: &str) {
         let Some(items) = text
             .strip_prefix("<send_user_message_question_reply>")
-            .and_then(|s| s.strip_suffix("</send_user_message_question_reply>"))
+            // Codex may append typed text to the same message.
+            .and_then(|s| s.rsplit_once("</send_user_message_question_reply>"))
+            .map(|(json, _)| json)
             .and_then(|s| serde_json::from_str::<Vec<Value>>(s).ok())
         else {
             *self = Self::default();
@@ -102,8 +106,15 @@ impl Pending {
             if id[0] != ASYNC || !item["answer"].is_string() {
                 continue;
             }
-            self.posted
-                .retain(|q| id[1] != q.call_id || id[2] != q.index);
+            if let Some(index) = self
+                .posted
+                .iter()
+                .position(|q| id[1] == q.call_id && id[2] == q.index)
+            {
+                let answered = self.posted.remove(index);
+                self.answered.insert(0, QuestionItemId::from(&answered));
+                self.answered.truncate(32);
+            }
         }
     }
 
@@ -169,7 +180,20 @@ mod tests {
             {"answer":"studio","questionItemId":json!([ASYNC,"one",0]).to_string()},
             {"answer":"work","questionItemId":[ASYNC,"two",1]},
         ]);
-        asked.note(agent, &user(&format!("<send_user_message_question_reply>\n{selections}\n</send_user_message_question_reply>")));
+        asked.note(agent, &user(&format!("<send_user_message_question_reply>\n{selections}\n</send_user_message_question_reply>yes")));
+        assert_eq!(
+            asked.codex_answers(),
+            [
+                QuestionItemId {
+                    call_id: "two".into(),
+                    index: 1
+                },
+                QuestionItemId {
+                    call_id: "one".into(),
+                    index: 0
+                },
+            ]
+        );
         assert_eq!(
             asked.previews(false),
             [
@@ -178,6 +202,7 @@ mod tests {
             ]
         );
         asked.note(agent, &user("Continue"));
+        assert!(asked.codex_answers().is_empty());
         assert!(asked.previews(false).is_empty());
         asked.note(agent, &call("three", ASYNC));
         asked.note(agent, &result("three", true));
