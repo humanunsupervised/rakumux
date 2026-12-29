@@ -1272,11 +1272,14 @@ fn short_path(path: &str) -> String {
 }
 
 #[cfg(test)]
+pub(crate) use tests::codex_log;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::io::Write;
 
-    fn codex_log(path: PathBuf) -> Follower {
+    pub(crate) fn codex_log(path: PathBuf) -> Follower {
         Follower {
             pid: 1,
             source: Source::Log {

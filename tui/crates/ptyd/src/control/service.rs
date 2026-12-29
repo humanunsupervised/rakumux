@@ -28,6 +28,7 @@ use super::replies::{CapturedKeys, ReplyDue, ReplyRing};
 use super::saved;
 use super::waits::{self, Observed, Outcome};
 use super::{ControlConfig, Detector};
+use crate::agent_output::{transcript::TranscriptSource, Follower};
 use crate::control_api::Caller;
 use crate::detect::{DetectInput, Detection};
 use crate::git;
@@ -120,8 +121,11 @@ struct LiveSession {
     recorded_resume: Option<Option<ResumeSpec>>,
     /// Since when a shell sits at its prompt.
     shell_since_ms: Option<i64>,
-    /// The running agent's conversation log, followed for its latest line.
-    output: Option<crate::agent_output::Follower>,
+    /// The mutable reader, taken out of the session during log I/O.
+    output: Option<Follower>,
+    /// The source of the published turn. Keep it readable until the next
+    /// refresh publishes its result, including a switch or a closed chat.
+    transcript: Option<TranscriptSource>,
     /// When the log was last read.
     output_checked_ms: i64,
     /// The agent's latest output line (`SessionView::agent_output`).
@@ -169,6 +173,7 @@ impl LiveSession {
             recorded_resume: None,
             shell_since_ms: None,
             output: None,
+            transcript: None,
             output_checked_ms: 0,
             agent_output: None,
             turn_started: false,
@@ -185,6 +190,31 @@ impl LiveSession {
             agent_model: None,
             agent_reasoning: None,
         }
+    }
+
+    fn publish_output(&mut self, follower: Option<Follower>) {
+        let reader = follower.as_ref();
+        self.transcript = reader.and_then(Follower::transcript_source);
+        self.agent_output = reader.and_then(|f| f.latest().map(String::from));
+        self.user_prompt = reader.and_then(|f| f.prompt().map(String::from));
+        self.turn = reader
+            .map(|f| f.turn().clone())
+            .filter(|turn| turn.prompt.is_some() || turn.total > 0);
+        self.questions = reader.map(|f| f.questions().clone()).unwrap_or_default();
+        self.output = follower;
+    }
+
+    fn conversation(&self) -> Option<&str> {
+        self.transcript.as_ref().map(TranscriptSource::conversation)
+    }
+
+    fn transcript_source(&self) -> Result<TranscriptSource, ApiError> {
+        self.transcript.clone().ok_or_else(|| {
+            ApiError::new(
+                ErrorCode::NotFound,
+                "no agent conversation is known in this session",
+            )
+        })
     }
 }
 
@@ -1996,14 +2026,14 @@ impl Inner {
             let shown = state
                 .live
                 .get(&record.id)
-                .and_then(|live| live.output.as_ref())
-                .filter(|reader| reader.agent() == "codex")
-                .and_then(crate::agent_output::Follower::conversation);
+                .and_then(|live| live.transcript.as_ref())
+                .filter(|source| source.agent() == "codex")
+                .map(TranscriptSource::conversation);
             let claimed = activity
                 .as_ref()
                 .map(|a| a.conversation_id.as_str())
                 .or_else(|| resolved_wd.as_ref()?.0.conversation_id.as_deref());
-            shown.is_none() || shown.as_deref() != claimed
+            shown.is_none() || shown != claimed
         };
         let (activity, resolved_wd) = if hidden || foreign_codex {
             (None, None)
@@ -2644,16 +2674,8 @@ impl Inner {
             let live = state.live.get(&record.id).ok_or_else(|| {
                 ApiError::new(ErrorCode::SessionNotLive, "the session isn't running")
             })?;
-            live.output
-                .as_ref()
-                .and_then(|follower| follower.transcript_source())
+            live.transcript_source()?
         };
-        let source = source.ok_or_else(|| {
-            ApiError::new(
-                ErrorCode::NotFound,
-                "no agent conversation is known in this session",
-            )
-        })?;
         let transcript = source.read(after, max_bytes, subagents).ok_or_else(|| {
             ApiError::new(
                 ErrorCode::Internal,
@@ -3063,14 +3085,11 @@ impl Inner {
                     live.output_ms > checked && now.saturating_sub(checked) >= interval
                 };
                 let agent = live.tracker.detected_agent().is_some();
-                let places = live
-                    .output
-                    .as_ref()
-                    .is_some_and(|follower| follower.transcript_source().is_some());
                 (agent && skipped(live.resume_checked_ms, RESUME_CHECK_MS))
                     || ((agent || live.output.is_some())
                         && skipped(live.output_checked_ms, OUTPUT_CHECK_MS))
-                    || (places && skipped(live.places_checked_ms, PLACES_CHECK_MS))
+                    || (live.transcript.is_some()
+                        && skipped(live.places_checked_ms, PLACES_CHECK_MS))
             })
             .map(|(id, live)| (id.clone(), live.terminal))
             .collect();
@@ -3236,7 +3255,7 @@ impl Inner {
         let mut left = None;
         let mut follower = match (info.and_then(|info| info.foreground.as_ref()), agent) {
             (Some(process), Some(agent)) => {
-                let mut follower = crate::agent_output::Follower::for_terminal(
+                let mut follower = Follower::for_terminal(
                     follower,
                     process,
                     &agent,
@@ -3262,29 +3281,15 @@ impl Inner {
             .and_then(|follower| Some((follower.conversation()?, follower.moved_at())));
         let finished = follower
             .as_mut()
-            .map(crate::agent_output::Follower::take_finished)
+            .map(Follower::take_finished)
             .unwrap_or_default();
-        let agent = follower.as_ref().map(crate::agent_output::Follower::agent);
+        let agent = follower.as_ref().map(Follower::agent);
         let mut state = self.lock();
         if let Some(live) = state
             .live
             .get_mut(session_id)
             .filter(|live| live.terminal == terminal)
         {
-            live.agent_output = follower
-                .as_ref()
-                .and_then(|follower| follower.latest().map(String::from));
-            live.user_prompt = follower
-                .as_ref()
-                .and_then(|follower| follower.prompt().map(String::from));
-            live.turn = follower
-                .as_ref()
-                .map(|follower| follower.turn().clone())
-                .filter(|turn| turn.prompt.is_some() || turn.total > 0);
-            live.questions = follower
-                .as_ref()
-                .map(|follower| follower.questions().clone())
-                .unwrap_or_default();
             // Drop a previous thread's directory and activity on a switch,
             // including stale reports carried through a daemon upgrade.
             if agent == Some("codex") {
@@ -3307,7 +3312,7 @@ impl Inner {
                     live.working_directory_pid = None;
                 }
             }
-            live.output = follower;
+            live.publish_output(follower);
             if let Some(left) = left {
                 live.tracker.on_conversation_left(&left, now);
             }
@@ -3372,13 +3377,12 @@ impl Inner {
             if now.saturating_sub(live.places_checked_ms) < PLACES_CHECK_MS {
                 return;
             }
-            let follower = live.output.as_ref();
-            let Some(source) = follower.and_then(|follower| follower.transcript_source()) else {
+            let Some(source) = live.transcript.clone() else {
                 live.places_scan = None;
                 return;
             };
             live.places_checked_ms = now;
-            let pid = follower.map(|follower| follower.pid());
+            let pid = live.output.as_ref().map(Follower::pid);
             (live.places_scan.take(), source, pid)
         };
         let mut scan = match scan {
@@ -3456,7 +3460,7 @@ impl Inner {
                 live.output
                     .as_ref()
                     .filter(|reader| reader.pid() == process.pid && reader.agent() == "codex")
-                    .and_then(crate::agent_output::Follower::conversation)
+                    .and_then(Follower::conversation)
             } else {
                 agent.and_then(|agent| {
                     state
@@ -3929,11 +3933,10 @@ impl Inner {
                 state
                     .live
                     .get(&record.id)
-                    .and_then(|live| live.output.as_ref())
-                    .and_then(crate::agent_output::Follower::conversation),
+                    .and_then(LiveSession::conversation),
             ) {
-                if agent.agent_session_id.as_deref() != Some(shown.as_str()) {
-                    agent.agent_session_id = Some(shown);
+                if agent.agent_session_id.as_deref() != Some(shown) {
+                    agent.agent_session_id = Some(shown.to_owned());
                     agent.agent_session_path = None;
                 }
             }
@@ -3954,10 +3957,7 @@ impl Inner {
                     Some(session_core::model::AgentTurn {
                         id: turn.id,
                         messages: turn.total,
-                        conversation_id: live
-                            .output
-                            .as_ref()
-                            .and_then(|follower| follower.conversation()),
+                        conversation_id: live.conversation().map(str::to_owned),
                     })
                 })
                 .flatten(),
@@ -4859,6 +4859,58 @@ fn shutting_down() -> ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_final_reply_is_readable_during_an_output_refresh() {
+        use serde_json::json;
+        use session_core::api::{TranscriptPart, TranscriptRole};
+        use std::io::Write;
+
+        let dir = tempfile::tempdir().unwrap();
+        let scope = ScopeRoot::from_canonical(dir.path().to_owned());
+        let mut live = LiveSession::new(TerminalId(1), scope);
+        let path = dir.path().join("rollout.jsonl");
+        let mut log = std::fs::File::create(&path).unwrap();
+        let prompt = json!({"type": "event_msg",
+            "payload": {"type": "user_message", "message": "Check docs"}});
+        writeln!(log, "{prompt}").unwrap();
+        let mut reader = crate::agent_output::codex_log(path);
+        reader.follow(None);
+        live.publish_output(Some(reader));
+        let read = |live: &LiveSession, after| {
+            live.transcript_source()
+                .unwrap()
+                .read(after, None, false)
+                .unwrap()
+        };
+        let first = read(&live, None);
+        assert_eq!(first.messages.len(), 1);
+
+        // Pause at exactly the point where follow_output releases the lock.
+        // The last line arrives with no further terminal activity.
+        let mut reader = live.output.take().unwrap();
+        assert_eq!(live.conversation(), Some(first.conversation_id.as_str()));
+        let answer = json!({"type": "response_item",
+            "payload": {"type": "message", "role": "assistant",
+                "content": [{"type": "output_text", "text": "All checked"}]}});
+        writeln!(log, "{answer}").unwrap();
+        let last = read(&live, Some(&first.cursor));
+        assert_eq!(last.conversation_id, first.conversation_id);
+        assert_eq!(last.messages.len(), 1);
+        assert_eq!(last.messages[0].role, TranscriptRole::Assistant);
+        assert!(matches!(last.messages[0].parts.as_slice(),
+            [TranscriptPart::Text { text, .. }] if text == "All checked"));
+
+        reader.follow(None);
+        live.publish_output(Some(reader));
+        assert!(read(&live, Some(&last.cursor)).messages.is_empty());
+        live.publish_output(None);
+        assert_eq!(live.conversation(), None);
+        assert_eq!(
+            live.transcript_source().unwrap_err().code,
+            ErrorCode::NotFound
+        );
+    }
 
     #[test]
     fn detected_agent_and_reported_identity_merge() {

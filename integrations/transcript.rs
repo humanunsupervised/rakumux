@@ -146,7 +146,7 @@ impl TranscriptSource {
         }
     }
 
-    fn conversation(&self) -> &str {
+    pub(crate) fn conversation(&self) -> &str {
         match self {
             TranscriptSource::Log { conversation, .. }
             | TranscriptSource::OpenCode { conversation, .. } => conversation,
