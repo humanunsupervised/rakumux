@@ -6,7 +6,8 @@
 //! Provider mappings live beside their hooks in `integrations/<agent>`:
 //! - **Claude Code**: one message per transcript entry, at its byte offset;
 //!   tool results are the `tool` role's.
-//! - **Codex**: one message per rollout line, at its byte offset: the user's
+//! - **Codex**: one message per rollout line, at its byte offset or a
+//!   continuation's segment time plus its ordinal: the user's
 //!   messages from their events, everything else from the response items.
 //! - **OpenCode**: OpenCode 2's `session_message` rows (one message per
 //!   block of a reply), else 1.x's `part` rows, changed since the cursor.
@@ -275,7 +276,7 @@ fn read_log(
     let (next, more) = scan(agent, path, from, budget, |entry, start| {
         let message = match agent {
             LogAgent::Claude => claude::read(entry, start, reading),
-            LogAgent::Codex => codex::message(entry, start),
+            LogAgent::Codex => codex::message(entry, super::codex::position(path, entry, start)),
             LogAgent::Pi => pi::message(entry, start),
             LogAgent::Copilot => copilot_reading.message(entry, start, reading.subagents.is_some()),
             LogAgent::Cursor => cursor::message(entry, start),
@@ -290,9 +291,12 @@ fn read_log(
     Some((messages, next, more))
 }
 
-/// Which file a cursor read, for logs their agent rewrites (GitHub
-/// Copilot's): its device and inode. `None` for append-only ones.
+/// Which file a cursor read, for Codex continuations and Copilot rewrites.
+/// Original Codex rollouts retain the unkeyed cursors of earlier releases.
 fn file_key(agent: LogAgent, path: &Path) -> Option<String> {
+    if agent == LogAgent::Codex {
+        return crate::resume::codex_segment(path).map(str::to_owned);
+    }
     if agent != LogAgent::Copilot {
         return None;
     }

@@ -109,8 +109,8 @@ use claude::claude_flags;
 use claude::claude_resume;
 use codex::codex_resume;
 pub(crate) use codex::{
-    codex_home, codex_open_rollout, codex_rollout_thread, codex_shared_server, codex_shared_thread,
-    codex_state,
+    codex_home, codex_open_rollout, codex_rollout_matches, codex_rollout_thread, codex_segment,
+    codex_shared_server, codex_shared_thread, codex_state,
 };
 use copilot::copilot_resume;
 pub(crate) use copilot::{

@@ -103,7 +103,7 @@
       }
     },
     "position": {
-      "description": "Where a message is in its conversation; messages sort by it. A byte offset into the agent's log for Claude Code and Codex; for OpenCode, its own order times 1024 plus the block's index.",
+      "description": "Messages sort by this position. Claude Code and original Codex rollouts use byte offsets. Codex continuations use the segment creation time in microseconds plus the record ordinal. OpenCode uses its own order times 1024 plus the block's index.",
       "type": "integer",
       "minimum": 0,
       "maximum": 9007199254740991

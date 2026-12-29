@@ -8,7 +8,7 @@
 //! Provider implementations live beside their hooks in `integrations/<agent>`:
 //! - **Claude Code**: `<config dir>/projects/*/<conversation>.jsonl`, the
 //!   conversation being the one in `<config dir>/sessions/<pid>.json`.
-//! - **Codex**: the `rollout-…-<thread>.jsonl` file held by the process or its shared server.
+//! - **Codex**: the thread's current rollout held by the process or its shared server.
 //! - **OpenCode**: its database (`opencode.db`), for the conversation its
 //!   Rakumux plugin bound to the session, else the folder's newest one.
 //! - **Pi**: `<agent dir>/sessions/--<folder>--/<time>_<id>.jsonl`, for the
@@ -312,9 +312,25 @@ impl Follower {
         title: &str,
     ) -> Option<Self> {
         let target = || codex::Target::from_screen(bound, title);
-        if let Some(old) = previous.filter(|old| old.pid == process.pid) {
-            if old.shared_codex.is_none() || old.shared_codex == target() {
-                return Some(old);
+        let previous = previous.filter(|old| old.pid == process.pid);
+        if let Some(old) = &previous {
+            let Source::Log {
+                agent: LogAgent::Codex,
+                conversation: Some(thread),
+                path,
+                ..
+            } = &old.source
+            else {
+                return previous;
+            };
+            // A rollback keeps both the TUI's pid and its thread title.
+            let writer = match &old.shared_codex {
+                None => Some(process.pid),
+                Some(_) if old.shared_codex == target() => crate::resume::codex_shared_server(),
+                Some(_) => None,
+            };
+            if writer.is_some_and(|pid| codex::still_open(pid, thread, path)) {
+                return previous;
             }
         }
         let mut shared_codex = None;
@@ -334,13 +350,30 @@ impl Follower {
                 log(LogAgent::Claude, Some(id), path)
             }
             "codex" => {
-                let path = crate::resume::codex_open_rollout(process.pid).or_else(|| {
+                let shared = previous
+                    .as_ref()
+                    .is_some_and(|old| old.shared_codex.is_some());
+                let direct = if shared {
+                    None
+                } else {
+                    crate::resume::codex_open_rollout(process.pid)
+                };
+                let (id, path) = direct.or_else(|| {
                     let selected = target()?;
-                    let path = selected.log(process)?;
+                    let rollout = selected.log(process)?;
                     shared_codex = Some(selected);
-                    Some(path)
+                    Some(rollout)
                 })?;
-                log(LogAgent::Codex, None, path)
+                // A child process can hold the log, and an explicit
+                // binding can name a file the server has already closed.
+                if let Some(old) = &previous {
+                    if matches!(&old.source, Source::Log { path: old_path, .. } if old_path == &path)
+                        && old.shared_codex == shared_codex
+                    {
+                        return previous;
+                    }
+                }
+                log(LogAgent::Codex, Some(id), path)
             }
             // Its file is found on the first read.
             "pi" => log(LogAgent::Pi, None, PathBuf::new()),
@@ -435,46 +468,15 @@ impl Follower {
         }
     }
 
-    /// The conversation followed: the one its log was found for (Claude
-    /// Code's, Pi's, …), Codex's thread from its
-    /// `rollout-<time>-<thread>.jsonl`, the OpenCode session last read, or
-    /// the Amp thread bound.
+    /// The conversation followed: the one its log was found for, the
+    /// OpenCode session last read, or the Amp thread bound.
     pub fn conversation(&self) -> Option<String> {
         let id = match &self.source {
-            Source::Log {
-                agent:
-                    LogAgent::Claude
-                    | LogAgent::Pi
-                    | LogAgent::Copilot
-                    | LogAgent::Cursor
-                    | LogAgent::Kimi
-                    | LogAgent::Droid
-                    | LogAgent::Amp
-                    | LogAgent::Antigravity,
-                conversation,
-                ..
-            } => conversation.clone()?,
-            Source::Log {
-                agent: LogAgent::Codex,
-                path,
-                ..
-            } => {
-                let stem = path.file_stem()?.to_str()?;
-                stem.get(stem.len().checked_sub(36)?..)?.to_owned()
+            Source::Log { conversation, .. } | Source::OpenCode { conversation, .. } => {
+                conversation.clone()?
             }
-            Source::Log {
-                agent: LogAgent::Grok,
-                conversation,
-                ..
-            } => conversation.clone()?,
-            Source::OpenCode { conversation, .. } => conversation.clone()?,
         };
-        let valid = !id.is_empty()
-            && id.len() <= 128
-            && id
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'));
-        valid.then_some(id)
+        crate::resume::is_conversation_id(&id).then_some(id)
     }
 
     /// Where the whole conversation is read from, once it's known.
@@ -740,7 +742,11 @@ impl Follower {
                         self.reply_state.complete = self.reply.is_some();
                     } else if step != Step::Keep {
                         let complete = matches!(step, Step::Complete { .. });
-                        self.reply = next_reply(self.reply.take(), step, *position);
+                        let position = match agent {
+                            LogAgent::Codex => codex::position(path, entry, *position),
+                            _ => *position,
+                        };
+                        self.reply = next_reply(self.reply.take(), step, position);
                         let state = &mut self.reply_state;
                         state.at = self.reply.as_ref().and(at);
                         state.live = live && self.reply.is_some();
@@ -1268,7 +1274,7 @@ mod tests {
             pid: 1,
             source: Source::Log {
                 agent: LogAgent::Codex,
-                conversation: None,
+                conversation: Some(THREAD.to_owned()),
                 path,
                 offset: 0,
                 partial: Vec::new(),
@@ -1569,6 +1575,54 @@ mod tests {
         );
         assert_eq!(follower.conversation().as_deref(), Some(thread));
         assert_eq!(follower.agent(), "codex");
+    }
+
+    #[test]
+    fn codex_replies_and_transcript_pages_use_the_same_continuation_order() {
+        use serde_json::json;
+        let directory = tempfile::tempdir().unwrap();
+        let mut cursor = None;
+        let mut previous = 363_000_000;
+        for segment in [
+            "019a1c77-bb00-7abc-8234-0123456789ab",
+            "019a1c78-0cc0-7456-abcd-abcdef123456",
+        ] {
+            let path = directory
+                .path()
+                .join(format!("rollout-date-{THREAD}_{segment}.jsonl"));
+            let mut file = File::create(&path).unwrap();
+            let mut follower = codex_log(path);
+            let entry =
+                |ordinal, payload| json!({"type":"event_msg","ordinal":ordinal,"payload":payload});
+            let prompt = entry(20, json!({"type":"user_message","message":"Check it"}));
+            let answer = json!({"type":"response_item","ordinal":21,"payload":{"type":"message",
+                "role":"assistant","content":[{"type":"output_text","text":"Checked"}]}});
+            let end = entry(
+                22,
+                json!({"type":"task_complete","turn_id":"turn","last_agent_message":"Checked"}),
+            );
+            writeln!(file, "{prompt}\n{answer}\n{end}").unwrap();
+            follower.follow(None);
+            let source = follower.transcript_source().unwrap();
+            let page = source.read(cursor.as_ref(), None, false).unwrap();
+            assert_eq!(page.messages.len(), 2);
+            let finish = follower.reply().unwrap().position.unwrap();
+            assert!(previous < page.messages[0].position);
+            assert!(page.messages[0].position < page.messages[1].position);
+            assert!(page.messages[1].position < finish);
+            assert!(finish < 1 << 53);
+            writeln!(
+                file,
+                "{}",
+                entry(23, json!({"type":"user_message","message":"Next"}))
+            )
+            .unwrap();
+            let next = source.read(Some(&page.cursor), None, false).unwrap();
+            assert_eq!(next.messages.len(), 1);
+            assert!(next.messages[0].position > finish);
+            previous = next.messages[0].position;
+            cursor = Some(next.cursor);
+        }
     }
 
     #[test]

@@ -79,8 +79,10 @@ conformance tests, not an HTTP server, database or local runtime.
   output). A part is `text` or `reasoning` `{text}`, `tool_call` `{call_id?, name, input}` or
   `tool_result` `{call_id?, output, error?}`, each with `truncated?`; texts are at most **65536
   UTF-8 bytes**, plain text (tab, LF, CR), and a tool's input or output may be empty. Messages sort
-  by `position`, then `id`: Claude Code's and Codex's are byte offsets into their logs, OpenCode's
-  its own order times 1024 plus a block's index. The session is the one that last showed the chat.
+  by `position`, then `id`. Claude Code and original Codex rollouts use byte offsets. When Codex
+  continues a thread in a new rollout, the segment's creation time in microseconds plus the
+  record ordinal orders its messages after earlier uploads. OpenCode uses its own order times
+  1024 plus a block's index. The session is the one that last showed the chat.
 - **Subagents:** a chat's messages may come from its subagents, the agents its agent started with
   a tool call (Claude Code's `Agent`, OpenCode's and GitHub Copilot's `task`), each working in a
   conversation of its own. Such a message carries `subagent: {id, call_id?, label?}` (`subagent`

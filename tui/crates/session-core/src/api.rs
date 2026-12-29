@@ -981,8 +981,9 @@ pub struct TranscriptCursor {
     /// How far: a byte offset into the agent's log, or the last
     /// `time_updated` OpenCode gave.
     pub offset: u64,
-    /// OpenCode: the id of the last row read at `offset`. GitHub Copilot:
-    /// the log file read (it rewrites its log when a turn is taken back).
+    /// OpenCode stores the last row id read at `offset`. GitHub Copilot
+    /// stores the log file identity. Codex stores the continuation UUID
+    /// when a thread starts writing to a new rollout after a rollback.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
     /// Where each of the conversation's subagents was read to, by reads with
@@ -1035,8 +1036,9 @@ pub struct TranscriptPage {
 pub struct TranscriptMessage {
     /// Unique in the conversation: the agent's own id, or the position.
     pub id: String,
-    /// Where it goes: messages sort by it. A byte offset into Claude Code's
-    /// and Codex's logs; OpenCode's own order times 1024, plus the block.
+    /// Messages sort by this. Claude Code and original Codex rollouts use
+    /// byte offsets. Codex continuations use segment time plus ordinal.
+    /// OpenCode uses its own order times 1024, plus the block.
     pub position: u64,
     pub role: TranscriptRole,
     /// When the agent wrote it (Unix milliseconds).

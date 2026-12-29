@@ -4,12 +4,42 @@ use crate::host::ProcessInfo;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
+/// Original rollouts keep their byte positions. A continuation starts at
+/// byte zero and can reuse ordinals from the discarded end of the thread.
+/// Order it by the segment UUIDv7's creation time (in microseconds) plus
+/// the record ordinal, identical for live replies and transcript replays.
+pub(super) fn position(path: &Path, entry: &Value, offset: u64) -> u64 {
+    let Some(segment) = crate::resume::codex_segment(path) else {
+        return offset;
+    };
+    let clock = u64::from_str_radix(&segment[..13].replace('-', ""), 16);
+    let ordinal = entry
+        .get("ordinal")
+        .and_then(Value::as_u64)
+        .unwrap_or(offset);
+    clock
+        .ok()
+        .and_then(|ms| (ms * 1_000).checked_add(ordinal))
+        .filter(|position| *position <= (1 << 53) - 1)
+        .unwrap_or(offset)
+}
+
 /// A shared app server writes many threads. Only follow a binding or a
 /// unique named, open TUI thread in this folder or a linked worktree.
 #[derive(Debug, PartialEq)]
 pub(super) enum Target {
     Bound(String),
     Named { name: String, folder: String },
+}
+
+/// Fast path while the thread's only open rollout is still the one being
+/// read. When the shared server has both files open, consult its database.
+pub(super) fn still_open(pid: u32, thread: &str, path: &Path) -> bool {
+    let files = crate::procinfo::open_files(pid);
+    files.iter().any(|file| file == path)
+        && !files
+            .iter()
+            .any(|file| file != path && crate::resume::codex_rollout_matches(file, thread))
 }
 
 impl Target {
@@ -33,21 +63,21 @@ impl Target {
         })
     }
 
-    pub(super) fn log(&self, process: &ProcessInfo) -> Option<PathBuf> {
+    pub(super) fn log(&self, process: &ProcessInfo) -> Option<(String, PathBuf)> {
         let home = crate::resume::codex_home()?;
         let db = crate::resume::codex_state(&home)?;
         let cwd = crate::procinfo::cwd_of(process.pid)?;
-        let path = self.lookup(&db, &cwd)?;
+        let (id, path) = self.lookup(&db, &cwd)?;
         if matches!(self, Self::Named { .. }) {
             let pid = crate::resume::codex_shared_server()?;
             if !crate::procinfo::open_files(pid).contains(&path) {
                 return None;
             }
         }
-        Some(path)
+        Some((id, path))
     }
 
-    fn lookup(&self, db: &rusqlite::Connection, cwd: &Path) -> Option<PathBuf> {
+    fn lookup(&self, db: &rusqlite::Connection, cwd: &Path) -> Option<(String, PathBuf)> {
         let (id, path): (String, String) = match self {
             Self::Bound(id) => db
                 .query_row(
@@ -79,12 +109,9 @@ impl Target {
             }
         };
         let path = PathBuf::from(path);
-        (path
-            .file_name()?
-            .to_str()?
-            .ends_with(&format!("-{id}.jsonl"))
+        (crate::resume::codex_rollout_matches(&path, &id)
             && crate::resume::codex_rollout_thread(&path)? == id)
-            .then_some(path)
+            .then_some((id, path))
     }
 }
 
@@ -310,12 +337,12 @@ mod tests {
             Target::from_screen(None, "[ . ] Action Required | Review | repo"),
             Target::from_screen(None, "Review | repo")
         );
-        assert_eq!(target.lookup(&db, cwd), Some(first));
+        assert_eq!(target.lookup(&db, cwd), Some(("first".into(), first)));
         assert!(target.lookup(&db, Path::new("/elsewhere")).is_none());
         let second = review(&db, dir.path(), "second", cwd);
         assert!(target.lookup(&db, cwd).is_none());
         let exact = Target::from_screen(Some("second"), "").unwrap();
-        assert_eq!(exact.lookup(&db, cwd), Some(second));
+        assert_eq!(exact.lookup(&db, cwd), Some(("second".into(), second)));
     }
 
     #[test]
@@ -336,15 +363,18 @@ mod tests {
         add("unrelated", &other);
         assert_eq!(target.lookup(&db, &work), None);
         let main = add("main", &repo);
-        assert_eq!(target.lookup(&db, &work), Some(main.clone()));
+        assert_eq!(
+            target.lookup(&db, &work),
+            Some(("main".into(), main.clone()))
+        );
         let different = Target::from_screen(None, "Review | docs").unwrap();
         assert_ne!(target, different);
         assert_eq!(different.lookup(&db, &work), None);
         let docs = repo.join("docs");
         fs::create_dir(&docs).unwrap();
         let second = add("docs", &docs);
-        assert_eq!(target.lookup(&db, &work), Some(main));
-        assert_eq!(different.lookup(&db, &work), Some(second));
+        assert_eq!(target.lookup(&db, &work), Some(("main".into(), main)));
+        assert_eq!(different.lookup(&db, &work), Some(("docs".into(), second)));
         // A thread's folder in a title cannot redirect to a different rollout.
         fs::write(
             root.join("rollout-date-docs.jsonl"),

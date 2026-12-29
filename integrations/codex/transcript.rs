@@ -1,5 +1,5 @@
-//! Codex's conversation, from its rollout file: one message per line, at its
-//! byte offset. What the user typed comes from its `user_message` events (the
+//! Codex's conversation, one message per rollout line at its position in
+//! the thread. What the user typed comes from its `user_message` events (the
 //! `user` response items also hold what Codex adds); the assistant's text,
 //! reasoning summaries and tool calls, and the tools' output (the `tool`
 //! role's), from the response items. A reply recorded both as an event and

@@ -52,12 +52,41 @@ pub(crate) fn codex_shared_thread(conversation: &str) -> bool {
     let Some(pid) = codex_shared_server() else {
         return false;
     };
-    let suffix = format!("-{conversation}.jsonl");
-    crate::procinfo::open_files(pid).iter().any(|path| {
-        path.file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name.starts_with("rollout-") && name.ends_with(&suffix))
-    })
+    crate::procinfo::open_files(pid)
+        .iter()
+        .any(|path| codex_rollout_matches(path, conversation))
+}
+
+/// Codex can continue the same thread in `rollout-…-<thread>_<segment>.jsonl`.
+/// The final UUIDv7 identifies that file, never another conversation.
+fn rollout_parts(path: &Path) -> Option<(&str, Option<&str>)> {
+    let name = path
+        .file_name()?
+        .to_str()?
+        .strip_prefix("rollout-")?
+        .strip_suffix(".jsonl")?;
+    let Some((stem, segment)) = name.rsplit_once('_') else {
+        return Some((name, None));
+    };
+    let valid = segment.len() == 36
+        && segment.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            14 => b == b'7',
+            _ => b.is_ascii_hexdigit(),
+        });
+    valid.then_some((stem, Some(segment)))
+}
+
+/// The identity of a continuation, absent on the thread's original log.
+pub(crate) fn codex_segment(path: &Path) -> Option<&str> {
+    rollout_parts(path)?.1
+}
+
+/// Does an open rollout name this thread, including after a rollback?
+pub(crate) fn codex_rollout_matches(path: &Path, conversation: &str) -> bool {
+    rollout_parts(path)
+        .and_then(|(stem, _)| stem.strip_suffix(conversation))
+        .is_some_and(|prefix| prefix.ends_with('-'))
 }
 
 pub(super) fn codex_resume(
@@ -89,7 +118,7 @@ pub(super) fn codex_resume(
 }
 
 fn codex_open_thread(pid: u32) -> Option<String> {
-    codex_open_rollouts(pid).find_map(|path| codex_rollout_thread(&path))
+    codex_open_rollout(pid).map(|(id, _)| id)
 }
 
 /// The rollout files `pid` (or a process it started) has open.
@@ -108,8 +137,11 @@ fn codex_open_rollouts(pid: u32) -> impl Iterator<Item = PathBuf> {
 }
 
 /// The rollout file of the interactive thread `pid` runs, when it has one open.
-pub(crate) fn codex_open_rollout(pid: u32) -> Option<PathBuf> {
-    codex_open_rollouts(pid).find(|path| codex_rollout_thread(path).is_some())
+pub(crate) fn codex_open_rollout(pid: u32) -> Option<(String, PathBuf)> {
+    codex_open_rollouts(pid).find_map(|path| {
+        let id = codex_rollout_thread(&path)?;
+        codex_rollout_matches(&path, &id).then_some((id, path))
+    })
 }
 
 pub(crate) fn codex_rollout_thread(path: &Path) -> Option<String> {
@@ -146,6 +178,25 @@ pub(super) fn codex_recent_thread(home: &Path, cwd: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn codex_rollout_names_distinguish_a_thread_from_its_continuation() {
+        let thread = "019a1b2c-3d4e-7f60-8a9b-0c1d2e3f4a5b";
+        let segment = "019a1c77-bb00-7abc-8234-0123456789ab";
+        let path = |suffix: &str| PathBuf::from(format!("rollout-date-{thread}{suffix}.jsonl"));
+        let original = path("");
+        let next = path(&format!("_{segment}"));
+        assert!(codex_rollout_matches(&original, thread));
+        assert_eq!(codex_segment(&original), None);
+        assert!(codex_rollout_matches(&next, thread));
+        assert_eq!(codex_segment(&next), Some(segment));
+        assert!(!codex_rollout_matches(&next, segment));
+        assert!(!codex_rollout_matches(&path("_other"), thread));
+        assert!(!codex_rollout_matches(
+            &path(&format!("-{segment}")),
+            thread
+        ));
+    }
 
     #[test]
     fn resume_the_thread_the_shared_server_is_writing() {

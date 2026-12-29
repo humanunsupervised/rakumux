@@ -999,6 +999,90 @@ fn shared_codex(home: &TestHome, folder: &std::path::Path) -> (std::path::PathBu
 
 #[cfg(target_os = "linux")]
 #[test]
+fn a_shared_codex_chat_continues_in_a_new_rollout_without_changing_threads() {
+    use serde_json::json;
+    use session_core::api::TranscriptRole;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = TestHome::new();
+    let (codex, original) = shared_codex(&home, &home.work);
+    let script = home.work.join("codex");
+    fs::write(
+        &script,
+        "#!/bin/bash\nprintf '\\033]0;Review | repo\\007'\nread -r -t 60\n",
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let (mut daemon, reg) = start_daemon_with(&home, &launcher(&home), &[("CODEX_HOME", &codex)]);
+    let mut client = TestClient::connect(&reg.socket);
+    client.hello(&reg.token);
+    let id = create(&mut client, &home, &["exec ./codex"]).id;
+    wait_session(&mut client, &id, "following the first file", |s| {
+        s.user_prompt.as_deref() == Some("Check docs")
+    });
+    let read = |client: &mut TestClient, after| {
+        let Response::Transcript { transcript } = client.request(&Request::SessionTranscript {
+            id: id.clone(),
+            after,
+            max_bytes: None,
+            subagents: false,
+        }) else {
+            panic!("missing chat");
+        };
+        transcript
+    };
+    let old = read(&mut client, None);
+    assert_eq!(old.messages.len(), 2);
+    assert_eq!(old.cursor.key, None);
+
+    // Codex rolls back part of the thread. The title, pid and thread id
+    // stay the same. The old byte cursor lands inside the new prompt.
+    const SEGMENT: &str = "019a1c77-bb00-7abc-8234-0123456789ab";
+    let path = codex.join(format!("rollout-later-{REVIEW_THREAD}_{SEGMENT}.jsonl"));
+    let meta = json!({"type":"session_meta","ordinal":2,"payload":{"id":REVIEW_THREAD,
+        "source":"vscode","history_base":{"thread_id":REVIEW_THREAD,"end_ordinal_exclusive":2,"end_byte_offset":120}}});
+    let prompt = json!({"type":"event_msg","ordinal":3,"payload":{"type":"item_completed",
+        "item":{"type":"UserMessage","content":[{"type":"text","text":"Review again"}]}}});
+    let answer = json!({"type":"response_item","ordinal":4,"payload":{"type":"message",
+        "role":"assistant","content":[{"type":"output_text","text":"All checked"}]}});
+    let event = json!({"type":"event_msg","ordinal":5,"payload":{"type":"item_completed",
+        "item":{"type":"AgentMessage","content":[{"type":"Text","text":"All checked"}]}}});
+    fs::write(&path, format!("{meta}\n{prompt}\n{answer}\n{event}\n")).unwrap();
+    let _new = fs::File::open(&path).unwrap();
+    rusqlite::Connection::open(codex.join("state_5.sqlite"))
+        .unwrap()
+        .execute(
+            "UPDATE threads SET rollout_path = ?1 WHERE id = ?2",
+            [path.to_str().unwrap(), REVIEW_THREAD],
+        )
+        .unwrap();
+    drop(original);
+    let updated = wait_until(Duration::from_secs(10), || {
+        let view = session(&mut client, &id);
+        view.user_prompt.as_deref() == Some("Review again")
+            && view.agent_output.as_deref() == Some("All checked")
+    });
+    let next = read(&mut client, Some(old.cursor.clone()));
+    let replay = read(&mut client, None);
+    let idle = read(&mut client, Some(next.cursor.clone()));
+    assert_eq!(client.request(&Request::DaemonShutdown), Response::Ok);
+    assert_eq!(wait_exit(&mut daemon), Some(0));
+
+    assert!(updated, "still following the old rollout");
+    assert_eq!(next.conversation_id, REVIEW_THREAD);
+    assert_eq!(next.cursor.key.as_deref(), Some(SEGMENT));
+    assert_eq!(next.messages.len(), 2);
+    assert_eq!(next.messages[0].role, TranscriptRole::User);
+    assert_eq!(next.messages[1].role, TranscriptRole::Assistant);
+    assert!(next.messages[0].position > old.cursor.offset);
+    assert!(next.messages[1].position > next.messages[0].position);
+    assert_eq!(replay, next);
+    assert!(idle.messages.is_empty());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn a_shared_codex_hook_from_another_terminal_never_changes_the_visible_chat() {
     use session_core::activity::{ActivityEvent, ActivityPhase, ActivityUpdate, ACTIVITY_VERSION};
     use session_core::api::{AgentWorkingDirectory, Report};
