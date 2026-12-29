@@ -153,10 +153,10 @@
       "maxUtf8Bytes": 512
     },
     "partText": {
-      "description": "A message part's text as plain text, at most 64 KiB (longer text is cut and the part says `truncated`). Tab, LF and CR are allowed; other terminal controls, format controls, default-ignorables and lone surrogates are not.",
+      "description": "A message part's text as plain text, up to 200,000 UTF-8 bytes for a user prompt and 64 KiB otherwise (longer text is cut and the part says `truncated`). Tab, LF and CR are allowed; other terminal controls, format controls, default-ignorables and lone surrogates are not.",
       "type": "string",
       "minLength": 1,
-      "maxUtf8Bytes": 65536,
+      "maxUtf8Bytes": 200000,
       "not": {
         "pattern": "[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\\p{Cf}\\p{Cs}\\p{Default_Ignorable_Code_Point}]"
       }
@@ -192,7 +192,7 @@
           "required": ["type", "text"],
           "properties": {
             "type": { "const": "reasoning" },
-            "text": { "$ref": "#/$defs/partText" },
+            "text": { "type": "string", "$ref": "#/$defs/partText", "maxUtf8Bytes": 65536 },
             "truncated": { "$ref": "#/$defs/truncated" }
           }
         },
@@ -225,6 +225,14 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "position", "role", "parts"],
+      "if": { "properties": { "role": { "const": "user" } } },
+      "else": {
+        "properties": {
+          "parts": { "type": "array", "items": { "type": "object", "properties": {
+            "text": { "type": "string", "maxUtf8Bytes": 65536 }
+          } } }
+        }
+      },
       "properties": {
         "id": { "$ref": "#/$defs/messageId" },
         "position": { "$ref": "#/$defs/position" },
@@ -257,10 +265,11 @@
       }
     },
     "promptText": {
-      "description": "What the user writes back to an agent, as plain text of at most 8192 UTF-8 bytes. Tab, LF and CR are allowed; other terminal controls, format controls, default-ignorables and lone surrogates are not.",
+      "description": "What the user writes back to an agent, as plain text of at most 50,000 Unicode characters (up to 200,000 UTF-8 bytes). Tab, LF and CR are allowed; other terminal controls, format controls, default-ignorables and lone surrogates are not.",
       "type": "string",
       "minLength": 1,
-      "maxUtf8Bytes": 8192,
+      "maxLength": 50000,
+      "maxUtf8Bytes": 200000,
       "pattern": "[\\p{L}\\p{N}\\p{P}\\p{S}]",
       "not": {
         "pattern": "[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\\p{Cf}\\p{Cs}\\p{Default_Ignorable_Code_Point}]"
@@ -452,8 +461,8 @@
           "$ref": "#/$defs/choiceAnswer"
         },
         "signed": {
-          "description": "The command a device paired with the machine signed for it (`signedCommand`): a machine with paired devices carries it out only with one; absent when written without one.",
-          "$ref": "#/$defs/signedCommand"
+          "description": "The command a device paired with the machine signed for it (`signedPromptCommand`): a machine with paired devices carries it out only with one; absent when written without one.",
+          "$ref": "#/$defs/signedPromptCommand"
         },
         "status": { "$ref": "#/$defs/replyStatus" },
         "failure": { "$ref": "#/$defs/replyFailure" },
@@ -751,8 +760,8 @@
           "items": { "$ref": "#/$defs/agentArgument" }
         },
         "signed": {
-          "description": "The command a device paired with the machine signed for it (`signedCommand`): a machine with paired devices carries it out only with one; absent when written without one.",
-          "$ref": "#/$defs/signedCommand"
+          "description": "The command a device paired with the machine signed for it (`signedPromptCommand`): a machine with paired devices carries it out only with one; absent when written without one.",
+          "$ref": "#/$defs/signedPromptCommand"
         },
         "status": { "$ref": "#/$defs/newSessionStatus" },
         "failure": { "$ref": "#/$defs/newSessionFailure" },
@@ -1351,13 +1360,20 @@
       "pattern": "^[A-Za-z0-9_-]*$"
     },
     "signedCommand": {
+      "type": "object",
+      "$ref": "#/$defs/signedPromptCommand",
+      "properties": {
+        "command": { "type": "string", "maxLength": 87382 }
+      }
+    },
+    "signedPromptCommand": {
       "description": "A command signed by a device paired with the machine it's for (README, Signed commands): `command` is the command's exact JSON bytes, `device` the signing key's id. A passkey for the signer site (`webauthn`) signs a WebAuthn assertion whose challenge is the command's SHA-256, and sends its `authenticator_data` and `client_data` with it; a key that signs the bytes itself (`p256`, the phone app's) sends the signature alone. The cloud stores it as written and passes it on unchanged.",
       "type": "object",
       "additionalProperties": false,
       "required": ["device", "command", "signature"],
       "properties": {
         "device": { "description": "The signing key's id, as paired.", "type": "string", "$ref": "#/$defs/base64url", "minLength": 1, "maxLength": 683 },
-        "command": { "description": "The command's JSON bytes.", "type": "string", "$ref": "#/$defs/base64url", "minLength": 2, "maxLength": 87382 },
+        "command": { "description": "The command's JSON bytes.", "type": "string", "$ref": "#/$defs/base64url", "minLength": 2, "maxLength": 393216 },
         "signature": { "description": "ECDSA P-256 with SHA-256, DER.", "type": "string", "$ref": "#/$defs/base64url", "minLength": 1, "maxLength": 200 },
         "authenticator_data": { "description": "A passkey's authenticator data.", "type": "string", "$ref": "#/$defs/base64url", "minLength": 50, "maxLength": 2731 },
         "client_data": { "description": "A passkey's client data JSON.", "type": "string", "$ref": "#/$defs/base64url", "minLength": 1, "maxLength": 5462 }

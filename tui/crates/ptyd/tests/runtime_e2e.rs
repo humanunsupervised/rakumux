@@ -1312,6 +1312,93 @@ read -r -t 60
 
 #[cfg(target_os = "linux")]
 #[test]
+fn codex_answer_types_only_the_answer_and_never_the_transport_envelope() {
+    use serde_json::json;
+    use session_core::api::ErrorCode;
+    use std::fs;
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+
+    for active in [true, false] {
+        let home = TestHome::new();
+        let (codex, _open) = shared_codex(&home, &home.work);
+        let path = codex.join(format!("rollout-date-{REVIEW_THREAD}.jsonl"));
+        let mut log = fs::OpenOptions::new().append(true).open(path).unwrap();
+        let tool = "request_user_input_async";
+        let input = json!({"questions":[{"title":"Branch?"},{"title":"Folder?"}]});
+        for payload in [
+            json!({"type":"function_call","name":tool,"call_id":"ask","arguments":input.to_string()}),
+            json!({"type":"function_call_output","call_id":"ask","output":"{\"accepted\":true}"}),
+        ] {
+            writeln!(log, "{}", json!({"type":"response_item","payload":payload})).unwrap();
+        }
+        // The real PTY must see a guarded paste, one Enter, and, if
+        // Codex focused the next item, a return to the main composer.
+        let script = home.work.join("codex");
+        fs::write(&script, r#"#!/bin/bash
+stty raw -echo
+printf '\033]0;Review | repo\007\033[?2004h\033[2J\033[H'
+if [[ $1 = working ]]; then printf '• Working (1s • esc to interrupt)\r\n'; fi
+printf '• Queued follow-up inputs\r\n  ? 2 questions\r\n    shift+← to answer\r\n› Ask Codex to do anything'
+expect_bytes() {
+    local actual
+    IFS= read -r -N "${#1}" -t 15 actual
+    # Bash read can translate Enter to LF when reading a terminal.
+    actual=${actual//$'\r'/$'\n'}
+    if [[ $actual != "$1" ]]; then printf '\r\nexpected %q, received %q' "$1" "$actual"; sleep 15; exit 1; fi
+}
+if [[ $1 = working ]]; then
+    expect_bytes $'\033[1;2D'
+    printf '\033[2J\033[H• Queued follow-up inputs\r\n  1 of 2\r\n  Branch?\r\n  › 1. Main\r\n    2. Other\r\n  enter submit  ^] skip  shift+→ main prompt  shift+← next question'
+    expect_bytes $'\033[200~develop\033[201~'
+    printf '\033[2J\033[H• Queued follow-up inputs\r\n  1 of 2\r\n  Branch?\r\n    1. Main\r\n  › 2. develop\r\n  enter submit  ^] skip  shift+→ main prompt  shift+← next question'
+    expect_bytes $'\n'
+    printf '\033[2J\033[H• Queued follow-up inputs\r\n  Folder?\r\n  Type your answer\r\n  enter submit  ^] skip  shift+→ main prompt'
+    expect_bytes $'\033[1;2C'
+else
+    expect_bytes $'\033[200~Re: Branch?\ndevelop\033[201~\n'
+fi
+printf '\r\nreceived clean answer'
+sleep 20
+"#).unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        let (mut daemon, reg) =
+            start_daemon_with(&home, &launcher(&home), &[("CODEX_HOME", &codex)]);
+        let mut client = TestClient::connect(&reg.socket);
+        client.hello(&reg.token);
+        let start = if active {
+            "exec ./codex working"
+        } else {
+            "exec ./codex"
+        };
+        let id = create(&mut client, &home, &[start]).id;
+        let view = wait_session(&mut client, &id, "both Codex questions", |s| {
+            s.terminal.as_ref().is_some_and(|t| t.questions.len() == 2)
+        });
+        let process = view.terminal.unwrap().foreground_process;
+        let submit = |call_id: &str| {
+            let selection = json!([{"question":"Branch?", "answer":"develop",
+                "questionItemId":json!([tool,call_id,0]).to_string()}]);
+            Request::SessionSubmit {
+                id: id.clone(),
+                text: format!("<send_user_message_question_reply>\n{selection}\n</send_user_message_question_reply>"),
+                quiet_ms: Some(10000),
+                expect_foreground: process.clone(),
+                refuse_if_blocked: true,
+            }
+        };
+        assert!(
+            matches!(client.request(&submit("stale")), Response::Error { error } if error.code == ErrorCode::QuestionGone)
+        );
+        assert_eq!(client.request(&submit("ask")), Response::Ok);
+        wait_read(&mut client, &id, "received clean answer");
+        assert_eq!(client.request(&Request::DaemonShutdown), Response::Ok);
+        assert_eq!(wait_exit(&mut daemon), Some(0));
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn a_working_codex_session_reports_only_unanswered_items_in_its_live_view() {
     use serde_json::json;
     use std::fs;

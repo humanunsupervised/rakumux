@@ -149,6 +149,23 @@ mod tests {
     }
 
     #[test]
+    fn a_full_symbol_only_prompt_survives_the_completed_user_item() {
+        let prompt = "📝".repeat(session_core::api::MAX_PROMPT_CHARS);
+        let entry = line(
+            "event_msg",
+            json!({"type":"item_completed","item":{
+                "type":"UserMessage","content":[{"type":"text","text":prompt}]
+            }}),
+        );
+        let typed = message(&entry, 120).unwrap();
+        assert_eq!(typed.role, TranscriptRole::User);
+        assert!(matches!(
+            typed.parts.as_slice(),
+            [TranscriptPart::Text { text, truncated: false }] if text == &prompt
+        ));
+    }
+
+    #[test]
     fn the_users_message_is_its_event() {
         let typed = message(
             &line(

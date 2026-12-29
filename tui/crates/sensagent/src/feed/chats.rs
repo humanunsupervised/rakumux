@@ -19,7 +19,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use session_core::api::{
     ErrorCode, TranscriptCursor, TranscriptMessage, TranscriptPage, TranscriptPart, TranscriptRole,
-    TranscriptSubagent, MAX_PART_BYTES,
+    TranscriptSubagent, MAX_PART_BYTES, MAX_PROMPT_PART_BYTES,
 };
 use session_core::ids::SessionId;
 use session_core::model::{SessionStatus, SessionView};
@@ -427,6 +427,13 @@ pub(crate) fn upload_message(message: TranscriptMessage) -> Option<UploadMessage
         if budget == 0 {
             break;
         }
+        let part_limit = if message.role == TranscriptRole::User
+            && matches!(part, TranscriptPart::Text { .. })
+        {
+            MAX_PROMPT_PART_BYTES
+        } else {
+            MAX_PART_BYTES
+        };
         let mut clean = |text: &str, truncated: bool, empty_ok: bool| -> Option<(String, bool)> {
             let cleaned = crate::cloud::chat_text(text)?;
             let cleaned = if empty_ok {
@@ -437,7 +444,7 @@ pub(crate) fn upload_message(message: TranscriptMessage) -> Option<UploadMessage
             if cleaned.is_empty() && !empty_ok {
                 return None;
             }
-            let limit = budget.min(MAX_PART_BYTES);
+            let limit = budget.min(part_limit);
             let (cut, was_cut) = cut(cleaned, limit);
             budget -= cut.len();
             Some((cut, truncated || was_cut))

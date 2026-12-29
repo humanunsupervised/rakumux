@@ -70,13 +70,16 @@ impl Reply {
             "created_at": self.created_at,
             "status_at": self.status_at,
         });
-        if let Some(model) = &self.model {
-            // A message straight to a session, before the agent has a chat.
-            reply["entry"] = Value::Null;
-            reply["thread"] = Value::Null;
-            reply["conversation_id"] = Value::Null;
-            reply["agent"] = model["agent"].clone();
-            reply["model"] = model.clone();
+        if self.conversation_id.is_empty() {
+            // A message straight to the Codex session, before it has a chat.
+            let fields = reply.as_object_mut().unwrap();
+            fields.remove("entry");
+            fields.remove("thread");
+            fields.remove("conversation_id");
+            reply["agent"] = json!("codex");
+            if let Some(model) = &self.model {
+                reply["model"] = model.clone();
+            }
         }
         if !self.attachments.is_empty() {
             reply["attachments"] = Value::Array(self.attachments.clone());

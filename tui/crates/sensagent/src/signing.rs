@@ -54,8 +54,10 @@ pub const CLOCK_SKEW_MS: i64 = 5 * 60 * 1000;
 /// The longest key id taken (WebAuthn's credential ids are at most 1023 bytes;
 /// the platforms' are far shorter).
 const MAX_KEY_ID_BYTES: usize = 512;
-/// The longest command taken (a reply's text is at most 8 KiB).
+/// Commands without prompt text keep the original size limit.
 const MAX_COMMAND_BYTES: usize = 64 * 1024;
+/// 50,000 four-byte characters plus JSON, agent arguments and file metadata.
+const MAX_PROMPT_COMMAND_BYTES: usize = 288 * 1024;
 /// The longest device name taken.
 pub const MAX_NAME_CHARS: usize = 64;
 
@@ -383,7 +385,7 @@ impl Guard {
             .devices
             .find(&signed.device)
             .ok_or(Refusal::UnknownDevice)?;
-        let command = self.verified(signed, device)?;
+        let command = self.verified(signed, device, MAX_PROMPT_COMMAND_BYTES)?;
         let id = command
             .get("id")
             .and_then(serde_json::Value::as_str)
@@ -449,7 +451,7 @@ impl Guard {
             .devices
             .find(&signed.device)
             .ok_or(Refusal::UnknownDevice)?;
-        let command = self.verified(signed, device)?;
+        let command = self.verified(signed, device, MAX_PROMPT_COMMAND_BYTES)?;
         let field = |key: &str| {
             signature
                 .fields
@@ -607,7 +609,11 @@ impl Guard {
             .devices
             .find(&signed.device)
             .ok_or(Refusal::UnknownDevice)?;
-        let command = self.verified(signed, device)?;
+        let limit = match expected.kind {
+            "new_session" | "reply" => MAX_PROMPT_COMMAND_BYTES,
+            _ => MAX_COMMAND_BYTES,
+        };
+        let command = self.verified(signed, device, limit)?;
         said(&command, expected, machine_id, now_ms)?;
         let key_id = device.key_id.clone();
         self.devices.touch(&key_id, now_ms);
@@ -619,13 +625,14 @@ impl Guard {
         &self,
         signed: &Signed,
         device: &PairedDevice,
+        limit: usize,
     ) -> Result<serde_json::Map<String, serde_json::Value>, Refusal> {
         let bad = |_| Refusal::BadSignature;
         if signed.device.len() > MAX_KEY_ID_BYTES * 2 {
             return Err(Refusal::BadSignature);
         }
         let command = URL_SAFE_NO_PAD.decode(&signed.command).map_err(bad)?;
-        if command.len() > MAX_COMMAND_BYTES {
+        if command.len() > limit {
             return Err(Refusal::BadSignature);
         }
         let signature = URL_SAFE_NO_PAD.decode(&signed.signature).map_err(bad)?;

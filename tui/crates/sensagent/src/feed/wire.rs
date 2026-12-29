@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use session_core::api::{TranscriptMessage, TranscriptPart, TranscriptRole};
+use session_core::api::{TranscriptMessage, TranscriptPart, TranscriptRole, MAX_PROMPT_CHARS};
 
 use super::cache::{
     FeedEntry, FeedPrompt, FeedReply, OpenSubagent, OpenTurn, ReplyAttachment, ReplyFailure,
@@ -34,8 +34,6 @@ pub(crate) const CHAT_BUDGET: usize = 2 * 1024 * 1024;
 pub(crate) const MAX_TURN_MESSAGES: usize = 200;
 /// Replies asked for per read (the contract allows 200).
 pub(crate) const REPLIES_LIMIT: u32 = 100;
-/// The longest reply text, in UTF-8 bytes (contract).
-pub(crate) const MAX_PROMPT_BYTES: usize = 8 * 1024;
 /// The most of a turn's prompt a page carries (`turnPrompt`), in UTF-8 bytes.
 const MAX_PROMPT_TEXT: usize = 4096;
 /// Files attached to one reply, and the largest (contract).
@@ -788,7 +786,7 @@ struct ReplyUpload<'a> {
 /// says nothing or is too long for the contract.
 pub(crate) fn reply_upload(id: &str, entry: &str, text: &str, from: &str) -> Option<FeedRequest> {
     let text = crate::cloud::prompt_text(text)?;
-    if text.len() > MAX_PROMPT_BYTES {
+    if text.chars().count() > MAX_PROMPT_CHARS {
         return None;
     }
     let body = serde_json::to_vec(&ReplyUpload {
@@ -832,7 +830,7 @@ pub(crate) fn session_message_upload(
         return None;
     }
     let text = crate::cloud::prompt_text(text)?;
-    if text.len() > MAX_PROMPT_BYTES {
+    if text.chars().count() > MAX_PROMPT_CHARS {
         return None;
     }
     let body = serde_json::to_vec(&SessionMessageUpload {
@@ -1141,7 +1139,8 @@ impl WireReply {
                 .is_none_or(|f| within(f, 512))
             && within(&self.agent, 32)
             && self.conversation_id.as_deref().is_none_or(conversation_id)
-            && within(&self.text, MAX_PROMPT_BYTES)
+            && !self.text.is_empty()
+            && self.text.chars().count() <= MAX_PROMPT_CHARS
             && self.from.as_deref().is_none_or(|f| within(f, 256))
             && self
                 .response
@@ -2126,8 +2125,10 @@ mod tests {
             text("Done \u{2714}\u{fe0f} \u{1f469}\u{200d}\u{1f4bb}"),
             "Done \u{2714} \u{1f469}\u{1f4bb}"
         );
-        assert_eq!(refused(&"a".repeat(MAX_PROMPT_BYTES + 1)), None);
-        assert!(refused(&"a".repeat(MAX_PROMPT_BYTES)).is_some());
+        assert_eq!(refused(&"a".repeat(MAX_PROMPT_CHARS + 1)), None);
+        assert!(refused(&"a".repeat(MAX_PROMPT_CHARS)).is_some());
+        assert!(refused(&"📝".repeat(MAX_PROMPT_CHARS)).is_some());
+        assert!(refused(&"中".repeat(MAX_PROMPT_CHARS + 1)).is_none());
     }
 
     #[test]
@@ -2163,7 +2164,7 @@ mod tests {
             upload(
                 "studio",
                 "01K8A0RZ0V3X5Q2N9T7W4Y6M8B",
-                &"a".repeat(MAX_PROMPT_BYTES + 1)
+                &"a".repeat(MAX_PROMPT_CHARS + 1)
             ),
             None
         );

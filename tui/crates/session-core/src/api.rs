@@ -956,7 +956,11 @@ pub const MAX_HISTORY_LIMIT: u32 = 500;
 pub const TRANSCRIPT_BYTES: u32 = 512 * 1024;
 /// The most it reads at once.
 pub const MAX_TRANSCRIPT_BYTES: u32 = 2 * 1024 * 1024;
-/// The longest text of a [`TranscriptPart`], in UTF-8 bytes: longer text is
+/// The longest reply or first prompt, in Unicode scalar values.
+pub const MAX_PROMPT_CHARS: usize = 50_000;
+/// A user prompt in chat history can take four UTF-8 bytes per character.
+pub const MAX_PROMPT_PART_BYTES: usize = MAX_PROMPT_CHARS * 4;
+/// The longest non-prompt text of a [`TranscriptPart`], in UTF-8 bytes: longer text is
 /// cut and the part says `truncated`.
 pub const MAX_PART_BYTES: usize = 64 * 1024;
 /// The most parts a [`TranscriptMessage`] has; further ones are left out.
@@ -1031,7 +1035,7 @@ pub struct TranscriptPage {
 
 /// One message of an agent's conversation: one entry of its log, or one
 /// block of an OpenCode reply. Terminal-like untrusted text, cut at
-/// [`MAX_PART_BYTES`] per part, not otherwise cleaned.
+/// [`MAX_PROMPT_PART_BYTES`] for user text and [`MAX_PART_BYTES`] for other parts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TranscriptMessage {
     /// Unique in the conversation: the agent's own id, or the position.

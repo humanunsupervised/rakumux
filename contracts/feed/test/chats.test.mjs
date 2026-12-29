@@ -33,10 +33,19 @@ test("invalid chat uploads fail", () => {
 test("part text is bounded in UTF-8 bytes, not characters", () => {
   for (const { note, text, count, valid } of fixtures.chatUpload.bounds) {
     const parts = [{ type: "text", text: text.repeat(count) }];
-    assert.equal(validators.chatUpload(variant({ message: { parts } })), valid, note);
+    assert.equal(validators.chatUpload(variant({ message: { role: "assistant", parts } })), valid, note);
     const output = [{ type: "tool_result", output: text.repeat(count) }];
     assert.equal(validators.chatUpload(variant({ message: { parts: output } })), valid, `${note} (output)`);
   }
+});
+
+test("a full prompt fits in one chat part without widening the limits on other output", () => {
+  const valid = (role, text, type = "text") => validators.chatUpload(variant({ message: { role, parts: [{ type, text }] } }));
+  const prompt = "😀".repeat(50_000);
+  assert.equal(valid("user", prompt), true);
+  assert.equal(valid("user", prompt + "a"), false);
+  assert.equal(valid("user", prompt, "reasoning"), false);
+  assert.equal(valid("assistant", prompt), false);
 });
 
 test("at most 100 messages of 64 parts are uploaded at once", () => {

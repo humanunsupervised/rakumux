@@ -13,6 +13,8 @@
 pub mod activity;
 pub mod api;
 pub mod client;
+#[path = "../../../../integrations/codex/reply.rs"]
+pub mod codex_reply;
 #[path = "../../../../integrations/commands.rs"]
 pub mod commands;
 pub mod frame;

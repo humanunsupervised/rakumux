@@ -3,7 +3,7 @@
   "$id": "urn:rakumux:feed:v1:reply-upload",
   "title": "POST /api/v1/feed/replies request",
   "description": "A reply to a feed entry, or a session message to a session itself (one with nothing to reply to in the chat it shows), written on one of the account's machines. `id` is the ULID the machine gave it: sending it again returns the stored reply. The entry needs a conversation id, so its machine can tell the session still shows that chat; the session must be listed by its machine and run an agent.",
-  "x-maxBodyBytes": 65536,
+  "x-maxBodyBytes": 786432,
   "type": "object",
   "oneOf": [
     {
@@ -16,7 +16,7 @@
         "entry": { "$ref": "urn:rakumux:feed:v1:common#/$defs/ulid" },
         "text": { "$ref": "urn:rakumux:feed:v1:common#/$defs/promptText" },
         "from": { "$ref": "urn:rakumux:feed:v1:common#/$defs/machine" },
-        "signed": { "$ref": "urn:rakumux:feed:v1:common#/$defs/signedCommand" }
+        "signed": { "$ref": "urn:rakumux:feed:v1:common#/$defs/signedPromptCommand" }
       }
     },
     {
@@ -38,7 +38,7 @@
         },
         "text": { "$ref": "urn:rakumux:feed:v1:common#/$defs/promptText" },
         "from": { "$ref": "urn:rakumux:feed:v1:common#/$defs/machine" },
-        "signed": { "$ref": "urn:rakumux:feed:v1:common#/$defs/signedCommand" }
+        "signed": { "$ref": "urn:rakumux:feed:v1:common#/$defs/signedPromptCommand" }
       }
     }
   ]

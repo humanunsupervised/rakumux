@@ -1129,13 +1129,13 @@ fn typed_text(text: &str) -> Option<String> {
     Some(texts.join("\n\n"))
 }
 
-/// A piece of what the user sent: typed, or pasted.
+/// A piece of what the user sent, typed or pasted.
 struct Piece {
     text: String,
     pasted: bool,
 }
 
-/// What the user sent in `text`, in order, each piece with a line in it:
+/// What the user sent in `text`, in order, each nonempty piece:
 /// what they typed, the agents' own insertions taken out, and what they
 /// pasted that Claude Code logs as a block of its own (a paste of several
 /// lines: a reply typed in with its files' paths among them), as pasted
@@ -1159,7 +1159,14 @@ fn sent(text: &str) -> Option<Vec<Piece>> {
             },
             pasted,
         })
-        .filter(|piece| first_line(&piece.text).is_some())
+        // A prompt made entirely of symbols is valid in the transcript,
+        // even though it has no words for the one-line session summary.
+        .filter(|piece| {
+            piece
+                .text
+                .chars()
+                .any(|c| !c.is_control() && !c.is_whitespace())
+        })
         .collect();
     (!pieces.is_empty()).then_some(pieces)
 }

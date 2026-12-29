@@ -48,5 +48,13 @@ Pending async questions flash an Action Required prefix on the terminal title. B
 phases keep the same thread binding. When the answer shortcut and open composer are visible,
 the title alone does not block typing. A permission dialog still blocks submission.
 
+The signed answer carries the question's call ID, item index, title and response.
+The daemon checks these against the pending question and leaves existing drafts
+alone. While Codex is working, Shift+Left opens the queued question. The daemon
+pastes the answer only into the matching empty picker and checks the selection
+before Enter. Codex records the structured reply itself. When the picker has
+closed, or an older client answers a set together, the daemon submits the
+question and answer as plain text. It never pastes the signed XML into the prompt.
+
 The session chat accepts both legacy user events and completed `UserMessage` items. Assistant
 text comes from response items so each reply appears once.

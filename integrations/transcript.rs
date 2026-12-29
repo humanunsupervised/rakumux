@@ -35,14 +35,15 @@
 //! too, each message marked with its subagent (`subagents.rs`): Claude Code's
 //! subagent transcripts and OpenCode's child sessions.
 //!
-//! Text is cut at [`MAX_PART_BYTES`] per part and otherwise left as the
+//! User text is cut at [`MAX_PROMPT_PART_BYTES`], other parts at
+//! [`MAX_PART_BYTES`]. Text is otherwise left as the
 //! agent wrote it: the caller cleans it before it leaves the machine.
 
 use super::LogAgent;
 use serde_json::Value;
 use session_core::api::{
     TranscriptCursor, TranscriptMessage, TranscriptPage, TranscriptPart, TranscriptRole, MAX_PARTS,
-    MAX_PART_BYTES, MAX_TRANSCRIPT_BYTES, TRANSCRIPT_BYTES,
+    MAX_PART_BYTES, MAX_PROMPT_PART_BYTES, MAX_TRANSCRIPT_BYTES, TRANSCRIPT_BYTES,
 };
 use std::collections::HashMap;
 use std::fs::File;
@@ -394,6 +395,17 @@ fn assemble(
         return None;
     }
     parts.truncate(MAX_PARTS);
+    // Some agents identify the author only after parsing the text parts.
+    if role != TranscriptRole::User {
+        for part in &mut parts {
+            if let TranscriptPart::Text { text, truncated } = part {
+                if text.len() > MAX_PART_BYTES {
+                    *truncated = true;
+                    text.truncate(text.floor_char_boundary(MAX_PART_BYTES));
+                }
+            }
+        }
+    }
     let id = id
         .filter(|id| is_id(id))
         .map_or_else(|| position.to_string(), String::from);
@@ -432,7 +444,9 @@ fn cut(text: &str) -> (String, bool) {
 
 /// Text that says something, as a part.
 fn text(text: &str) -> Option<TranscriptPart> {
-    let (text, truncated) = cut(text.trim());
+    let text = text.trim();
+    let end = text.floor_char_boundary(MAX_PROMPT_PART_BYTES);
+    let (text, truncated) = (text[..end].to_owned(), end < text.len());
     (!text.is_empty()).then_some(TranscriptPart::Text { text, truncated })
 }
 
@@ -567,6 +581,23 @@ mod tests {
         let (text, truncated) = cut(&long);
         assert!(truncated);
         assert!(text.len() <= MAX_PART_BYTES && text.len() >= MAX_PART_BYTES - 1);
+    }
+
+    #[test]
+    fn a_long_unicode_prompt_survives_without_raising_the_output_limit() {
+        let prompt = "📝".repeat(session_core::api::MAX_PROMPT_CHARS);
+        let read = |role| assemble(None, 0, role, None, vec![text(&prompt).unwrap()]).unwrap();
+        assert_eq!(
+            read(TranscriptRole::User).parts,
+            vec![TranscriptPart::Text {
+                text: prompt.clone(),
+                truncated: false,
+            }]
+        );
+        assert!(matches!(
+            &read(TranscriptRole::Assistant).parts[0],
+            TranscriptPart::Text { text, truncated: true } if text.len() == MAX_PART_BYTES
+        ));
     }
 
     #[test]

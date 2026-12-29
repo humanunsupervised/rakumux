@@ -615,6 +615,48 @@ fn a_paired_phone_discovers_the_private_terminal_without_a_bearer_token() {
     daemon.stop();
 }
 
+/// A full-length prompt still goes through signature verification and
+/// reaches a terminal as one paste, even at four UTF-8 bytes per character.
+#[test]
+fn signed_long_prompt_reaches_the_terminal_whole() {
+    let world = World::new();
+    world.cloud.state().accepts = vec!["signed_commands"];
+    let mut daemon = world.start_daemon();
+    let client = world.client();
+    let path = world.stand_in.join("codex");
+    std::fs::write(
+        &path,
+        r#"#!/bin/bash
+export LC_ALL=C
+stty -icanon -echo
+printf '› Ask Codex to do anything\n GPT-5 low · ~\n'
+IFS= read -r line
+printf '%s' "$line" > received.tmp
+mv received.tmp received
+read -r -t 60
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let session = world.start_program(&client, "codex".into(), &[path.to_str().unwrap()]);
+    let mut service = world.start_service(1);
+    world.wait("signed messages", || {
+        world.cloud.state().says("signed_commands")
+    });
+    let text = "📝".repeat(50_000);
+    world
+        .cloud
+        .write_reply((session.id.as_str(), &session.name), "", &text, &[]);
+    let received = world.work.join("received");
+    world.wait("one long signed prompt and Enter", || received.is_file());
+    let actual = std::fs::read(received).unwrap();
+    assert_eq!(actual.len(), text.len());
+    assert!(actual == text.as_bytes());
+    service.stop();
+    let _ = client.shutdown();
+    daemon.stop();
+}
+
 /// A signed model change reaches the real terminal, is never typed into
 /// another conversation, and publishes only the verified selection.
 #[test]

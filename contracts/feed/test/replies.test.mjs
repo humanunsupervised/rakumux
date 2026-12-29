@@ -28,12 +28,13 @@ test("a machine's session message names its session instead of an entry", () => 
   assert.equal(validators.replyUpload({ ...base, session: { ...session, name: "fix" } }), false, "more than its ids");
 });
 
-test("reply text is bounded at 8192 UTF-8 bytes", () => {
+test("reply text is bounded at 50,000 Unicode characters", () => {
   const base = fixtures.replyUpload.valid[0];
-  assert.equal(validators.replyUpload({ ...base, text: "a".repeat(8192) }), true);
-  assert.equal(validators.replyUpload({ ...base, text: "a".repeat(8193) }), false);
-  assert.equal(validators.replyUpload({ ...base, text: "😀".repeat(2048) }), true);
-  assert.equal(validators.replyUpload({ ...base, text: "😀".repeat(2049) }), false);
+  for (const letter of ["a", "中", "😀"]) {
+    const text = letter.repeat(50_000);
+    assert.equal(validators.replyUpload({ ...base, text }), true);
+    assert.equal(validators.replyUpload({ ...base, text: text + "!" }), false);
+  }
 });
 
 for (const kind of ["replyStatus", "reply", "replies"]) {
@@ -129,6 +130,6 @@ test("a reply's attachments add at most a few KiB to a replies page", () => {
 });
 
 test("reply body caps are annotated for the transport", () => {
-  assert.equal(schemas["reply-upload"]["x-maxBodyBytes"], 65536);
+  assert.equal(schemas["reply-upload"]["x-maxBodyBytes"], 768 * 1024);
   assert.equal(schemas.replies["x-maxBodyBytes"], 2097152);
 });

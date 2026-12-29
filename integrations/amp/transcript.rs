@@ -79,7 +79,7 @@ mod tests {
     use super::super::{LogAgent, TranscriptSource};
     use super::*;
     use serde_json::json;
-    use session_core::api::MAX_PART_BYTES;
+    use session_core::api::{MAX_PART_BYTES, MAX_PROMPT_PART_BYTES};
 
     const FIXTURE: &str = include_str!("fixtures/thread.jsonl");
 
@@ -182,14 +182,19 @@ mod tests {
         assert_eq!(message(&info, 0), None);
         let end = json!({"v": 1, "kind": "turn_end", "id": "msg-1", "status": "done"});
         assert_eq!(message(&end, 0), None);
-        let long = json!({"v": 1, "kind": "message", "id": "u", "role": "user",
-            "content": [{"type": "text", "text": "é".repeat(MAX_PART_BYTES)}]});
-        match &message(&long, 0).unwrap().parts[0] {
-            TranscriptPart::Text { text, truncated } => {
-                assert!(*truncated);
-                assert!(text.len() <= MAX_PART_BYTES);
+        for (role, limit) in [
+            ("user", MAX_PROMPT_PART_BYTES),
+            ("assistant", MAX_PART_BYTES),
+        ] {
+            let long = json!({"v": 1, "kind": "message", "id": "u", "role": role,
+                "content": [{"type": "text", "text": "é".repeat(limit / 2 + 1)}]});
+            match &message(&long, 0).unwrap().parts[0] {
+                TranscriptPart::Text { text, truncated } => {
+                    assert!(*truncated);
+                    assert_eq!(text.len(), limit);
+                }
+                part => panic!("{part:?}"),
             }
-            part => panic!("{part:?}"),
         }
         // Structured tool output is kept as JSON.
         let structured = json!({"v": 1, "kind": "message", "id": "r", "role": "user",

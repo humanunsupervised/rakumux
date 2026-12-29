@@ -52,6 +52,7 @@ use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+mod codex_answers;
 mod heartbeats;
 mod models;
 mod workspaces;
@@ -2321,11 +2322,12 @@ impl Inner {
         };
         // What the check saw, for the log once the text is in.
         let mut checked = None;
+        let mut answered = false;
         if let (true, Some(terminal)) = (refuse_if_blocked, terminal) {
             // As the daemon has it (hooks, OSC 7501, reports) or as its
             // screen shows it now: an Enter would answer what it asks.
             let info = self.host.info(terminal);
-            let detection = detect_on(&*self.host, self.detector, terminal);
+            let (detection, screen) = detect_screen(&*self.host, self.detector, terminal);
             if lifecycle == Some(Lifecycle::Blocked)
                 || detection
                     .as_ref()
@@ -2346,17 +2348,32 @@ impl Inner {
                     "the session's agent isn't at its prompt yet",
                 ));
             }
+            if caller.is_user() {
+                if let Some(items) = session_core::codex_reply::selections(text) {
+                    let process = info
+                        .as_ref()
+                        .and_then(|info| info.foreground.as_ref())
+                        .filter(|process| {
+                            crate::detect::agent_label(process) == Some("codex")
+                                && Some(process.name.as_str()) == foreground
+                        })
+                        .ok_or_else(|| question_gone("the Codex terminal has changed"))?;
+                    self.codex_answer(id, terminal, &items, &screen, quiet, &process.name)?;
+                    answered = true;
+                }
+            }
             checked = Some((info, detection));
         }
-        let written = terminal.map(|terminal| match refuse_if_blocked {
-            true => self.host.submit_checked(
+        let written = terminal.map(|terminal| match (answered, refuse_if_blocked) {
+            (true, _) => Ok(()),
+            (false, true) => self.host.submit_checked(
                 terminal,
                 text,
                 quiet,
                 foreground,
                 self.unless_asking(terminal, id),
             ),
-            false => self
+            (false, false) => self
                 .host
                 .submit_expecting(terminal, text, quiet, foreground),
         });
@@ -2404,7 +2421,7 @@ impl Inner {
             Op::Submit,
             Some(&record.scope),
             Some(id),
-            Some(audit::clip(text)),
+            (!answered).then(|| audit::clip(text)),
             &result,
         );
         result.map(|()| Response::Ok)

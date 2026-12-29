@@ -681,6 +681,16 @@ impl Delivery {
     }
 }
 
+/// The completed turn's plain answer, or Codex's own tagged reply when
+/// its picker is open (its tag is tracked by first_line_squashed).
+fn sent_text(text: &str) -> String {
+    use session_core::codex_reply::{as_prompt, selections};
+    match selections(text) {
+        Some(items) => squash(&as_prompt(&items)),
+        None => squash(text),
+    }
+}
+
 /// `text`'s letters and digits, lower case: what a reply and the prompt an
 /// agent's chat shows for it have in common, whatever each did to spaces,
 /// marks and lines.
@@ -1232,7 +1242,7 @@ impl ReplySync {
                 let delivery = Delivery {
                     reply: id.clone(),
                     target,
-                    sent: squash(&text),
+                    sent: sent_text(&text),
                     first_line: first_line_squashed(&text),
                     since: now,
                     typed: false,
@@ -1405,7 +1415,7 @@ impl ReplySync {
             let mut delivery = Delivery {
                 reply: id,
                 target: reply.target.clone(),
-                sent: squash(&reply.text),
+                sent: sent_text(&reply.text),
                 first_line: first_line_squashed(&reply.text),
                 since: now,
                 typed: true,
@@ -1637,9 +1647,13 @@ impl ReplySync {
                     ended: None,
                 });
             }
-            Err(_) => {
+            Err(error) => {
                 self.undeliver(&session, &reply);
-                self.handle(&reply, Some(ReplyFailure::Refused));
+                let failure = match error {
+                    ErrorCode::QuestionGone => ReplyFailure::QuestionGone,
+                    _ => ReplyFailure::Refused,
+                };
+                self.handle(&reply, Some(failure));
             }
         }
     }

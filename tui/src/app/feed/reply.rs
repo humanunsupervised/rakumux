@@ -12,15 +12,13 @@
 //! (a time-out) isn't stored, and typed in, twice.
 
 use rakumux_sensagent::feed::{ReplyWrite, ReplyWriteStatus};
+use session_core::api::MAX_PROMPT_CHARS;
 use session_core::ids::ReplyId;
 
 use super::{Card, ReplyTo};
 use crate::app::runtime::AppEvent;
 use crate::app::types::{AccountStatus, AppMode, FeedReplyDialog};
 use crate::app::{App, TextInput};
-
-/// The longest reply rakumux.com takes, in UTF-8 bytes.
-const MAX_REPLY_BYTES: usize = 8 * 1024;
 
 impl App {
     /// Open the reply box for the selected card.
@@ -86,8 +84,8 @@ impl App {
             dialog.error_message = Some("Write something to send.".into());
             return;
         }
-        if text.len() > MAX_REPLY_BYTES {
-            dialog.error_message = Some("That's longer than rakumux.com takes (8 KB).".into());
+        if text.chars().count() > MAX_PROMPT_CHARS {
+            dialog.error_message = Some("Use 50,000 characters or fewer.".into());
             return;
         }
         dialog.busy = true;

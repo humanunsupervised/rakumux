@@ -2171,6 +2171,46 @@ fn said(id: &str, seq: u64, text: &str) -> FeedReply {
     said
 }
 
+#[test]
+fn a_codex_answer_is_confirmed_from_either_the_picker_or_the_plain_reply() {
+    let answer = r#"<send_user_message_question_reply>
+[{"question":"Branch?","answer":"develop","questionItemId":"[\"request_user_input_async\",\"ask\",0]"}]
+</send_user_message_question_reply>"#;
+    for prompt in ["<send_user_message_question_reply>", "Re: Branch?"] {
+        let mut replies = on(&[running("codex", Lifecycle::Working)]);
+        let mut pending = said("01K8A1", 4, answer);
+        pending.agent = "codex".into();
+        let work = after_reading(&mut replies, vec![pending]);
+        assert_eq!(typed_text(work), answer);
+        replies.submitted("01K8A1".into(), Ok(()), NOW, wall(NOW));
+        let delivery = &replies.deliveries[&SessionId::from_string("S")][0];
+        assert_eq!(delivery.matches(Some("Re: Folder?")), Some(false));
+        replies.observe(&running_prompted("codex", Lifecycle::Working, prompt));
+        assert_eq!(
+            worked_at(&mut replies, NOW + Duration::from_secs(4)),
+            (vec![], ids(&["01K8A1"]))
+        );
+    }
+
+    let mut replies = on(&[running("codex", Lifecycle::Working)]);
+    let mut pending = said("01K8A1", 4, answer);
+    pending.agent = "codex".into();
+    assert_eq!(
+        typed_text(after_reading(&mut replies, vec![pending])),
+        answer
+    );
+    replies.daemon_answered(
+        "01K8A1".into(),
+        Err(ErrorCode::QuestionGone),
+        NOW,
+        wall(NOW),
+    );
+    assert_eq!(
+        report_of(next_at(&mut replies, NOW))["failure"],
+        "question_gone"
+    );
+}
+
 /// What `replies` does at `at` (reads answered with nothing new) until it
 /// has nothing more to do: the replies it typed in, in order, the daemon
 /// typing each, and those it reported delivered, rakumux.com taking each.

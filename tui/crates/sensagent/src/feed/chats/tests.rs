@@ -307,6 +307,11 @@ fn messages_are_cleaned_before_they_leave_the_machine() {
     let mut unknown = message(1, vec![text("x")]);
     unknown.role = TranscriptRole::Unknown;
     assert_eq!(upload_message(unknown), None);
+    // A signed prompt can contain 50,000 four-byte characters.
+    let prompt = "📝".repeat(session_core::api::MAX_PROMPT_CHARS);
+    let mut typed = message(1, vec![text(&prompt)]);
+    typed.role = TranscriptRole::User;
+    assert_eq!(upload_message(typed).unwrap().parts, vec![text(&prompt)]);
     // A message's text is bounded as a whole.
     let long = "y".repeat(MAX_PART_BYTES);
     let parts = (0..20).map(|_| text(&long)).collect();

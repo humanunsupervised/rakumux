@@ -77,8 +77,8 @@ conformance tests, not an HTTP server, database or local runtime.
   message and its parts (OpenCode rewrites its messages as they stream). `role` is `user` (what
   the user typed), `assistant` (the agent's text, reasoning and tool calls) or `tool` (tools'
   output). A part is `text` or `reasoning` `{text}`, `tool_call` `{call_id?, name, input}` or
-  `tool_result` `{call_id?, output, error?}`, each with `truncated?`; texts are at most **65536
-  UTF-8 bytes**, plain text (tab, LF, CR), and a tool's input or output may be empty. Messages sort
+  `tool_result` `{call_id?, output, error?}`, each with `truncated?`; user text can hold **200,000 UTF-8 bytes**.
+  Other parts keep their **65,536-byte** limit. Text allows tab, LF and CR. Tool input and output may be empty. Messages sort
   by `position`, then `id`. Claude Code and original Codex rollouts use byte offsets. When Codex
   continues a thread in a new rollout, the segment's creation time in microseconds plus the
   record ordinal orders its messages after earlier uploads. OpenCode uses its own order times
@@ -105,7 +105,8 @@ conformance tests, not an HTTP server, database or local runtime.
   messages when the chat wasn't uploaded. At most 200 messages per answer.
 - **Replies and threads:** the user can write back to any entry with a conversation id, from
   rakumux.com or a machine (`reply-upload`, `{version:1, id, entry, text, from}`; `text` at most
-  **8192 UTF-8 bytes**). The cloud stores it `pending` for the entry's machine, session, agent
+  **50,000 Unicode characters**, up to 200,000 UTF-8 bytes). A signed reply or first prompt
+  allows 288 KiB of command JSON and a 768 KiB upload including its signature. The cloud stores it `pending` for the entry's machine, session, agent
   and conversation, with its `thread`: the entry that started it (an entry that answers a reply
   belongs to that reply's thread). The machine reads the account's replies after a seq
   (`replies`, naming itself with `machine`; a reply takes a new seq whenever it changes, and
