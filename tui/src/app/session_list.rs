@@ -547,22 +547,23 @@ impl SessionList {
         }
     }
 
-    /// Grouping by workspace only distinguishes sessions in the All view.
+    /// The tabs shown: Workspaces and Status in the All view, Status alone in
+    /// one workspace or none.
     pub fn grouping_tabs(&self) -> &'static [Grouping] {
         match self.view {
-            WorkspaceView::All => &Grouping::ALL,
-            WorkspaceView::In(_) | WorkspaceView::Unassigned => &Grouping::ALL[1..],
+            WorkspaceView::All => &Grouping::TABS,
+            WorkspaceView::In(_) | WorkspaceView::Unassigned => &Grouping::TABS[1..],
         }
     }
 
-    /// Make `grouping` the active tab: its sections and filter apply, and
-    /// the other tabs' filters wait. The tabs and "+ New session" stay
-    /// selected; a session or header the new tab hides goes to the most
-    /// recent session shown.
+    /// Make `grouping` active (including the internal App grouping): its
+    /// sections and filter apply, and the other tabs' filters wait. The tabs
+    /// and "+ New session" stay selected; a session or header the new
+    /// grouping hides goes to the most recent session shown.
     pub fn set_grouping(&mut self, grouping: Grouping) {
-        if grouping != self.grouping()
-            && (grouping == Grouping::Folder || self.grouping_tabs().contains(&grouping))
-        {
+        let available = matches!(grouping, Grouping::Folder | Grouping::App)
+            || self.grouping_tabs().contains(&grouping);
+        if grouping != self.grouping() && available {
             self.preferred_grouping = grouping;
             self.refilter(false);
         }
@@ -3458,5 +3459,18 @@ mod tests {
         assert_eq!(list.selected_id().unwrap().as_str(), "A3");
         assert!(list.is_listed(&folder("/api")));
         assert!(!list.is_listed(&web));
+    }
+
+    #[test]
+    fn the_visible_tabs_are_workspaces_and_status_only_in_all_workspaces() {
+        let mut list = SessionList::new(scope());
+        assert_eq!(
+            list.grouping_tabs(),
+            &[Grouping::Workspace, Grouping::Status][..]
+        );
+        list.set_workspace_view(WorkspaceView::In(WorkspaceId::from_string("W1")));
+        assert_eq!(list.grouping_tabs(), &[Grouping::Status][..]);
+        list.set_workspace_view(WorkspaceView::Unassigned);
+        assert_eq!(list.grouping_tabs(), &[Grouping::Status][..]);
     }
 }

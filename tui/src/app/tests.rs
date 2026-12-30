@@ -4408,20 +4408,21 @@ async fn arrows_on_the_top_row_switch_tabs_and_enter_opens_the_active_ones_modal
     assert_eq!(h.app.list.grouping(), Grouping::Workspace);
     h.press(KeyCode::Home).await;
     assert_eq!(h.app.list.selection(), &session_list::Selection::Folders);
-    // → and l go along the tabs (Workspaces, Status, Agent) and stop
+    // → and l go along the tabs (Workspaces, Status) and stop
     // at the last; the top row stays selected; ← and h come back.
     h.press(KeyCode::Right).await;
     assert_eq!(h.app.list.grouping(), Grouping::Status);
     assert_eq!(h.app.list.selection(), &session_list::Selection::Folders);
     assert!(h.app.list.is_grouped());
     h.press(KeyCode::Char('l')).await;
-    assert_eq!(h.app.list.grouping(), Grouping::App);
+    assert_eq!(h.app.list.grouping(), Grouping::Status);
     assert_eq!(h.app.list.selection(), &session_list::Selection::Folders);
-    // Agent comes last; there they stop (no Pinned tab, and the feed is no tab).
+    // Status is the last tab, even with several agents in the list.
     h.press(KeyCode::Right).await;
-    assert_eq!(h.app.list.grouping(), Grouping::App);
+    assert_eq!(h.app.list.grouping(), Grouping::Status);
     assert!(!h.app.drawer_open());
     h.press(KeyCode::Left).await;
+    assert_eq!(h.app.list.grouping(), Grouping::Workspace);
     h.press(KeyCode::Char('h')).await;
     assert_eq!(h.app.list.grouping(), Grouping::Workspace);
     // Workspaces comes first; there they stop.
@@ -4429,18 +4430,15 @@ async fn arrows_on_the_top_row_switch_tabs_and_enter_opens_the_active_ones_modal
     assert_eq!(h.app.list.grouping(), Grouping::Workspace);
     h.press(KeyCode::Right).await;
     h.press(KeyCode::Right).await;
-    assert_eq!(h.app.list.grouping(), Grouping::App);
+    assert_eq!(h.app.list.grouping(), Grouping::Status);
     // Enter: the active tab's modal; Esc leaves everything as it was.
     h.press(KeyCode::Enter).await;
-    assert_eq!(section_picker(&h).grouping, Grouping::App);
-    assert_eq!(
-        section_rows(&h),
-        [">[x] all", " [ ] claude", " [ ] codex", " [ ] shell"]
-    );
+    assert_eq!(section_picker(&h).grouping, Grouping::Status);
+    assert_eq!(section_rows(&h).len(), 9);
     h.press(KeyCode::Esc).await;
     assert!(matches!(h.app.mode, AppMode::Normal));
-    assert_eq!(h.app.list.grouping(), Grouping::App);
-    assert!(h.app.list.section_filter(Grouping::App).is_empty());
+    assert_eq!(h.app.list.grouping(), Grouping::Status);
+    assert!(h.app.list.section_filter(Grouping::Status).is_empty());
     // The Workspaces tab's modal is the Workspaces section picker.
     h.press(KeyCode::Char('h')).await;
     h.press(KeyCode::Char('h')).await;
@@ -4565,8 +4563,9 @@ async fn typing_narrows_the_status_modal_and_space_types_once_something_is_typed
 
 #[tokio::test]
 async fn clicks_switch_tabs_open_the_active_ones_modal_and_pick_its_rows() {
-    use grouping::Grouping;
+    use grouping::{Grouping, Section, StatusGroup};
     let mut h = agents_harness();
+    h.app.show_tab(Grouping::Workspace);
     let click = |h: &mut Harness, wanted: Hit| {
         draw(h);
         let area = h
@@ -4587,37 +4586,38 @@ async fn clicks_switch_tabs_open_the_active_ones_modal_and_pick_its_rows() {
     // From a session, a click on another tab: Rakumux mode, that tab.
     h.press(KeyCode::Enter).await;
     assert_eq!(h.app.focus, Focus::Session);
-    click(&mut h, Hit::ListTab(Grouping::App));
+    click(&mut h, Hit::ListTab(Grouping::Status));
     assert_eq!(h.app.focus, Focus::List);
-    assert_eq!(h.app.list.grouping(), Grouping::App);
+    assert_eq!(h.app.list.grouping(), Grouping::Status);
     assert_eq!(h.app.list.selection(), &session_list::Selection::Folders);
     assert!(matches!(h.app.mode, AppMode::Normal));
-    // On the active tab: its modal; a row picks it (All, claude, codex).
-    click(&mut h, Hit::ListTab(Grouping::App));
-    assert_eq!(section_picker(&h).grouping, Grouping::App);
-    click(&mut h, Hit::SectionRow(2));
-    assert!(matches!(h.app.mode, AppMode::Normal));
-    assert_eq!(
-        h.app.list.section_filter(Grouping::App),
-        [app_section("codex")]
-    );
-    // Another modal, closed by a click outside it: nothing changes.
-    click(&mut h, Hit::ListTab(Grouping::Status));
+    // Pick the first status after All.
     click(&mut h, Hit::ListTab(Grouping::Status));
     assert_eq!(section_picker(&h).grouping, Grouping::Status);
+    click(&mut h, Hit::SectionRow(1));
+    assert!(matches!(h.app.mode, AppMode::Normal));
+    assert_eq!(
+        h.app.list.section_filter(Grouping::Status),
+        [Section::Status(StatusGroup::WaitingForYou)]
+    );
+    // Another modal, closed by a click outside it: nothing changes.
+    click(&mut h, Hit::ListTab(Grouping::Workspace));
+    click(&mut h, Hit::ListTab(Grouping::Workspace));
+    assert_eq!(section_picker(&h).grouping, Grouping::Workspace);
     h.app
         .handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 1, 46));
     assert!(matches!(h.app.mode, AppMode::Normal));
-    assert!(h.app.list.section_filter(Grouping::Status).is_empty());
+    assert!(h.app.list.section_filter(Grouping::Workspace).is_empty());
     // The band beside the tabs opens the active tab's modal too.
     click(&mut h, Hit::FolderSelector);
-    assert_eq!(section_picker(&h).grouping, Grouping::Status);
-    h.press(KeyCode::Esc).await;
-    // The Workspaces tab, clicked twice: the Workspaces section modal.
-    click(&mut h, Hit::ListTab(Grouping::Workspace));
-    assert_eq!(h.app.list.grouping(), Grouping::Workspace);
-    click(&mut h, Hit::ListTab(Grouping::Workspace));
     assert_eq!(section_picker(&h).grouping, Grouping::Workspace);
+    h.press(KeyCode::Esc).await;
+    // Returning to Status keeps the selection.
+    click(&mut h, Hit::ListTab(Grouping::Status));
+    assert_eq!(h.app.list.grouping(), Grouping::Status);
+    click(&mut h, Hit::ListTab(Grouping::Status));
+    assert_eq!(section_picker(&h).grouping, Grouping::Status);
+    assert_eq!(visible_ids(&h), ["R2"]);
 }
 
 #[tokio::test]
@@ -5976,7 +5976,7 @@ async fn session_rows_line_up_with_their_headers_text() {
         let screen = screen_rows(h, width, height);
         let first = screen
             .iter()
-            .position(|line| line.trim_end().ends_with(['▾', '▸']))
+            .position(|line| !line.contains("Group By") && line.trim_end().ends_with(['▾', '▸']))
             .unwrap_or_else(|| panic!("{}", screen.join("\n")));
         let last = screen
             .iter()
@@ -6067,18 +6067,19 @@ async fn click_sprite_in_picker_or_cancel_outside_without_creating() {
 }
 
 #[tokio::test]
-async fn connected_peers_leave_the_three_tabs_and_the_original_launch_choices_alone() {
+async fn connected_peers_leave_the_two_tabs_and_the_original_launch_choices_alone() {
     use grouping::Grouping;
     let mut h = harness(vec![view("A", "local", 1)]);
     connect_fake_sprite(&mut h);
     h.app.refresh_machines();
     h.app.process_pending();
     assert_eq!(h.app.online_peers.len(), 1);
-    h.app.show_tab(Grouping::App);
+    h.app.show_tab(Grouping::Status);
     h.app.switch_tab(1);
-    assert_eq!(h.app.list.grouping(), Grouping::App);
+    assert_eq!(h.app.list.grouping(), Grouping::Status);
     let screen = screen_rows(&mut h, 160, 48).join("\n");
-    assert!(screen.contains("Workspaces") && screen.contains("Status") && screen.contains("Agent"));
+    let tabs = screen.lines().find(|row| row.contains("Group By")).unwrap();
+    assert!(tabs.contains("Workspaces") && tabs.contains("Status") && !tabs.contains("Agent"));
     assert!(!screen.contains("Machines"));
     h.press(KeyCode::Char('n')).await;
     assert!(matches!(&h.app.mode, AppMode::NewSession(d) if d.destination == Destination::Local));

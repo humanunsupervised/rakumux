@@ -242,9 +242,10 @@ mod tests {
         assert!(wide.contains("Press n to start one in repo"), "{wide}");
         // The tabs head the list, Status active: where it starts.
         assert!(
-            wide.contains("\n   Group By ⊞ Workspaces   ◔ Status ▾ ◇ Agent"),
+            wide.contains("\n   Group By ⊞ Workspaces    ◔ Status ▾"),
             "{wide}"
         );
+        assert!(!wide.contains("Agent") && !wide.contains('◇'), "{wide}");
         assert!(wide.lines().last().unwrap().contains(" All "), "{wide}");
         // Narrow: the list, and the detail stacked below it.
         let narrow = render(&mut h.app, 80, 24);
@@ -1279,7 +1280,14 @@ mod tests {
         let wide = render(&mut h.app, 160, 80);
         let list = list_column(&wide, width);
         assert!(
-            list[4].starts_with("   Group By ⊞ Workspaces   ◔ Status   ◇ Agent ▾"),
+            list[4].starts_with("   Group By ⊞ Workspaces    ◔ Status"),
+            "{wide}"
+        );
+        assert!(
+            !list[4].contains("Agent")
+                && !list[4].contains('◇')
+                && !list[4].contains('▾')
+                && !list[4].contains('▴'),
             "{wide}"
         );
         let at = |list: &[String], needle: &str| {
@@ -1328,7 +1336,11 @@ mod tests {
         let wide = render(&mut h.app, 160, 80);
         let list = list_column(&wide, width);
         assert!(
-            list[4].starts_with("   Group By ⊞ Workspaces   ◔ Status ▾ ◇ Agent"),
+            list[4].starts_with("   Group By ⊞ Workspaces    ◔ Status ▾"),
+            "{wide}"
+        );
+        assert!(
+            !list[4].contains("Agent") && !list[4].contains('◇'),
             "{wide}"
         );
         let bar = |list: &[String], name: &str| {
@@ -1367,7 +1379,7 @@ mod tests {
     fn the_tabs_and_headers_fit_the_list_at_every_width() {
         use crate::app::grouping::{Grouping, Section, StatusGroup};
         for (width, height) in [(40, 30), (80, 24), (120, 40), (160, 48)] {
-            for grouping in Grouping::ALL {
+            for grouping in Grouping::TABS {
                 let mut h =
                     harness_with_folders(agents_and_statuses(), &known(), SessionLayout::Sidebar);
                 h.app.show_tab(grouping);
@@ -1388,11 +1400,15 @@ mod tests {
                 );
                 let active_label = h.app.tab_label(grouping);
                 if list_width >= 40 {
-                    for mark in ["⊞ Workspaces", "◔ Status", "◇ Agent"] {
+                    for mark in ["⊞ Workspaces", "◔ Status"] {
                         assert!(list[tabs_row].contains(mark), "{width}x{height}: {screen}");
                     }
+                    assert!(
+                        !list[tabs_row].contains("Agent") && !list[tabs_row].contains('◇'),
+                        "{width}x{height}: {screen}"
+                    );
                 }
-                let active = if list_width >= 48 {
+                let active = if list_width >= 40 {
                     format!("{active_label} ▾")
                 } else {
                     active_label
@@ -1431,30 +1447,37 @@ mod tests {
         );
         h.app.list.filter.set("front");
         let screen = render(&mut h.app, 40, 30);
-        let tabs = screen.lines().nth(4).unwrap();
+        let tabs = screen.lines().nth(4).unwrap().trim_start();
+        let after_label = tabs.strip_prefix("Group By ").expect("label");
+        let workspaces = after_label.find('⊞').expect("workspaces mark");
+        let status = after_label.find('◔').expect("status mark");
+        let waiting = after_label.find("waiting").expect("waiting filter");
+        let arrow = after_label.find('▾').expect("active arrow");
         assert!(
-            tabs.trim_start().starts_with("Group By ⊞ ◔ waiting") && tabs.contains(" ▾ ◇"),
+            workspaces < status && status < waiting && waiting < arrow,
             "{tabs:?}"
         );
+        assert!(!tabs.contains("Agent") && !tabs.contains('◇'), "{tabs:?}");
         assert!(tabs.ends_with("/front "), "{tabs:?}");
     }
 
     #[test]
-    fn three_tabs_show_marks_and_the_active_name_in_a_28_column_list() {
+    fn two_tabs_show_marks_and_the_active_name_in_a_28_column_list() {
         use crate::app::grouping::Grouping;
         let mut h = harness_with_folders(agents_and_statuses(), &known(), SessionLayout::Sidebar);
         h.app.settings.sessions.sidebar_width = Some(28);
         // Too short for three names: the active tab's name and arrow, the
         // others' marks alone.
         for (grouping, row) in [
-            (Grouping::Workspace, "Group By ⊞ Workspaces ▾ ◔ ◇"),
-            (Grouping::Status, "Group By ⊞  ◔ Status ▾  ◇"),
-            (Grouping::App, "Group By ⊞  ◔  ◇ Agent ▾"),
+            (Grouping::Workspace, "Group By ⊞ Workspaces ▾  ◔"),
+            (Grouping::Status, "Group By ⊞  ◔ Status ▾"),
         ] {
             h.app.show_tab(grouping);
             let screen = render(&mut h.app, 160, 48);
             assert_eq!(h.app.screen().list.map(|list| list.width), Some(28));
-            assert_eq!(list_column(&screen, 28)[4], row, "{grouping:?}: {screen}");
+            let tabs = list_column(&screen, 28)[4].clone();
+            assert_eq!(tabs, row, "{grouping:?}: {screen}");
+            assert!(!tabs.contains("Agent"), "{grouping:?}: {screen}");
         }
         // The active one is still underlined.
         h.app.show_tab(Grouping::Workspace);
@@ -1466,9 +1489,10 @@ mod tests {
         h.app.show_tab(Grouping::Workspace);
         let screen = render(&mut h.app, 160, 48);
         let tabs = list_column(&screen, 52)[4].clone();
-        for name in ["⊞ Workspaces ▾", "◔ Status", "◇ Agent"] {
+        for name in ["⊞ Workspaces ▾", "◔ Status"] {
             assert!(tabs.contains(name), "{screen}");
         }
+        assert!(!tabs.contains("Agent") && !tabs.contains('◇'), "{screen}");
         assert!(!tabs.contains("Pinned"), "{screen}");
     }
 
@@ -1481,7 +1505,13 @@ mod tests {
         h.press(KeyCode::Enter).await;
         let wide = render(&mut h.app, 180, 48);
         let lines: Vec<&str> = wide.lines().collect();
-        assert!(lines[4].contains("◇ Agent ▴"), "{wide}");
+        assert!(
+            !lines[4].contains("Agent")
+                && !lines[4].contains('◇')
+                && !lines[4].contains('▴')
+                && !lines[4].contains('▾'),
+            "{wide}"
+        );
         assert!(wide.contains("┌ Agents ─"), "{wide}");
         assert!(wide.contains("❯ Filter agents"), "{wide}");
         let row = |name: &str| {
@@ -1593,21 +1623,22 @@ mod tests {
             } else {
                 usize::from(crate::layout::sidebar_width(width))
             };
-            for grouping in Grouping::ALL {
+            for grouping in Grouping::TABS {
                 h.app.show_tab(grouping);
                 let screen = render(&mut h.app, width, 80);
                 let list = list_column(&screen, list_width);
-                // Only three tabs: Workspaces, Status, Agent (no Pinned tab).
+                // Only two tabs: Workspaces and Status (no Pinned tab, no Agent).
                 assert!(
                     !list[4].contains("Pinned"),
                     "{width} {grouping:?}: {screen}"
                 );
                 let at = |name: &str| list[4].find(name).unwrap_or(usize::MAX);
                 assert!(
-                    at("⊞") < at("◔") && at("◔") < at("◇"),
+                    at("⊞") < at("◔") && at("◇") == usize::MAX,
                     "{width} {grouping:?}: {:?}",
                     list[4]
                 );
+                assert!(!list[4].contains("Agent"), "{width} {grouping:?}: {screen}");
                 // Pin section bar comes first, holding dev-server then docs (saved order),
                 // and neither is repeated in the rest of the list.
                 let pin_bar = list
@@ -1651,7 +1682,7 @@ mod tests {
     }
 
     #[test]
-    fn the_three_tabs_fit_a_22_28_and_40_column_list() {
+    fn the_two_tabs_fit_a_22_28_and_40_column_list() {
         use crate::app::grouping::Grouping;
         for (width, list_width) in [(160, 22), (160, 28), (40, 40)] {
             let mut h =
@@ -1659,7 +1690,7 @@ mod tests {
             if width >= 100 {
                 h.app.settings.sessions.sidebar_width = Some(list_width);
             }
-            for grouping in Grouping::ALL {
+            for grouping in Grouping::TABS {
                 h.app.show_tab(grouping);
                 let screen = render(&mut h.app, width, 30);
                 let row: String = screen
@@ -1671,9 +1702,13 @@ mod tests {
                     .collect();
                 // Each tab's mark, the active one's name, and a column
                 // left before the divider.
-                for mark in ["⊞", "◔", "◇"] {
+                for mark in ["⊞", "◔"] {
                     assert!(row.contains(mark), "{list_width} {grouping:?}: {row:?}");
                 }
+                assert!(
+                    !row.contains("Agent") && !row.contains('◇'),
+                    "{list_width} {grouping:?}: {row:?}"
+                );
                 assert!(!row.contains("★"), "{list_width} {grouping:?}: {row:?}");
                 if list_width >= 28 {
                     assert!(
@@ -1689,10 +1724,10 @@ mod tests {
                 }
                 assert!(row.ends_with(' '), "{list_width} {grouping:?}: {row:?}");
                 if list_width == 40 {
-                    assert!(
-                        row.contains("Group By ⊞ Workspaces ◔ Status ◇ Agent"),
-                        "{grouping:?}: {row:?}"
-                    );
+                    let workspaces = row.find("⊞ Workspaces").expect("workspaces tab");
+                    let status = row.find("◔ Status").expect("status tab");
+                    assert!(workspaces < status, "{grouping:?}: {row:?}");
+                    assert!(row.contains('▾'), "{grouping:?}: {row:?}");
                 }
             }
         }
@@ -1763,7 +1798,11 @@ mod tests {
         let under = format!("            {}", "▁".repeat(14));
         assert_eq!(list[5], under, "{wide}");
         assert!(
-            list[4].starts_with("   Group By ⊞ Workspaces ▾ ◔ Status   ◇ Agent"),
+            list[4].starts_with("   Group By ⊞ Workspaces ▾  ◔ Status"),
+            "{wide}"
+        );
+        assert!(
+            !list[4].contains("Agent") && !list[4].contains('◇'),
             "{wide}"
         );
         assert!(!list[4].contains("Pinned"), "{wide}");
@@ -1960,7 +1999,11 @@ mod tests {
         let wide = render(&mut h.app, 160, 48);
         let list = list_column(&wide, crate::layout::sidebar_width(160).into());
         assert!(
-            list[4].starts_with("   Group By ⊞ Workspaces ▾ ◔ Status   ◇ Agent"),
+            list[4].starts_with("   Group By ⊞ Workspaces ▾  ◔ Status"),
+            "{wide}"
+        );
+        assert!(
+            !list[4].contains("Agent") && !list[4].contains('◇'),
             "{wide}"
         );
         assert!(!list[4].contains("Pinned"), "{wide}");
@@ -2052,7 +2095,11 @@ mod tests {
         let wide = render(&mut h.app, 160, 48);
         let lines: Vec<&str> = wide.lines().collect();
         assert!(
-            lines[4].starts_with("   Group By ⊞ Workspaces   ◔ Status   ◇ Agent"),
+            lines[4].starts_with("   Group By ⊞ Workspaces    ◔ Status            │"),
+            "{wide}"
+        );
+        assert!(
+            !lines[4].contains("Agent") && !lines[4].contains('◇'),
             "{wide}"
         );
         assert!(wide.contains("┌ Folders ─"), "{wide}");

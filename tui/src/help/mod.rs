@@ -200,7 +200,7 @@ pub enum KeyAction {
     PreviousSession,
     /// `f`: show the left column's Inbox, or go back to the sessions.
     Feed,
-    /// `→`: the list's next tab (Workspaces, Status, Agent).
+    /// `→`: the list's next tab (Workspaces, Status).
     NextTab,
     /// `←`: the previous tab.
     PreviousTab,
@@ -467,7 +467,7 @@ impl KeyAction {
             KeyAction::NextSession => "Next session",
             KeyAction::PreviousSession => "Previous session",
             KeyAction::Feed => "Catchup (show, or back to the sessions)",
-            KeyAction::NextTab => "Next tab (Workspaces, Status, Agent)",
+            KeyAction::NextTab => "Next tab (Workspaces, Status)",
             KeyAction::PreviousTab => "Previous tab",
             KeyAction::Top => "Top of the list",
             KeyAction::Bottom => "Bottom of the list",
@@ -606,8 +606,8 @@ impl KeyAction {
                  filter); with nothing to cancel it goes back. `{p}` goes back at once."
             ),
             KeyAction::GoIn => "A dead session is revived, an exited one restarted. On the \
-                 tabs at the top it opens the active tab's modal (Statuses, Folders or \
-                 Agents) or a section's bar its modal; on + New session, choose this \
+                 tabs at the top it opens the active tab's modal (Workspaces, Statuses or \
+                 Folders) or a section's bar its modal; on + New session, choose this \
                  machine or your Sprite."
                 .into(),
             KeyAction::LastSession => {
@@ -628,7 +628,7 @@ impl KeyAction {
                 None => "Option/Alt+↑/↓ are turned off in your settings; ↑/↓ and j/k move.".into(),
             },
             KeyAction::Top => {
-                "The tabs (Workspaces, Status, Agent) are the first row; ←/→ switch them.".into()
+                "The tabs (Workspaces, Status) are the first row; ←/→ switch them.".into()
             }
             KeyAction::Feed => "Catchup: the newest agent turn per session across your machines, \
                  split into Unread and Read cards (Tab switches). ←/→ (or h/l) step through cards, \
@@ -1877,11 +1877,11 @@ fn overview(doc: &mut Doc, ctx: &ModalContext, k: &KeyNames) {
     doc.heading("The screen");
     match ctx.layout {
         SessionLayout::Sidebar => doc.bullet(format!(
-            "Session list, on the left: the tabs on top (Status, {} Workspaces, Agent), \
+            "Session list, on the left: the tabs on top ({} Workspaces, Status), \
              then the sessions in the order you keep them (a new one goes at the bottom), each \
              with a status mark, a bold title, and its app name in its agent's colour before \
              the git branch; the selected title is white, the others a softer foreground \
-             colour. Each workspace, agent or status has a bar over its sessions (a click or \
+             colour. Each workspace or status has a bar over its sessions (a click or \
              Space collapses it); a pinned session shows ★ left of its name.",
             ctx.icons.workspace()
         )),
@@ -1949,11 +1949,11 @@ fn moving_around(doc: &mut Doc, k: &KeyNames) {
         row(
             "↑, ↓, j, k",
             "Select a session or a header; the right side shows the session (the tabs, \
-             Workspaces, Status and Agent, are above the first)",
+             Workspaces and Status, are above the first)",
         ),
         row(
             "←, →",
-            "Switch between the tabs, Workspaces, Status and Agent (h, l on the tabs too)",
+            "Switch between the tabs, Workspaces and Status (h, l on the tabs too)",
         ),
         row(
             "f",
@@ -2015,7 +2015,7 @@ fn mouse(doc: &mut Doc) {
     doc.heading("Mouse");
     doc.bullet("Click a session in the list to show it; click the session to work in it.");
     doc.bullet(
-        "Click a tab at the top of the list (Workspaces, Status, Agent) to group the list \
+        "Click a tab at the top of the list (Workspaces, then Status) to group the list \
          by it; click the active one (▾) to open its modal; click a row there to show it alone, All \
          to show everything, or outside it to close it.",
     );
@@ -2168,18 +2168,19 @@ fn sessions(doc: &mut Doc, k: &KeyNames) {
          it and `Enter` adds it.",
     );
     doc.text(
-        "The list's top row has three tabs: Workspaces, a bar per workspace (with unassigned \
-         sessions under No workspace), Status (where the list starts), a header per \
-         state (waiting for you, unread, working, waiting for response, running, exited, \
-         dead, then ready: the sessions you've read, most recently read first, under last \
-         hour, last day and older), and Agent, a bar per agent or program (claude, \
-         codex, opencode, …, then other programs, then shell), with a quieter bar per status \
-         inside each workspace and agent; `←`/`→` there (or a click) switch them. Pinned sessions \
+        "With All workspaces shown, the list's top row has two tabs: Workspaces, then \
+         Status, left to right. Workspaces has a bar per workspace (with unassigned \
+         sessions under No workspace) and a quieter bar per status inside each workspace; \
+         Status (where the list starts) has a header per state (waiting for you, unread, \
+         working, waiting for response, running, exited, dead, then ready: the sessions \
+         you've read, most recently read first, under last hour, last day and older). A \
+         specific workspace or No workspace shows Status alone. `←`/`→` there (or a click) \
+         switch the tabs. Pinned sessions \
          always appear at the top of every tab in a Pin section instead of their regular group. \
          One tab is active at a time: it decides the headers and the only filter that applies, \
          and each tab keeps its own while another is active. A click on a section's bar, or \
          `Space` on it, collapses it, and again opens it. `Enter` on the active tab opens its \
-         modal (Workspaces, Agents, Statuses) like the Folders modal: tick several with `Tab` \
+         modal (Workspaces or Statuses) like the Folders modal: tick several with `Tab` \
          (or `Space` while nothing is typed), `Enter` shows them, `Esc` closes. A session you \
          select stays shown when its status leaves the filter, until you select another.",
     );
@@ -2198,8 +2199,8 @@ fn sessions(doc: &mut Doc, k: &KeyNames) {
     doc.text(
         "To move a session, drag it up or down with the mouse (in the Tabs layout, drag its tab \
          left or right), or press `J` or `K` in Rakumux mode to move the selected one down \
-         or up. It stays in its folder (under Workspaces, Agent and Status, its workspace, agent, \
-         status, or the Pin section; under Workspaces and Agent, its status too). The order is \
+         or up. It stays in its folder (under Workspaces and Status, its workspace, \
+         status, or the Pin section; under Workspaces, its status too). The order is \
          saved in ~/.rakumux/config.json as `sessions.session_order` (`sessions.section_order` \
          for a workspace, an agent, a status, and Pin).",
     );
@@ -2209,7 +2210,7 @@ fn sessions(doc: &mut Doc, k: &KeyNames) {
         "`p` pins the selected session, or unpins it. A pinned session shows ★ left of its \
          name (tabs show it after their name); with the mouse, the session under the pointer \
          shows ☆ there: a click pins or unpins it. Pinned sessions always appear at the top of \
-         every tab (Workspaces, Status, and Agent) in a Pin section, in the order you give them \
+         every tab (Workspaces and Status) in a Pin section, in the order you give them \
          there, and are not repeated in the rest of the list. Every Rakumux window sees the same pins.",
     );
 
@@ -4280,7 +4281,7 @@ mod tests {
             ("Back to the session you came from", "Esc, C-a"),
             ("Go into the selected session", "Enter, i, l"),
             ("Catchup (show, or back to the sessions)", "f"),
-            ("Next tab (Workspaces, Status, Agent)", "→"),
+            ("Next tab (Workspaces, Status)", "→"),
             ("Previous tab", "←"),
             ("Last session", "Tab"),
             ("Go into session 1 to 9", "1-9"),

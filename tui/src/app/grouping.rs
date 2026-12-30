@@ -1,10 +1,11 @@
-//! What the session list is grouped and filtered by: the tabs on its top
-//! row. Workspaces (a section per workspace), Status (a section per state, as
-//! the user reads it), and Agent (a section per agent or program). Pinned
-//! sessions always appear at the top of each tab in a Pin section instead of
-//! their regular group. One tab is active at a time: it decides the section
-//! headers and the only filter that applies. Each tab keeps its own filter
-//! while another one is active; none is saved.
+//! What the session list is grouped and filtered by. Workspaces (a section
+//! per workspace) and Status (a section per state, as the user reads it) are
+//! the tabs on its top row; Agent (a section per agent or program) remains an
+//! internal grouping. Pinned sessions always appear at the top of each
+//! grouping in a Pin section instead of their regular group. One grouping is
+//! active at a time: it decides the section headers and the only filter that
+//! applies. Each grouping keeps its own filter while another one is active;
+//! none is saved.
 //!
 //! Everything here is derived from a `SessionView` alone; nothing draws.
 
@@ -27,7 +28,8 @@ pub enum Grouping {
     /// A section per workspace: each named workspace, plus `No workspace` for
     /// unassigned sessions ([`WorkspaceKey`]).
     Workspace,
-    /// A section per app (the Agent tab): the agent or program a session runs.
+    /// A section per app: the agent or program a session runs. Internal
+    /// only; it is no longer a tab.
     App,
     /// A section per status: what a session is doing; where the list
     /// starts.
@@ -36,14 +38,17 @@ pub enum Grouping {
 }
 
 impl Grouping {
-    /// The tabs, left to right: Workspaces, Status, Agent.
+    /// Every grouping, left to right: Workspaces, Status, Agent.
     pub const ALL: [Grouping; 3] = [Grouping::Workspace, Grouping::Status, Grouping::App];
+
+    /// The visible tabs, left to right: Workspaces, Status.
+    pub const TABS: [Grouping; 2] = [Grouping::Workspace, Grouping::Status];
 
     /// The tab `delta` places along, stopping at either end.
     pub fn step(self, delta: isize) -> Grouping {
-        let last = Self::ALL.len() as isize - 1;
-        let index = Self::ALL.iter().position(|g| *g == self).unwrap_or(0) as isize;
-        Self::ALL[(index + delta).clamp(0, last) as usize]
+        let last = Self::TABS.len() as isize - 1;
+        let index = Self::TABS.iter().position(|g| *g == self).unwrap_or(0) as isize;
+        Self::TABS[(index + delta).clamp(0, last) as usize]
     }
 
     /// What the tab says while it filters nothing.
@@ -138,7 +143,7 @@ pub fn is_shell(program: &str) -> bool {
     SHELLS.contains(&program)
 }
 
-/// The app a session runs, as the App tab groups it, in lowercase: the
+/// The app a session runs, as the App grouping orders it, in lowercase: the
 /// agent the daemon detected or the session reported (`agent.kind`); else,
 /// while it runs, the program in its foreground unless that's a shell; else
 /// the program it was started with (`launch.argv`) unless that's a shell;
@@ -340,9 +345,9 @@ impl ReadPeriod {
     }
 }
 
-/// A section of the list under the Workspaces, Agent, or Status tab: the Pin
-/// section at the top when any shown session is pinned, then each workspace,
-/// agent, or status section.
+/// A section of the list under the Workspaces, Agent, or Status grouping: the
+/// Pin section at the top when any shown session is pinned, then each
+/// workspace, agent, or status section.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Section {
     /// Pinned sessions, shown at the top of every tab.
@@ -392,8 +397,8 @@ impl Section {
         }
     }
 
-    /// The tab it belongs to; `None` for [`Section::Pin`], which appears at
-    /// the top of every tab.
+    /// The grouping it belongs to; `None` for [`Section::Pin`], which appears
+    /// at the top of every grouping.
     pub fn grouping(&self) -> Option<Grouping> {
         match self {
             Section::Pin => None,
@@ -485,11 +490,11 @@ mod tests {
         assert_eq!(Grouping::default(), Grouping::Status);
         let names: Vec<&str> = Grouping::ALL.iter().map(|g| g.name()).collect();
         assert_eq!(names, ["Workspaces", "Status", "Agent"]);
+        let tabs: Vec<&str> = Grouping::TABS.iter().map(|g| g.name()).collect();
+        assert_eq!(tabs, ["Workspaces", "Status"]);
         assert_eq!(Grouping::Workspace.step(-1), Grouping::Workspace);
         assert_eq!(Grouping::Workspace.step(1), Grouping::Status);
-        assert_eq!(Grouping::Status.step(1), Grouping::App);
-        assert_eq!(Grouping::App.step(1), Grouping::App);
-        assert_eq!(Grouping::App.step(-1), Grouping::Status);
+        assert_eq!(Grouping::Status.step(1), Grouping::Status);
         assert_eq!(Grouping::Status.step(-1), Grouping::Workspace);
     }
 

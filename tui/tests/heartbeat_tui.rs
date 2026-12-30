@@ -483,7 +483,12 @@ fn grouping_tabs_follow_the_workspace_picker_in_the_real_tui() {
     let screen = start_tui(&world);
     let shown = screen.shows("Group By");
     assert_eq!(shown.matches("Group By").count(), 1);
-    assert!(row_with(&shown, "Group By").contains("⊞ Workspaces"));
+    let tabs = row_with(&shown, "Group By");
+    assert!(
+        tabs.contains("⊞ Workspaces") && tabs.contains("◔ Status"),
+        "{shown}"
+    );
+    assert!(!tabs.contains("◇ Agent"), "{shown}");
     assert!(!row_with(&shown, "Catchup").contains("Group By"));
     let (x, y) = place(&shown, "⊞ Workspaces");
     screen.click(x, y);
@@ -503,25 +508,42 @@ fn grouping_tabs_follow_the_workspace_picker_in_the_real_tui() {
     let single = choose("Launch");
     let tabs = row_with(&single, "Group By");
     assert!(
-        tabs.contains("◔ Status ▾") && tabs.contains("◇ Agent") && !tabs.contains('⊞'),
+        tabs.contains("◔ Status ▾") && !tabs.contains('⊞') && !tabs.contains("◇ Agent"),
         "{single}"
     );
-    screen.keys(&["left"]);
-    let all = choose("All workspaces");
+    // Right, with only Status to group by, leaves it.
+    screen.keys(&["right"]);
+    std::thread::sleep(Duration::from_millis(100));
+    let still = screen.text();
+    let tabs = row_with(&still, "Group By");
     assert!(
-        row_with(&all, "Group By").contains("⊞ Workspaces ▾"),
-        "{all}"
+        tabs.contains("◔ Status ▾") && !tabs.contains('⊞') && !tabs.contains("◇ Agent"),
+        "{still}"
     );
-    let none = choose("No workspace");
-    assert!(!row_with(&none, "Group By").contains('⊞'), "{none}");
-    let (x, y) = place(&none, "◇ Agent");
-    screen.click(x, y);
-    screen.shows("◇ Agent ▾");
+    // Back to all workspaces: Workspaces is the grouping again.
     let all = choose("All workspaces");
     let tabs = row_with(&all, "Group By");
     assert!(
-        tabs.contains("⊞ Workspaces") && tabs.contains("◇ Agent ▾"),
+        tabs.contains("⊞ Workspaces ▾") && tabs.contains("◔ Status") && !tabs.contains("◇ Agent"),
         "{all}"
+    );
+    let none = choose("No workspace");
+    let tabs = row_with(&none, "Group By");
+    assert!(
+        tabs.contains("◔ Status ▾") && !tabs.contains('⊞') && !tabs.contains("◇ Agent"),
+        "{none}"
+    );
+    // All workspaces, then click the visible Status tab.
+    let all = choose("All workspaces");
+    let tabs = row_with(&all, "Group By");
+    assert!(tabs.contains("⊞ Workspaces ▾"), "{all}");
+    let (x, y) = place(&all, "◔ Status");
+    screen.click(x, y);
+    let status = screen.shows("◔ Status ▾");
+    let tabs = row_with(&status, "Group By");
+    assert!(
+        tabs.contains("⊞ Workspaces") && !tabs.contains("◇ Agent"),
+        "{status}"
     );
 }
 
