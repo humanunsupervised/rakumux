@@ -56,6 +56,8 @@ mod runtime;
 pub mod screen;
 mod session_list;
 mod sessions;
+#[path = "spend/mod.rs"]
+pub mod spend;
 pub mod sprite;
 pub mod terminal_panel;
 mod text_input;
@@ -431,6 +433,7 @@ pub struct App {
     /// rtop (`app/rtop.rs`): its samples while it's on screen, its sort,
     /// folds and selection for as long as the window runs.
     pub rtop: rtop::RtopView,
+    pub spend: Option<spend::Spend>,
     /// rtop was on screen when last checked: off screen it forgets its
     /// samples.
     rtop_on_screen: bool,
@@ -604,6 +607,7 @@ impl App {
             drawer_open: false,
             drawer_focused: false,
             rtop: rtop::RtopView::default(),
+            spend: None,
             rtop_on_screen: false,
             beats: heartbeats::BeatsView::default(),
             beats_on_screen: false,
@@ -1279,6 +1283,7 @@ impl App {
     /// Whether something animates (spinners) and wants frequent ticks.
     pub fn is_animating(&self) -> bool {
         matches!(self.connection, Connection::Connecting)
+            || self.spend.as_ref().is_some_and(|view| view.loading)
             || self.list.visible().iter().any(|session| {
                 session.status == session_core::model::SessionStatus::Live
                     && session.lifecycle == session_core::model::Lifecycle::Working
@@ -1308,6 +1313,7 @@ impl App {
     pub fn on_tick(&mut self, now: Instant) -> bool {
         self.sync_terminal_panels();
         let mut changed = self.is_animating();
+        changed |= self.spend.as_mut().is_some_and(spend::Spend::poll);
         changed |= self.list.set_clock(wall_clock());
         changed |= self.offer_phone_access();
         changed |= self.usage_timers(now);
@@ -1468,6 +1474,9 @@ impl App {
 
     /// Input from the terminal.
     pub async fn handle_terminal_event(&mut self, event: Event) -> AppResult {
+        if self.spend.is_some() && matches!(event, Event::Mouse(_) | Event::Paste(_)) {
+            return AppResult::Continue;
+        }
         let panel_pointer = match &event {
             Event::Mouse(mouse) => {
                 let screen = self.screen();
@@ -1518,7 +1527,7 @@ impl App {
                 AppResult::Continue
             }
         };
-        if used {
+        if used && self.spend.is_none() {
             self.note_input(Instant::now());
             self.record_active_day_now();
             self.window_focused = true;
@@ -1532,8 +1541,43 @@ impl App {
         result
     }
 
+    pub fn open_spend(&mut self) {
+        let selected = self.list.selected_session();
+        let session = selected.map(|s| s.id.as_str().to_owned());
+        let workspace = match self.list.workspace_view() {
+            WorkspaceView::All => selected
+                .and_then(|s| s.workspace.as_ref())
+                .map(|id| id.as_str().to_owned()),
+            WorkspaceView::Unassigned => Some("(unknown)".to_owned()),
+            WorkspaceView::In(id) => Some(id.as_str().to_owned()),
+        };
+        let names = self
+            .list
+            .every_session()
+            .map(|s| (s.id.as_str().to_owned(), s.name.clone()))
+            .chain(
+                self.workspaces
+                    .iter()
+                    .map(|w| (w.id.as_str().to_owned(), w.name.clone())),
+            )
+            .collect();
+        self.pending_key = None;
+        self.spend = Some(spend::Spend::new(
+            self.connection.api(),
+            session,
+            workspace,
+            names,
+        ));
+    }
+
     pub async fn handle_key(&mut self, key: KeyEvent) -> AppResult {
         if key.kind == KeyEventKind::Release {
+            return AppResult::Continue;
+        }
+        if let Some(view) = self.spend.as_mut() {
+            if view.key(key) {
+                self.spend = None;
+            }
             return AppResult::Continue;
         }
         if self.creating_session || self.awaiting_focus() {
@@ -1551,6 +1595,16 @@ impl App {
         }
         if !matches!(self.mode, AppMode::Normal) {
             return handlers::dialogs::handle_dialog_key(self, key).await;
+        }
+        if self.focus == Focus::List
+            && !self.list.filter_editing
+            && key.code == crossterm::event::KeyCode::Char('$')
+            && !key.modifiers.intersects(
+                crossterm::event::KeyModifiers::CONTROL | crossterm::event::KeyModifiers::ALT,
+            )
+        {
+            self.open_spend();
+            return AppResult::Continue;
         }
         match self.focus {
             Focus::List => handlers::list::handle_list_key(self, key),

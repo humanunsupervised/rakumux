@@ -142,6 +142,8 @@ pub(crate) enum FeedRequest {
     Sessions { body: Vec<u8> },
     /// Upload what this machine uses now (rtop), as `body`.
     Resources { body: Vec<u8> },
+    /// A page of normalized, shareable usage events.
+    Spend { body: Vec<u8> },
     /// Warnings and errors from this machine's programs, for the owner's log viewer.
     Logs { body: Vec<u8> },
     /// Fetch a file attached to a reply: `size` bytes, as the reply says.
@@ -597,6 +599,25 @@ pub(crate) fn logs_stored(reply: &FeedHttpReply) -> Result<bool, FeedFailure> {
 struct ResourcesStoredWire {
     version: u8,
     wanted: bool,
+}
+
+pub(crate) fn spend_stored(reply: &FeedHttpReply) -> Result<(), FeedFailure> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Stored {
+        version: u8,
+        stored: bool,
+    }
+    if reply.status != 200 {
+        return Err(failure(reply));
+    }
+    match serde_json::from_slice(&reply.body) {
+        Ok(Stored {
+            version: 1,
+            stored: true,
+        }) => Ok(()),
+        _ => Err(FeedFailure::Invalid),
+    }
 }
 
 /// Whether rakumux.com still wants what this machine uses

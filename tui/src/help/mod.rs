@@ -244,6 +244,7 @@ pub enum KeyAction {
     /// `t`: rtop, what this machine, Rakumux and every session's processes
     /// use now.
     Rtop,
+    Spend,
     /// `H`: the session history, deleted sessions to bring back.
     SessionHistory,
     /// `w`: the workspaces menu: show another workspace, or add one.
@@ -275,7 +276,7 @@ pub enum KeyAction {
 
 impl KeyAction {
     /// The actions as Settings lists them, in order.
-    pub const ALL: [KeyAction; 52] = [
+    pub const ALL: [KeyAction; 53] = [
         KeyAction::RakumuxMode,
         KeyAction::BackToSession,
         KeyAction::GoIn,
@@ -315,6 +316,7 @@ impl KeyAction {
         KeyAction::Workspaces,
         KeyAction::MoveToWorkspace,
         KeyAction::Rtop,
+        KeyAction::Spend,
         KeyAction::Beats,
         KeyAction::SessionHistory,
         KeyAction::Help,
@@ -372,6 +374,7 @@ impl KeyAction {
             | KeyAction::Workspaces
             | KeyAction::MoveToWorkspace
             | KeyAction::Rtop
+            | KeyAction::Spend
             | KeyAction::Beats
             | KeyAction::SessionHistory => "Sessions and folders",
             KeyAction::Help
@@ -427,6 +430,7 @@ impl KeyAction {
             KeyAction::TerminalPanelBeside => "terminal_panel_beside",
             KeyAction::TerminalPanelBelow => "terminal_panel_below",
             KeyAction::Rtop => "rtop",
+            KeyAction::Spend => "spend",
             KeyAction::SessionHistory => "session_history",
             KeyAction::Workspaces => "workspaces",
             KeyAction::MoveToWorkspace => "move_to_workspace",
@@ -493,6 +497,7 @@ impl KeyAction {
             KeyAction::Workspaces => "Workspaces",
             KeyAction::MoveToWorkspace => "Move to workspace",
             KeyAction::Rtop => "rtop (show, focus or hide)",
+            KeyAction::Spend => "Usage & Spend",
             KeyAction::Beats => "Heartbeats (show, or back to the sessions)",
             KeyAction::SessionHistory => "Session history",
             KeyAction::Help => "Help",
@@ -568,6 +573,7 @@ impl KeyAction {
             KeyAction::Workspaces => plain(&["w"]),
             KeyAction::MoveToWorkspace => plain(&["W"]),
             KeyAction::Rtop => plain(&["t"]),
+            KeyAction::Spend => plain(&["$"]),
             KeyAction::Beats => plain(&["B"]),
             KeyAction::SessionHistory => plain(&["H"]),
             KeyAction::Help => plain(&["?"]),
@@ -697,6 +703,7 @@ impl KeyAction {
                  narrower, it shows below. Phones show it below."
                     .into()
             }
+            KeyAction::Spend => "See agent activity and costs. Press s for the selected session, w for its workspace, or a for all. Use the arrow keys to choose a group and Enter to inspect it.".into(),
             KeyAction::Rtop => "This window, the Rakumux server, its other clients and \
                  every running session, each session's processes under it: CPU (100% is one \
                  CPU), memory and network, about every second, in the drawer on the \

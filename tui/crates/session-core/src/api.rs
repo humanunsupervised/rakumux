@@ -475,6 +475,13 @@ pub enum Request {
     /// Counters are cumulative, so rates come from two answers. Answered
     /// with `Resources`.
     ResourceUsage,
+    /// Owner only. This machine's normalized usage, never the underlying logs.
+    UsageQuery {
+        query: crate::usage::UsageQuery,
+    },
+    UsageConfigure {
+        settings: crate::usage::UsageSettings,
+    },
 }
 
 /// Reviewed setup for a remote checkout that is already present.
@@ -920,6 +927,7 @@ pub const MAX_ANSWER_TEXT_CHARS: usize = 2_000;
 
 /// `resource_usage`: what the machine and Rakumux's processes use.
 pub const CAPABILITY_RESOURCES: &str = "resources";
+pub const CAPABILITY_USAGE: &str = "usage.v1";
 
 /// `machine_add`, `machine_list`, `machine_remove`, `SessionView::machine`
 /// and `CreateSession::machine`: sessions on other machines.
@@ -1182,6 +1190,9 @@ pub enum Response {
     /// The answer to `resource_usage`.
     Resources {
         resources: ResourceSample,
+    },
+    Usage {
+        report: Box<crate::usage::UsageReport>,
     },
     /// Answer to `reply_list`.
     Replies {

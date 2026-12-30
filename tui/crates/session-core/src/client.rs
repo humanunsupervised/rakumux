@@ -355,6 +355,12 @@ pub trait SessionApi: Send + Sync {
     fn resources(&self) -> Result<crate::api::ResourceSample> {
         Err(unsupported("reading resource use"))
     }
+    fn usage(&self, _query: crate::usage::UsageQuery) -> Result<crate::usage::UsageReport> {
+        Err(unsupported("reading usage and spend"))
+    }
+    fn configure_usage(&self, _settings: crate::usage::UsageSettings) -> Result<()> {
+        Err(unsupported("configuring usage and spend"))
+    }
     /// [`add_project`](Self::add_project), making the directory first when
     /// it doesn't exist (user callers, capability `projects.create`).
     fn create_project(&self, path: &Path) -> Result<ProjectView> {
@@ -1091,6 +1097,20 @@ impl SessionApi for Client {
         }
     }
 
+    fn usage(&self, query: crate::usage::UsageQuery) -> Result<crate::usage::UsageReport> {
+        match self.request(&Request::UsageQuery { query })? {
+            Response::Usage { report } => Ok(*report),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn configure_usage(&self, settings: crate::usage::UsageSettings) -> Result<()> {
+        match self.request(&Request::UsageConfigure { settings })? {
+            Response::Ok => Ok(()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
     fn shutdown(&self) -> Result<()> {
         let mut guard = self.lock_connection();
         // The daemon goes away either way; never reuse this connection.
@@ -1584,6 +1604,7 @@ fn is_idempotent(request: &Request) -> bool {
             | Request::SessionTouch { .. }
             | Request::DaemonStatus
             | Request::ResourceUsage
+            | Request::UsageQuery { .. }
     )
 }
 
@@ -2272,6 +2293,8 @@ mod tests {
                 | Request::WorkspaceRename { .. }
                 | Request::SessionWorkspace { .. }
                 | Request::ResourceUsage
+                | Request::UsageQuery { .. }
+                | Request::UsageConfigure { .. }
                 | Request::TerminalOpen(_)
                 | Request::TerminalAttach(_)
                 | Request::SessionBind { .. }

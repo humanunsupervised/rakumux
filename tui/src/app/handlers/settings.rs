@@ -180,6 +180,10 @@ pub fn run_action(app: &mut App, action: KeyAction) -> AppResult {
             leave(app);
             app.terminal_panel_at(crate::layout::PanelPlacement::Below);
         }
+        KeyAction::Spend => {
+            leave(app);
+            app.open_spend();
+        }
         KeyAction::Rtop => {
             leave(app);
             app.toggle_rtop();

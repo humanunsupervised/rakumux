@@ -10,6 +10,7 @@ use session_core::api::{
     AgentReply, CallerInfo, CreateSession, ErrorCode, EventEnvelope, QuestionAnswer,
     ResourceSample, SessionEvent, SubscribeRequest, TranscriptCursor, TranscriptPage,
     CAPABILITY_ANSWER, CAPABILITY_HEARTBEATS, CAPABILITY_RESOURCES, CAPABILITY_SUBMIT_BLOCKED,
+    CAPABILITY_USAGE,
 };
 use session_core::client::SessionApi;
 use session_core::heartbeat::Heartbeat;
@@ -31,6 +32,7 @@ use crate::auth::{
 };
 use crate::cloud::FeatureChange;
 use crate::dispatch::{DispatchError, FeaturesCompletion, FeaturesJob, StatusConsentOffer};
+use crate::feed::spend::{SpendSync, SpendWork};
 use crate::feed::{
     ActionWork, ChatSync, ChatWork, DeletionWork, DeviceView, FeedCompletion, FeedFailure, FeedJob,
     FeedPage, FeedReply, FeedRequest, FeedResult, FeedSync, Fetch, Fetched, HeartbeatAction,
@@ -164,6 +166,8 @@ struct DaemonFeatures {
     /// It renames workspaces (capability `workspaces.rename`): with
     /// `workspaces`, they're renamed and deleted from rakumux.com only then.
     workspaces_rename: bool,
+    /// It reports usage (capability `usage`): usage is read only then.
+    usage: bool,
 }
 
 impl DaemonFeatures {
@@ -185,6 +189,7 @@ impl DaemonFeatures {
             heartbeats: has(CAPABILITY_HEARTBEATS),
             workspaces: has(session_core::api::CAPABILITY_WORKSPACES),
             workspaces_rename: has(session_core::api::CAPABILITY_WORKSPACES_RENAME),
+            usage: has(CAPABILITY_USAGE),
         }
     }
 }
@@ -211,6 +216,10 @@ enum Message {
     Resources(Result<ResourceSample, ErrorCode>),
     /// A reading's upload finished.
     ResourcesDone(FeedCompletion),
+    /// What the account spent now, or why it couldn't be read.
+    SpendRead(Option<Box<session_core::usage::UsageReport>>),
+    /// A spend upload finished.
+    SpendDone(FeedCompletion),
     /// This machine's logs' upload finished.
     LogsDone(FeedCompletion),
     /// The realtime token request finished.
@@ -309,6 +318,10 @@ enum Work<A, C> {
     ReadResources,
     /// Upload what this machine uses.
     ResourcesUpload(FeedJob<A, C>),
+    /// Read what the account spent.
+    ReadSpend(session_core::usage::UsageQuery),
+    /// Upload this machine's spend.
+    SpendUpload(FeedJob<A, C>),
     /// Upload this machine's warnings and errors.
     LogsUpload(FeedJob<A, C>),
     /// Ask where to connect to be poked.
@@ -421,6 +434,7 @@ impl<A, C> Workers<A, C> {
             | Work::ReadWorkspaces
             | Work::ReadHeartbeats
             | Work::HeartbeatAct(..) => self.replies.send(work),
+            Work::ReadSpend(..) | Work::SpendUpload(..) => self.shared.send(work),
             Work::ReplyRequest(..)
             | Work::Realtime(..)
             | Work::Pairing(..)
@@ -869,6 +883,8 @@ fn own<S, A, C>(
             .signing(guard.clone());
     // The daemon runs heartbeats (capability `heartbeats`).
     let mut daemon_heartbeats = false;
+    // The daemon reports usage (capability `usage`).
+    let mut daemon_usage = false;
     let uploads = refresher.uploads().map(Uploads::new);
     let terminal_layout = refresher.paired_devices().and_then(|path| {
         path.parent()?
@@ -889,6 +905,7 @@ fn own<S, A, C>(
     sessions.set_signing(pairings.listed());
     let mut next_pairing_read = Duration::ZERO;
     let mut resources = ResourceSync::new();
+    let mut spend = SpendSync::default();
     let mut logs = refresher.log_files().map(|(directory, state)| {
         let version = refresher.version().unwrap_or_default();
         LogSync::new(directory, state, machine.clone(), &version)
@@ -941,6 +958,7 @@ fn own<S, A, C>(
             );
             follow_sessions(&refresher, &mut sessions, work, now);
             follow_resources(&refresher, &mut resources, &sessions, work, now);
+            follow_spend(&refresher, &mut spend, daemon_usage, &sessions, work, now);
             if let Some(logs) = logs.as_mut() {
                 follow_logs(&refresher, logs, &sessions, work, now);
             }
@@ -1049,6 +1067,7 @@ fn own<S, A, C>(
                 sessions.set_capability("session_reasoning", daemon.models && daemon.reasoning);
                 sessions.set_heartbeats(daemon.heartbeats);
                 daemon_heartbeats = daemon.heartbeats;
+                daemon_usage = daemon.usage;
                 sessions.set_workspaces(daemon.workspaces);
                 daemon_workspaces = daemon.workspaces;
                 daemon_workspace_edit = daemon.workspaces && daemon.workspaces_rename;
@@ -1175,6 +1194,18 @@ fn own<S, A, C>(
                 });
                 resources.done(current, outcome, now);
                 follow_resources(&refresher, &mut resources, &sessions, work, now);
+            }
+            Message::SpendRead(report) => {
+                spend.read(report.map(|v| *v), &machine, |id| sessions.lists(id), now);
+                follow_spend(&refresher, &mut spend, daemon_usage, &sessions, work, now);
+            }
+            Message::SpendDone(completion) => {
+                spend.done(
+                    refresher.is_current(completion.revision)
+                        && matches!(completion.outcome, Ok(FeedResult::SpendStored)),
+                    now,
+                );
+                follow_spend(&refresher, &mut spend, daemon_usage, &sessions, work, now);
             }
             Message::LogsDone(completion) => {
                 let current = refresher.is_current(completion.revision);
@@ -1394,7 +1425,10 @@ fn own<S, A, C>(
                 workspaces_read.answered(work, now);
                 // An older daemon after all: the list stops saying it has them.
                 match result {
-                    Ok(list) => sessions.set_workspace_list(list),
+                    Ok(list) => {
+                        spend.set_workspaces(&list);
+                        sessions.set_workspace_list(list);
+                    }
                     Err(ErrorCode::Unsupported) => {
                         daemon_workspaces = false;
                         daemon_workspace_edit = false;
@@ -2487,6 +2521,44 @@ fn follow_heartbeat_actions<S, A, C>(
     }
 }
 
+/// Start what usage needs next, when due: only while signed in with the
+/// account's feed on, this machine's name confirmed and the daemon supporting
+/// usage.
+fn follow_spend<S, A, C>(
+    refresher: &StatusRefresher<S, A, C>,
+    spend: &mut SpendSync,
+    daemon: bool,
+    sessions: &SessionSync,
+    work: &Workers<A, C>,
+    now: Duration,
+) where
+    S: StatusStore,
+    A: CredentialStore + 'static,
+    C: WallClock + 'static,
+{
+    let enabled = refresher.account().is_some()
+        && refresher.feed_switch() == Some(true)
+        && sessions.confirmed()
+        && daemon;
+    let account = if enabled {
+        refresher.account().map(|a| a.revision())
+    } else {
+        None
+    };
+    match spend.next(account, now) {
+        Some(SpendWork::Read(query)) => {
+            let _ = work.send(Work::ReadSpend(query));
+        }
+        Some(SpendWork::Upload(request)) => match refresher.feed_job(request) {
+            Some(job) => {
+                let _ = work.send(Work::SpendUpload(job));
+            }
+            None => spend.done(false, now),
+        },
+        None => {}
+    }
+}
+
 /// Start rtop's next reading or upload, when one is due: only while signed
 /// in with the account's feed on and this machine's name confirmed,
 /// and someone has rtop open on rakumux.com.
@@ -2730,6 +2802,17 @@ where
                 match panic::catch_unwind(AssertUnwindSafe(|| job.run())) {
                     Ok(completion) => Message::ResourcesDone(completion),
                     Err(_) => Message::ResourcesDone(FeedCompletion {
+                        revision,
+                        outcome: Err(FeedFailure::Unavailable(None)),
+                    }),
+                }
+            }
+            Ok(Work::ReadSpend(query)) => Message::SpendRead(api.usage(query).ok().map(Box::new)),
+            Ok(Work::SpendUpload(job)) => {
+                let revision = job.revision;
+                match panic::catch_unwind(AssertUnwindSafe(|| job.run())) {
+                    Ok(completion) => Message::SpendDone(completion),
+                    Err(_) => Message::SpendDone(FeedCompletion {
                         revision,
                         outcome: Err(FeedFailure::Unavailable(None)),
                     }),

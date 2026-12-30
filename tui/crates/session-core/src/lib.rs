@@ -26,6 +26,7 @@ pub mod paths;
 pub mod remote;
 pub mod sprite;
 pub mod tailscale;
+pub mod usage;
 pub mod workspace;
 
 /// Wire protocol version. Bump only for incompatible changes; additive

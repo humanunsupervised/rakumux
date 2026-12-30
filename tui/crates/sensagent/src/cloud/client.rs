@@ -28,6 +28,7 @@ const FEED_REPLY_STATUS_PATH: &str = "/api/v1/feed/replies/status";
 const FEED_SESSIONS_PATH: &str = "/api/v1/feed/sessions";
 /// What this machine uses now, for rtop on rakumux.com.
 const FEED_RESOURCES_PATH: &str = "/api/v1/feed/resources";
+const FEED_SPEND_PATH: &str = "/api/v1/feed/spend";
 const FEED_LOGS_PATH: &str = "/api/v1/feed/logs";
 const FEED_NEW_SESSION_STATUS_PATH: &str = "/api/v1/feed/new-sessions/status";
 const FEED_SESSION_DELETION_STATUS_PATH: &str = "/api/v1/feed/session-deletions/status";
@@ -68,6 +69,7 @@ pub struct CloudAIConfig {
     feed_reply_status: Url,
     feed_sessions: Url,
     feed_resources: Url,
+    feed_spend: Url,
     feed_logs: Url,
     feed_new_session_status: Url,
     feed_session_deletion_status: Url,
@@ -174,6 +176,8 @@ pub(crate) enum FeedHttp<'a> {
     Sessions(&'a [u8]),
     /// `POST /api/v1/feed/resources` with what this machine uses now (rtop).
     Resources(&'a [u8]),
+    /// `POST /api/v1/feed/spend` with this machine's spend.
+    Spend(&'a [u8]),
     /// `POST /api/v1/feed/logs` with this machine's warnings and errors.
     Logs(&'a [u8]),
     /// `POST /api/v1/feed/new-sessions/status` with a new session's status.
@@ -266,6 +270,7 @@ impl CloudAIConfig {
             (path(FEED_REPLIES_PATH), path(FEED_REPLY_STATUS_PATH));
         let feed_sessions = path(FEED_SESSIONS_PATH);
         let feed_resources = path(FEED_RESOURCES_PATH);
+        let feed_spend = path(FEED_SPEND_PATH);
         let feed_logs = path(FEED_LOGS_PATH);
         let feed_new_session_status = path(FEED_NEW_SESSION_STATUS_PATH);
         let feed_session_deletion_status = path(FEED_SESSION_DELETION_STATUS_PATH);
@@ -293,6 +298,7 @@ impl CloudAIConfig {
             feed_reply_status,
             feed_sessions,
             feed_resources,
+            feed_spend,
             feed_logs,
             feed_new_session_status,
             feed_session_deletion_status,
@@ -535,6 +541,7 @@ impl CloudAIClient {
             | FeedHttp::ReplyStatus(body)
             | FeedHttp::Sessions(body)
             | FeedHttp::Resources(body)
+            | FeedHttp::Spend(body)
             | FeedHttp::Logs(body)
             | FeedHttp::NewSessionStatus(body)
             | FeedHttp::SessionDeletionStatus(body)
@@ -551,6 +558,7 @@ impl CloudAIClient {
                     FeedHttp::ReplyStatus(_) => &self.config.feed_reply_status,
                     FeedHttp::Sessions(_) => &self.config.feed_sessions,
                     FeedHttp::Resources(_) => &self.config.feed_resources,
+                    FeedHttp::Spend(_) => &self.config.feed_spend,
                     FeedHttp::Logs(_) => &self.config.feed_logs,
                     FeedHttp::NewSessionStatus(_) => &self.config.feed_new_session_status,
                     FeedHttp::SessionDeletionStatus(_) => &self.config.feed_session_deletion_status,

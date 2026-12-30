@@ -80,6 +80,7 @@ pub const CAPABILITIES: &[&str] = &[
     session_core::api::CAPABILITY_ANSWER_ANTIGRAVITY,
     session_core::api::CAPABILITY_PLACES,
     session_core::api::CAPABILITY_RESOURCES,
+    session_core::api::CAPABILITY_USAGE,
     session_core::api::CAPABILITY_PREFILL,
     session_core::api::CAPABILITY_CHECKOUT_PREFILL,
     session_core::api::CAPABILITY_PROJECTS_CREATE,
@@ -158,6 +159,8 @@ const KNOWN_OPS: &[&str] = &[
     "subscribe",
     "daemon_status",
     "resource_usage",
+    "usage_query",
+    "usage_configure",
     "daemon_shutdown",
     "daemon_restart",
     "reply_capture",
@@ -2135,6 +2138,12 @@ mod tests {
             Request::Subscribe(SubscribeRequest::default()),
             Request::DaemonStatus,
             Request::ResourceUsage,
+            Request::UsageQuery {
+                query: Default::default(),
+            },
+            Request::UsageConfigure {
+                settings: Default::default(),
+            },
             Request::DaemonShutdown,
             Request::DaemonRestart { binary: None },
             Request::ReplyCapture { enabled: true },
@@ -2240,6 +2249,8 @@ mod tests {
                 | Request::WorkspaceRename { .. }
                 | Request::DaemonStatus
                 | Request::ResourceUsage
+                | Request::UsageQuery { .. }
+                | Request::UsageConfigure { .. }
                 | Request::DaemonShutdown
                 | Request::DaemonRestart { .. }
                 | Request::ReplyCapture { .. }

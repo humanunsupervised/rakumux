@@ -1651,6 +1651,7 @@ impl ReplySync {
                 self.undeliver(&session, &reply);
                 let failure = match error {
                     ErrorCode::QuestionGone => ReplyFailure::QuestionGone,
+                    ErrorCode::NotTaken => ReplyFailure::NotTaken,
                     _ => ReplyFailure::Refused,
                 };
                 self.handle(&reply, Some(failure));

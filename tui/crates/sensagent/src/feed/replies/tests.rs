@@ -2192,23 +2192,20 @@ fn a_codex_answer_is_confirmed_from_either_the_picker_or_the_plain_reply() {
         );
     }
 
-    let mut replies = on(&[running("codex", Lifecycle::Working)]);
-    let mut pending = said("01K8A1", 4, answer);
-    pending.agent = "codex".into();
-    assert_eq!(
-        typed_text(after_reading(&mut replies, vec![pending])),
-        answer
-    );
-    replies.daemon_answered(
-        "01K8A1".into(),
-        Err(ErrorCode::QuestionGone),
-        NOW,
-        wall(NOW),
-    );
-    assert_eq!(
-        report_of(next_at(&mut replies, NOW))["failure"],
-        "question_gone"
-    );
+    for (error, failure) in [
+        (ErrorCode::QuestionGone, "question_gone"),
+        (ErrorCode::NotTaken, "not_taken"),
+    ] {
+        let mut replies = on(&[running("codex", Lifecycle::Working)]);
+        let mut pending = said("01K8A1", 4, answer);
+        pending.agent = "codex".into();
+        assert_eq!(
+            typed_text(after_reading(&mut replies, vec![pending])),
+            answer
+        );
+        replies.daemon_answered("01K8A1".into(), Err(error), NOW, wall(NOW));
+        assert_eq!(report_of(next_at(&mut replies, NOW))["failure"], failure);
+    }
 }
 
 /// What `replies` does at `at` (reads answered with nothing new) until it

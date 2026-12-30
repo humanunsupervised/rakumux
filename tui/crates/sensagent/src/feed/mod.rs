@@ -32,6 +32,7 @@ mod session_deletions;
 mod session_moves;
 mod session_renames;
 mod sessions;
+pub(crate) mod spend;
 mod sync;
 mod turn;
 mod updates;

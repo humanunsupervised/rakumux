@@ -65,6 +65,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     // Tokyo Night text on its background everywhere, so nothing shows the
     // outer terminal's own colours.
     f.render_widget(Block::default().style(theme::palette().base()), area);
+    if let Some(view) = app.spend.as_ref() {
+        crate::app::spend::view::draw(f, view);
+        return;
+    }
     app.assign_workspace_colors();
     let screen = app.screen();
     // Keep the mode bar visible while dialogs are open, including

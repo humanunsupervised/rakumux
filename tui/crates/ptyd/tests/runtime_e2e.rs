@@ -1319,7 +1319,7 @@ fn codex_answer_types_only_the_answer_and_never_the_transport_envelope() {
     use std::io::Write;
     use std::os::unix::fs::PermissionsExt;
 
-    for active in [true, false] {
+    for mode in ["working", "slow", "changed", "idle"] {
         let home = TestHome::new();
         let (codex, _open) = shared_codex(&home, &home.work);
         let path = codex.join(format!("rollout-date-{REVIEW_THREAD}.jsonl"));
@@ -1338,7 +1338,7 @@ fn codex_answer_types_only_the_answer_and_never_the_transport_envelope() {
         fs::write(&script, r#"#!/bin/bash
 stty raw -echo
 printf '\033]0;Review | repo\007\033[?2004h\033[2J\033[H'
-if [[ $1 = working ]]; then printf '• Working (1s • esc to interrupt)\r\n'; fi
+if [[ $1 != idle ]]; then printf '• Working (1s • esc to interrupt)\r\n'; fi
 printf '• Queued follow-up inputs\r\n  ? 2 questions\r\n    shift+← to answer\r\n› Ask Codex to do anything'
 expect_bytes() {
     local actual
@@ -1347,12 +1347,28 @@ expect_bytes() {
     actual=${actual//$'\r'/$'\n'}
     if [[ $actual != "$1" ]]; then printf '\r\nexpected %q, received %q' "$1" "$actual"; sleep 15; exit 1; fi
 }
-if [[ $1 = working ]]; then
+if [[ $1 != idle ]]; then
     expect_bytes $'\033[1;2D'
     printf '\033[2J\033[H• Queued follow-up inputs\r\n  1 of 2\r\n  Branch?\r\n  › 1. Main\r\n    2. Other\r\n  enter submit  ^] skip  shift+→ main prompt  shift+← next question'
     expect_bytes $'\033[200~develop\033[201~'
+    # Simulate Codex redrawing later than the PTY writer's normal delay.
+    if [[ $1 = slow ]]; then
+        printf '\033[2J\033[H• Queued follow-up inputs\r\n  1 of 2\r\n'
+        sleep 0.95
+    fi
+    if [[ $1 = changed ]]; then
+        printf '\033[2J\033[H• Queued follow-up inputs\r\n  Folder?\r\n  Type your answer\r\n  enter submit  ^] skip  shift+→ main prompt'
+        if IFS= read -r -N 1 -t 1 unexpected; then exit 2; fi
+        printf '\r\nno stray key'
+        sleep 20
+        exit
+    fi
     printf '\033[2J\033[H• Queued follow-up inputs\r\n  1 of 2\r\n  Branch?\r\n    1. Main\r\n  › 2. develop\r\n  enter submit  ^] skip  shift+→ main prompt  shift+← next question'
     expect_bytes $'\n'
+    if [[ $1 = slow ]]; then
+        printf '\033[2J\033[H• Queued follow-up inputs\r\n'
+        sleep 0.15
+    fi
     printf '\033[2J\033[H• Queued follow-up inputs\r\n  Folder?\r\n  Type your answer\r\n  enter submit  ^] skip  shift+→ main prompt'
     expect_bytes $'\033[1;2C'
 else
@@ -1366,12 +1382,8 @@ sleep 20
             start_daemon_with(&home, &launcher(&home), &[("CODEX_HOME", &codex)]);
         let mut client = TestClient::connect(&reg.socket);
         client.hello(&reg.token);
-        let start = if active {
-            "exec ./codex working"
-        } else {
-            "exec ./codex"
-        };
-        let id = create(&mut client, &home, &[start]).id;
+        let start = format!("exec ./codex {mode}");
+        let id = create(&mut client, &home, &[&start]).id;
         let view = wait_session(&mut client, &id, "both Codex questions", |s| {
             s.terminal.as_ref().is_some_and(|t| t.questions.len() == 2)
         });
@@ -1390,8 +1402,16 @@ sleep 20
         assert!(
             matches!(client.request(&submit("stale")), Response::Error { error } if error.code == ErrorCode::QuestionGone)
         );
-        assert_eq!(client.request(&submit("ask")), Response::Ok);
-        wait_read(&mut client, &id, "received clean answer");
+        if mode == "changed" {
+            assert!(
+                matches!(client.request(&submit("ask")), Response::Error { error }
+                if error.code == ErrorCode::NotTaken)
+            );
+            wait_read(&mut client, &id, "no stray key");
+        } else {
+            assert_eq!(client.request(&submit("ask")), Response::Ok);
+            wait_read(&mut client, &id, "received clean answer");
+        }
         assert_eq!(client.request(&Request::DaemonShutdown), Response::Ok);
         assert_eq!(wait_exit(&mut daemon), Some(0));
     }

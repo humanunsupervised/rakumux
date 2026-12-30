@@ -34,3 +34,4 @@ pub mod resources;
 pub mod resume;
 pub mod server;
 pub mod terminal;
+pub mod usage;

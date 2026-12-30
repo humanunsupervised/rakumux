@@ -37,6 +37,7 @@ fn the_daemons_features_are_read_again_at_each_resubscribe() {
             session_core::api::CAPABILITY_SESSION_REASONING,
             session_core::api::CAPABILITY_ANSWER_GROK,
             session_core::api::CAPABILITY_ANSWER_KIMI,
+            session_core::api::CAPABILITY_USAGE,
         ]);
         let _second = api.stream();
         drop(first);
@@ -56,6 +57,7 @@ fn the_daemons_features_are_read_again_at_each_resubscribe() {
             choices: false,
             models: false,
             reasoning: false,
+            usage: false,
             heartbeats: false,
             workspaces: false,
             workspaces_rename: false,
@@ -74,6 +76,7 @@ fn the_daemons_features_are_read_again_at_each_resubscribe() {
             choices: false,
             models: true,
             reasoning: true,
+            usage: true,
             heartbeats: false,
             workspaces: false,
             workspaces_rename: false,

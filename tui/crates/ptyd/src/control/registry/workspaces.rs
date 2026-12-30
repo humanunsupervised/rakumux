@@ -12,6 +12,7 @@ use session_core::workspace::Workspace;
 use std::collections::HashMap;
 
 pub(super) const SCHEMA: &str = "
+SAVEPOINT workspaces_schema;
 CREATE TABLE IF NOT EXISTS workspaces (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -23,6 +24,41 @@ CREATE TABLE IF NOT EXISTS session_workspaces (
   workspace_id TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS session_workspaces_workspace ON session_workspaces(workspace_id);
+CREATE TABLE IF NOT EXISTS session_workspace_history (
+  seq INTEGER PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  workspace_id TEXT,
+  at_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS session_workspace_history_session ON session_workspace_history(session_id, at_ms, seq);
+INSERT INTO session_workspace_history (session_id, workspace_id, at_ms)
+SELECT session_id, workspace_id,
+       CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)
+FROM session_workspaces
+WHERE NOT EXISTS (SELECT 1 FROM session_workspace_history);
+CREATE TRIGGER IF NOT EXISTS session_workspaces_after_insert
+AFTER INSERT ON session_workspaces
+BEGIN
+  INSERT INTO session_workspace_history (session_id, workspace_id, at_ms)
+  VALUES (NEW.session_id, NEW.workspace_id,
+          CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
+END;
+CREATE TRIGGER IF NOT EXISTS session_workspaces_after_update
+AFTER UPDATE OF workspace_id ON session_workspaces
+WHEN OLD.workspace_id IS NOT NEW.workspace_id
+BEGIN
+  INSERT INTO session_workspace_history (session_id, workspace_id, at_ms)
+  VALUES (NEW.session_id, NEW.workspace_id,
+          CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
+END;
+CREATE TRIGGER IF NOT EXISTS session_workspaces_after_delete
+AFTER DELETE ON session_workspaces
+BEGIN
+  INSERT INTO session_workspace_history (session_id, workspace_id, at_ms)
+  VALUES (OLD.session_id, NULL,
+          CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
+END;
+RELEASE workspaces_schema;
 ";
 
 impl Registry {

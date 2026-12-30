@@ -77,6 +77,17 @@ fn picker(screen: &str) -> Option<&str> {
     .then_some(items.trim())
 }
 
+// Codex paints the heading, body and shortcuts in separate writes. A
+// partial frame isn't evidence that an answer is ready or that focus moved.
+fn painting_picker(screen: &str) -> bool {
+    screen.trim().is_empty()
+        || screen
+            .rsplit_once("Queued follow-up inputs")
+            .is_some_and(|(_, body)| {
+                !body.contains("shift+← to answer") && !body.contains("› Ask Codex")
+            })
+}
+
 fn question_number(panel: &str) -> Option<(usize, usize)> {
     let (first, _) = panel.split_once('\n')?;
     let (at, count) = first.split_once(" of ")?;
@@ -245,27 +256,54 @@ impl Inner {
                 let expected = item.clone();
                 let number = question_number(&panel);
                 let (sent, entered) = std::sync::mpsc::channel();
+                let until = Instant::now() + PICKER_WAIT;
                 let enter = Box::new(move || {
-                    let confirmed = host
-                        .upgrade()
-                        .and_then(|host| {
+                    // A busy Codex can repaint after the normal paste delay.
+                    // Wait only while the same empty picker remains visible.
+                    // Never paste twice or press Enter in a different field.
+                    let confirmed = loop {
+                        if Instant::now() >= until {
+                            break false;
+                        }
+                        let Some(read) = host.upgrade().and_then(|host| {
                             host.read(terminal, ReadSource::Visible, None, TextFormat::Text)
                                 .ok()
-                        })
-                        .is_some_and(|read| {
-                            picker(&read.text).is_some_and(|panel| {
-                                question_number(panel) == number && ready(panel, &expected)
-                            })
-                        });
+                        }) else {
+                            break false;
+                        };
+                        let Some(panel) = picker(&read.text) else {
+                            if painting_picker(&read.text) {
+                                std::thread::sleep(POLL);
+                                continue;
+                            }
+                            break false;
+                        };
+                        if question_number(panel) != number {
+                            break false;
+                        }
+                        if ready(panel, &expected) {
+                            break Instant::now() < until;
+                        }
+                        if !empty_question(panel, &expected.question) {
+                            break false;
+                        }
+                        std::thread::sleep(POLL);
+                    };
                     let _ = sent.send(confirmed);
                     confirmed
                 });
                 self.host
                     .submit_checked(terminal, &item.answer, quiet, Some(foreground), enter)
                     .map_err(host_error)?;
+                if entered.recv_timeout(PICKER_WAIT + POLL) != Ok(true) {
+                    return Err(ApiError::new(
+                        ErrorCode::NotTaken,
+                        "Codex did not confirm the answer in the selected question",
+                    ));
+                }
                 // With another question pending, Codex moves focus into
                 // it automatically. Leave the main prompt ready for typing.
-                if pending.len() > 1 && entered.recv_timeout(PICKER_WAIT) == Ok(true) {
+                if pending.len() > 1 {
                     self.back_to_prompt(terminal, &pending, foreground, quiet.unwrap_or_default());
                 }
                 return Ok(());
@@ -306,6 +344,9 @@ impl Inner {
                 break;
             };
             let Some(panel) = picker(&read.text) else {
+                if painting_picker(&read.text) {
+                    continue;
+                }
                 break;
             };
             if pending

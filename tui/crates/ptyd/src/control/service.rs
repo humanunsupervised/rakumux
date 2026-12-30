@@ -499,6 +499,7 @@ enum DeleteMode {
 
 pub(super) struct Inner {
     config: ControlConfig,
+    usage: crate::usage::owner::Owner,
     host: Arc<dyn TerminalHost>,
     store: ScrollbackStore,
     running_writer: RunningWriter,
@@ -540,6 +541,7 @@ impl Inner {
         let running_writer = RunningWriter::start(config.layout.home.join(RUNNING_FILE));
         Self {
             places_excluded: places::Excluded::of_this_machine(),
+            usage: crate::usage::owner::Owner::new(config.layout.clone()),
             store: ScrollbackStore::new(config.layout.clone()),
             running_writer,
             config,
@@ -776,6 +778,36 @@ impl Inner {
     pub(super) fn handle(&self, caller: &Caller, request: Request) -> Response {
         let result = match request {
             Request::Ping => Ok(Response::Pong),
+            Request::UsageQuery { .. } | Request::UsageConfigure { .. }
+                if !caller.reaches_machines() =>
+            {
+                Err(ApiError::new(
+                    ErrorCode::PermissionDenied,
+                    "usage is available only to the local owner",
+                ))
+            }
+            Request::UsageQuery { query } => {
+                if query.to_ms <= query.from_ms || !(-840..=840).contains(&query.offset_minutes) {
+                    Err(invalid("invalid usage period or UTC offset"))
+                } else {
+                    self.usage
+                        .query(&query)
+                        .map(|report| Response::Usage {
+                            report: Box::new(report),
+                        })
+                        .map_err(|_| ApiError::new(ErrorCode::Internal, "cannot read usage"))
+                }
+            }
+            Request::UsageConfigure { settings } => {
+                if !(1..=365).contains(&settings.retention_days) {
+                    Err(invalid("usage retention must be between 1 and 365 days"))
+                } else {
+                    self.usage
+                        .configure(&settings)
+                        .map(|()| Response::Ok)
+                        .map_err(|_| ApiError::new(ErrorCode::Internal, "cannot configure usage"))
+                }
+            }
             Request::SessionList {
                 scope,
                 scopes,
