@@ -13,6 +13,8 @@ pub(super) struct Pending {
     /// Waiting for a receipt, or for the result of a blocking dialog.
     calls: Vec<Call>,
     pub(super) posted: Vec<QuestionPreview>,
+    /// Offered option labels for still posted asynchronous items.
+    options: Vec<PostedOptions>,
     /// Recently answered items, while the separate transcript upload catches up.
     pub(super) answered: Vec<QuestionItemId>,
 }
@@ -22,6 +24,14 @@ struct Call {
     id: String,
     blocking: bool,
     questions: Vec<QuestionPreview>,
+    options: Vec<PostedOptions>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PostedOptions {
+    call_id: String,
+    index: usize,
+    labels: Vec<String>,
 }
 
 impl Pending {
@@ -50,25 +60,40 @@ impl Pending {
                 else {
                     return;
                 };
-                let Some(questions) = input["questions"].as_array() else {
-                    return;
-                };
-                let questions: Vec<_> = questions
-                    .iter()
+                let mut questions = Vec::new();
+                let mut options = Vec::new();
+                for (index, q) in input["questions"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
                     .enumerate()
-                    .filter_map(|(index, q)| {
-                        let text = q["question"]
-                            .as_str()
-                            .or_else(|| q["title"].as_str())?
-                            .trim();
-                        (!text.is_empty()).then(|| preview(id, index, text, !blocking))
-                    })
-                    .collect();
+                {
+                    let Some(text) = q["question"]
+                        .as_str()
+                        .or_else(|| q["title"].as_str())
+                        .map(str::trim)
+                        .filter(|text| !text.is_empty())
+                    else {
+                        continue;
+                    };
+                    questions.push(preview(id, index, text, !blocking));
+                    if !blocking {
+                        let labels = option_labels(q);
+                        if !labels.is_empty() {
+                            options.push(PostedOptions {
+                                call_id: id.to_string(),
+                                index,
+                                labels,
+                            });
+                        }
+                    }
+                }
                 if !questions.is_empty() && !self.calls.iter().any(|call| call.id == id) {
                     self.calls.push(Call {
                         id: id.to_string(),
                         blocking,
                         questions,
+                        options,
                     });
                 }
             }
@@ -80,6 +105,8 @@ impl Pending {
                 if !call.blocking && accepted(&payload["output"]) {
                     self.posted.retain(|item| item.call_id != id);
                     self.posted.splice(..0, call.questions);
+                    self.options.retain(|item| item.call_id != id);
+                    self.options.splice(..0, call.options);
                 }
             }
             _ => {}
@@ -114,6 +141,9 @@ impl Pending {
                 let answered = self.posted.remove(index);
                 self.answered.insert(0, QuestionItemId::from(&answered));
                 self.answered.truncate(32);
+                self.options.retain(|item| {
+                    item.call_id != answered.call_id || item.index != answered.index
+                });
             }
         }
     }
@@ -131,6 +161,30 @@ impl Pending {
             .cloned()
             .collect()
     }
+
+    pub(super) fn options(&self, call_id: &str, index: usize) -> &[String] {
+        self.options
+            .iter()
+            .find(|item| item.call_id == call_id && item.index == index)
+            .map(|item| item.labels.as_slice())
+            .unwrap_or(&[])
+    }
+}
+
+fn option_labels(question: &Value) -> Vec<String> {
+    question["options"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|option| {
+            option
+                .as_str()
+                .or_else(|| option["label"].as_str())
+                .map(str::trim)
+                .filter(|label| !label.is_empty())
+                .map(str::to_owned)
+        })
+        .collect()
 }
 
 fn accepted(output: &Value) -> bool {
@@ -161,6 +215,16 @@ mod tests {
 
     fn user(text: &str) -> Value {
         json!({"type":"event_msg","payload":{"type":"user_message","message":text}})
+    }
+
+    fn options_call(id: &str) -> Value {
+        json!({"type":"response_item", "payload":{
+            "type":"function_call", "name":ASYNC, "call_id":id,
+            "arguments":json!({"questions":[
+                {"title":"Which machine?", "options":[" studio ", {"label":"  CI  "}, "", {"label":7}]},
+                {"question":"Which folder?", "options":[{"label":" work "}, "docs"]}
+            ]}).to_string()
+        }})
     }
 
     #[test]
@@ -232,5 +296,66 @@ mod tests {
         assert!(asked.previews(false).is_empty());
         asked.note(LogAgent::Codex, &result("dialog", true));
         assert!(asked.previews(true).is_empty());
+    }
+
+    #[test]
+    fn accepted_items_lookup_trimmed_options_by_call_and_index() {
+        let mut asked = Asked::default();
+        let agent = LogAgent::Codex;
+        asked.note(agent, &options_call("one"));
+        assert!(asked.codex_options("one", 0).is_empty());
+        asked.note(agent, &result("one", false));
+        assert!(asked.codex_options("one", 0).is_empty());
+        asked.note(agent, &options_call("one"));
+        asked.note(agent, &result("one", true));
+        assert_eq!(
+            asked.codex_options("one", 0),
+            ["studio".to_string(), "CI".to_string()].as_slice()
+        );
+        assert_eq!(
+            asked.codex_options("one", 1),
+            ["work".to_string(), "docs".to_string()].as_slice()
+        );
+        assert!(asked.codex_options("one", 2).is_empty());
+        assert!(asked.codex_options("other", 0).is_empty());
+        asked.note(agent, &options_call("two"));
+        asked.note(agent, &result("two", true));
+        assert_eq!(
+            asked.codex_options("two", 0),
+            ["studio".to_string(), "CI".to_string()].as_slice()
+        );
+        assert_eq!(
+            asked.codex_options("one", 1),
+            ["work".to_string(), "docs".to_string()].as_slice()
+        );
+    }
+
+    #[test]
+    fn answering_replacing_or_switching_clears_offered_options() {
+        let mut asked = Asked::default();
+        let agent = LogAgent::Codex;
+        asked.note(agent, &options_call("one"));
+        asked.note(agent, &result("one", true));
+        let selections = json!([
+            {"answer":"studio","questionItemId":json!([ASYNC,"one",0]).to_string()}
+        ]);
+        asked.note(
+            agent,
+            &user(&format!(
+                "<send_user_message_question_reply>\n{selections}\n</send_user_message_question_reply>"
+            )),
+        );
+        assert!(asked.codex_options("one", 0).is_empty());
+        assert_eq!(
+            asked.codex_options("one", 1),
+            ["work".to_string(), "docs".to_string()].as_slice()
+        );
+        asked.note(agent, &user("Continue"));
+        assert!(asked.codex_options("one", 1).is_empty());
+        asked.note(agent, &options_call("two"));
+        asked.note(agent, &result("two", true));
+        assert!(!asked.codex_options("two", 0).is_empty());
+        asked.switched();
+        assert!(asked.codex_options("two", 0).is_empty());
     }
 }

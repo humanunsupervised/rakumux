@@ -1419,6 +1419,192 @@ sleep 20
 
 #[cfg(target_os = "linux")]
 #[test]
+fn codex_option_answers_drive_the_real_picker_and_never_fall_back_to_text() {
+    use serde_json::json;
+    use session_core::api::ErrorCode;
+    use std::fs;
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+
+    const TOOL: &str = "request_user_input_async";
+    for mode in ["default", "second", "third", "up", "changed", "idle"] {
+        let home = TestHome::new();
+        let (codex, _open) = shared_codex(&home, &home.work);
+        let path = codex.join(format!("rollout-date-{REVIEW_THREAD}.jsonl"));
+        let mut log = fs::OpenOptions::new().append(true).open(path).unwrap();
+        let input = json!({"questions": [{
+            "title": "Branch?",
+            "options": ["Main", "Develop", "Release"],
+        }]});
+        for payload in [
+            json!({"type": "function_call", "name": TOOL, "call_id": "ask",
+                "arguments": input.to_string()}),
+            json!({"type": "function_call_output", "call_id": "ask",
+                "output": json!({"accepted": true}).to_string()}),
+        ] {
+            writeln!(
+                log,
+                "{}",
+                json!({"type": "response_item", "payload": payload})
+            )
+            .unwrap();
+        }
+        let script = home.work.join("codex");
+        fs::write(
+            &script,
+            r#"#!/bin/bash
+stty raw -echo
+printf '\033]0;Review | repo\007\033[?2004h\033[2J\033[H'
+if [[ $1 != idle ]]; then
+    printf '• Working (1s • esc to interrupt)\r\n'
+fi
+printf '• Queued follow-up inputs\r\n  ? 1 question\r\n    shift+← to answer\r\n› Ask Codex to do anything'
+expect_bytes() {
+    local actual
+    IFS= read -r -N "${#1}" -t 15 actual
+    # Bash read can translate Enter to LF when reading a terminal.
+    actual=${actual//$'\r'/$'\n'}
+    if [[ $actual != "$1" ]]; then
+        printf '\r\nexpected %q, received %q' "$1" "$actual"
+        sleep 20
+        exit 1
+    fi
+}
+picker() {
+    local index=$1 wrapped=${2:-} i label
+    printf '\033[2J\033[H• Queued follow-up inputs\r\n  1 of 1\r\n  Branch?\r\n'
+    for i in 1 2 3 4; do
+        case $i in
+            1) label=Main ;;
+            2) label=Develop ;;
+            3) label=Release ;;
+            4) label=Other ;;
+        esac
+        if [[ $i = 2 && -n "$wrapped" ]]; then
+            label=$'Devel\r\n       op'
+        fi
+        if [[ $i = "$index" ]]; then
+            printf '  › %s. %s\r\n' "$i" "$label"
+        else
+            printf '    %s. %s\r\n' "$i" "$label"
+        fi
+    done
+    printf '  enter submit  ^] skip  shift+→ main prompt'
+}
+if [[ $1 = idle ]]; then
+    if IFS= read -r -N 1 -t 1 unexpected; then
+        printf '\r\nUNEXPECTED_FALLBACK %q' "$unexpected"
+        sleep 20
+        exit 2
+    fi
+    printf '\r\nNO_FALLBACK'
+    sleep 20
+    exit
+fi
+expect_bytes $'\033[1;2D'
+case $1 in
+    default)
+        picker 1
+        expect_bytes $'\n'
+        ;;
+    second)
+        picker 1
+        expect_bytes $'\033[B'
+        picker 2
+        expect_bytes $'\n'
+        ;;
+    third)
+        picker 1
+        expect_bytes $'\033[B'
+        picker 2
+        expect_bytes $'\033[B'
+        picker 3
+        expect_bytes $'\n'
+        ;;
+    up)
+        picker 3 wrapped
+        expect_bytes $'\033[A'
+        picker 2 wrapped
+        expect_bytes $'\n'
+        ;;
+    changed)
+        picker 1
+        expect_bytes $'\033[B'
+        printf '\033[2J\033[H• Queued follow-up inputs\r\n  Folder?\r\n  Type your answer\r\n  enter submit  ^] skip  shift+→ main prompt'
+        if IFS= read -r -N 1 -t 1 unexpected; then
+            printf '\r\nSTRAY_KEY %q' "$unexpected"
+            sleep 20
+            exit 2
+        fi
+        printf '\r\nNO_STRAY_KEY'
+        sleep 20
+        exit
+        ;;
+esac
+if IFS= read -r -N 1 -t 1 extra; then
+    printf '\r\nEXTRA_INPUT %q' "$extra"
+    sleep 20
+    exit 2
+fi
+printf '\r\nOPTION_ACCEPTED %s' "$1"
+sleep 20
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        let (mut daemon, reg) =
+            start_daemon_with(&home, &launcher(&home), &[("CODEX_HOME", &codex)]);
+        let mut client = TestClient::connect(&reg.socket);
+        client.hello(&reg.token);
+        let start = format!("exec ./codex {mode}");
+        let id = create(&mut client, &home, &[&start]).id;
+        let view = wait_session(&mut client, &id, "the pending option question", |s| {
+            s.terminal
+                .as_ref()
+                .is_some_and(|t| t.questions.len() == 1 && t.questions[0].question == "Branch?")
+        });
+        let answer = match mode {
+            "default" => "Main",
+            "second" | "up" | "idle" => "Develop",
+            _ => "Release",
+        };
+        let selection = json!([{"question": "Branch?", "answer": answer,
+            "questionItemId": json!([TOOL, "ask", 0]).to_string()}]);
+        let submit = Request::SessionSubmit {
+            id: id.clone(),
+            text: format!(
+                "<send_user_message_question_reply>\n{selection}\n</send_user_message_question_reply>"
+            ),
+            quiet_ms: Some(10000),
+            expect_foreground: view.terminal.unwrap().foreground_process,
+            refuse_if_blocked: true,
+        };
+        let response = client.request(&submit);
+        if matches!(mode, "default" | "second" | "third" | "up") {
+            assert_eq!(response, Response::Ok, "{mode}");
+            wait_read(&mut client, &id, &format!("OPTION_ACCEPTED {mode}"));
+        } else {
+            let marker = if mode == "changed" {
+                "NO_STRAY_KEY"
+            } else {
+                "NO_FALLBACK"
+            };
+            wait_read(&mut client, &id, marker);
+            match response {
+                Response::Error { error } => match error.code {
+                    ErrorCode::QuestionGone | ErrorCode::NotTaken => {}
+                    other => panic!("{mode}: {other:?}"),
+                },
+                other => panic!("{mode}: expected a refusal, got {other:?}"),
+            }
+        }
+        assert_eq!(client.request(&Request::DaemonShutdown), Response::Ok);
+        assert_eq!(wait_exit(&mut daemon), Some(0));
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn a_working_codex_session_reports_only_unanswered_items_in_its_live_view() {
     use serde_json::json;
     use session_core::api::ErrorCode;

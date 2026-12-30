@@ -204,6 +204,11 @@ impl Asked {
         &self.codex.answered
     }
 
+    /// The offered option labels for an accepted asynchronous item.
+    pub fn codex_options(&self, call_id: &str, index: usize) -> &[String] {
+        self.codex.options(call_id, index)
+    }
+
     /// Preview a blocking dialog only while it is on screen. Codex also
     /// has independent questions it can leave open while working.
     pub fn previews(&self, blocked: bool) -> Vec<QuestionPreview> {
