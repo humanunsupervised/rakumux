@@ -821,26 +821,30 @@ fn footer_lines(width: u16, dashboard: bool) -> Vec<&'static str> {
     if dashboard {
         if width >= 70 {
             vec![
-                "d Details  m metric  1 today  2 7d  3 month  / custom",
-                "s session  w workspace  a all  Esc back  z zone  r refresh  p privacy",
+                "1 today  2 7d  3 month  4 1h  5 2h  6 4h  7 8h  8 12h  9 24h  / custom",
+                "d Details  m metric  s session  w workspace  a all  Esc back",
+                "z zone  r refresh  p privacy",
             ]
         } else {
             vec![
-                "d Details  m metric  Esc back  r refresh",
-                "1 today  2 7d  3 month  / custom",
-                "s session  w workspace  a all  z zone  p privacy",
+                "1 today 2 7d 3 month 4 1h 5 2h 6 4h",
+                "7 8h 8 12h 9 24h / custom",
+                "d Details m metric s session w workspace a all",
+                "Esc back z zone r refresh p privacy",
             ]
         }
     } else if width >= 70 {
         vec![
-            "←→ group  ↑↓ select  Enter drill  Esc back  [ ] page  d Dashboard  1/2/3 period",
-            "/ range  z zone  s session  w workspace  a all  r refresh  p privacy",
+            "←→ group  ↑↓ select  Enter drill  Esc back  [ ] page  d Dashboard",
+            "1 today  2 7d  3 month  4 1h  5 2h  6 4h  7 8h  8 12h  9 24h  / custom",
+            "s session  w workspace  a all  z zone  r refresh  p privacy",
         ]
     } else {
         vec![
-            "←→ group  ↑↓ select  Enter drill  Esc back  [ ] page",
-            "1/2/3 period  / range  z zone  d Dashboard",
-            "s session  w workspace  a all  r refresh  p privacy",
+            "←→ group ↑↓ select Enter drill Esc back [ ] page d Dashboard",
+            "1 today 2 7d 3 month 4 1h 5 2h 6 4h 7 8h",
+            "8 12h 9 24h / custom s session w workspace",
+            "a all z zone r refresh p privacy",
         ]
     }
 }

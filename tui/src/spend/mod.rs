@@ -513,4 +513,136 @@ mod tests {
         assert!(spend.dashboard);
         assert!(!spend.reported);
     }
+
+    #[test]
+    fn rolling_period_bounds_are_exact_for_each_duration_and_offset() {
+        use chrono::{TimeZone, Utc};
+
+        let now_ms = 1_735_689_123_456_i64;
+        let now = Utc.timestamp_millis_opt(now_ms).single().unwrap();
+        let durations = [
+            ("1h", 3_600_000_i64),
+            ("2h", 7_200_000),
+            ("4h", 14_400_000),
+            ("8h", 28_800_000),
+            ("12h", 43_200_000),
+            ("24h", 86_400_000),
+        ];
+
+        for offset in [Some(120), Some(-300)] {
+            for &(period, duration) in &durations {
+                let (from_ms, to_ms, _) = super::period::bounds(period, now, offset).expect(period);
+                assert_eq!(to_ms, now_ms, "{period} offset {offset:?}");
+                assert_eq!(from_ms, now_ms - duration, "{period} offset {offset:?}");
+                assert_eq!(to_ms - from_ms, duration, "{period} offset {offset:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn today_stays_calendar_day_while_24h_rolls_from_now() {
+        use chrono::{TimeZone, Utc};
+
+        let now_ms = 1_735_689_123_456_i64;
+        let now = Utc.timestamp_millis_opt(now_ms).single().unwrap();
+
+        let (today_from, today_to, today_offset) =
+            super::period::bounds("today", now, Some(120)).expect("today");
+        assert_eq!(today_offset, 120);
+        assert_eq!(today_from, 1_735_682_400_000);
+        assert_eq!(today_to, 1_735_768_800_000);
+        assert!(today_from < now_ms && now_ms < today_to);
+
+        let (rolling_from, rolling_to, _) =
+            super::period::bounds("24h", now, Some(120)).expect("24h");
+        assert_eq!(rolling_from, now_ms - 86_400_000);
+        assert_eq!(rolling_to, now_ms);
+        assert_ne!((today_from, today_to), (rolling_from, rolling_to));
+        assert!(rolling_from < today_from);
+    }
+
+    #[test]
+    fn invalid_rolling_durations_are_rejected() {
+        use chrono::{TimeZone, Utc};
+
+        let now = Utc
+            .timestamp_millis_opt(1_735_689_123_456_i64)
+            .single()
+            .unwrap();
+        for period in ["0h", "3h", "6h", "25h", "1H", "h", "24"] {
+            assert!(
+                super::period::bounds(period, now, Some(0)).is_err(),
+                "{period} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn number_keys_select_rolling_periods_and_refresh_keeps_filters() {
+        let mut spend = Spend::new(
+            None,
+            Some("session-a".into()),
+            Some("workspace-a".into()),
+            Names::new(),
+        );
+        spend.query.session_id = Some("session-b".into());
+        spend.query.workspace_id = Some("workspace-b".into());
+        spend.query.machine = Some("machine-a".into());
+        spend.query.harness = Some("harness-a".into());
+        spend.query.provider = Some("provider-a".into());
+        spend.query.model = Some("model-a".into());
+        spend.query.effort = Some("high".into());
+        spend.query.status = Some("success".into());
+        spend.query.run_id = Some("run-a".into());
+        spend.query.delegated = Some(true);
+        spend.query.group_by = "provider".into();
+        spend.query.offset = 25;
+        spend.detail = true;
+        spend.selected = 2;
+
+        let expected = [
+            (KeyCode::Char('4'), "1h"),
+            (KeyCode::Char('5'), "2h"),
+            (KeyCode::Char('6'), "4h"),
+            (KeyCode::Char('7'), "8h"),
+            (KeyCode::Char('8'), "12h"),
+            (KeyCode::Char('9'), "24h"),
+        ];
+        for (key, period) in expected {
+            assert!(!spend.key(press(key)));
+            assert_eq!(spend.period, period);
+            assert_eq!(spend.query.session_id.as_deref(), Some("session-b"));
+            assert_eq!(spend.query.workspace_id.as_deref(), Some("workspace-b"));
+            assert_eq!(spend.query.machine.as_deref(), Some("machine-a"));
+            assert_eq!(spend.query.harness.as_deref(), Some("harness-a"));
+            assert_eq!(spend.query.provider.as_deref(), Some("provider-a"));
+            assert_eq!(spend.query.model.as_deref(), Some("model-a"));
+            assert_eq!(spend.query.effort.as_deref(), Some("high"));
+            assert_eq!(spend.query.status.as_deref(), Some("success"));
+            assert_eq!(spend.query.run_id.as_deref(), Some("run-a"));
+            assert_eq!(spend.query.delegated, Some(true));
+            assert_eq!(spend.query.group_by, "provider");
+            assert_eq!(spend.query.offset, 0);
+            assert_eq!(spend.selected, 0);
+            assert!(!spend.detail);
+        }
+
+        spend.report = Some(report(&["one"], 0));
+        spend.error = None;
+        assert!(!spend.key(press(KeyCode::Char('r'))));
+        assert_eq!(spend.period, "24h");
+        assert!(spend.report.is_none());
+        assert_eq!(spend.error.as_deref(), Some("usage unavailable"));
+        assert_eq!(spend.query.session_id.as_deref(), Some("session-b"));
+        assert_eq!(spend.query.workspace_id.as_deref(), Some("workspace-b"));
+        assert_eq!(spend.query.machine.as_deref(), Some("machine-a"));
+        assert_eq!(spend.query.harness.as_deref(), Some("harness-a"));
+        assert_eq!(spend.query.provider.as_deref(), Some("provider-a"));
+        assert_eq!(spend.query.model.as_deref(), Some("model-a"));
+        assert_eq!(spend.query.effort.as_deref(), Some("high"));
+        assert_eq!(spend.query.status.as_deref(), Some("success"));
+        assert_eq!(spend.query.run_id.as_deref(), Some("run-a"));
+        assert_eq!(spend.query.delegated, Some(true));
+        assert_eq!(spend.query.group_by, "provider");
+    }
 }

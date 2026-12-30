@@ -1,7 +1,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use session_core::usage::UsageSettings;
 
-use super::Spend;
+use super::{period, Spend};
 
 const GROUPS: [&str; 12] = [
     "harness",
@@ -64,6 +64,30 @@ impl Spend {
                 self.choose_period("month");
                 false
             }
+            KeyCode::Char('4') => {
+                self.choose_period("1h");
+                false
+            }
+            KeyCode::Char('5') => {
+                self.choose_period("2h");
+                false
+            }
+            KeyCode::Char('6') => {
+                self.choose_period("4h");
+                false
+            }
+            KeyCode::Char('7') => {
+                self.choose_period("8h");
+                false
+            }
+            KeyCode::Char('8') => {
+                self.choose_period("12h");
+                false
+            }
+            KeyCode::Char('9') => {
+                self.choose_period("24h");
+                false
+            }
             KeyCode::Char('/') => {
                 self.begin_input('/');
                 false
@@ -85,7 +109,7 @@ impl Spend {
                 false
             }
             KeyCode::Char('r') => {
-                self.refresh();
+                self.refresh_rolling();
                 false
             }
             KeyCode::Char('p') => {
@@ -223,6 +247,32 @@ impl Spend {
         } else {
             self.error = Some("invalid period".to_string());
         }
+    }
+
+    fn refresh_rolling(&mut self) {
+        let Some(window_ms) = period::rolling_ms(&self.period) else {
+            self.refresh();
+            return;
+        };
+
+        let current_ms = self.query.to_ms.saturating_sub(self.query.from_ms);
+        if self.query.to_ms > self.query.from_ms && current_ms < window_ms {
+            self.refresh();
+            return;
+        }
+
+        match period::bounds(&self.period, chrono::Utc::now(), self.zone) {
+            Ok((from_ms, to_ms, offset_minutes)) => {
+                self.query.from_ms = from_ms;
+                self.query.to_ms = to_ms;
+                self.query.offset_minutes = offset_minutes;
+            }
+            Err(error) => {
+                self.error = Some(error);
+                return;
+            }
+        }
+        self.refresh();
     }
 
     fn cycle_group(&mut self, step: isize) {

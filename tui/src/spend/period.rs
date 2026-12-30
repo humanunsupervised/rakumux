@@ -3,8 +3,21 @@ use chrono::{DateTime, Datelike, Days, FixedOffset, Local, LocalResult, NaiveDat
 const MIN_OFFSET_MINUTES: i32 = -840;
 const MAX_OFFSET_MINUTES: i32 = 840;
 
-/// Returns inclusive start/end-exclusive UTC milliseconds and the UTC offset in
-/// minutes used for the inclusive start boundary.
+pub(super) fn rolling_ms(period: &str) -> Option<i64> {
+    let hours = match period {
+        "1h" => 1_i64,
+        "2h" => 2_i64,
+        "4h" => 4_i64,
+        "8h" => 8_i64,
+        "12h" => 12_i64,
+        "24h" => 24_i64,
+        _ => return None,
+    };
+    Some(hours * 3_600_000)
+}
+
+/// Returns start-inclusive/end-exclusive UTC milliseconds and the UTC offset in
+/// minutes at the start boundary (or the supplied fixed offset).
 pub fn bounds(
     period: &str,
     now: DateTime<Utc>,
@@ -22,6 +35,27 @@ pub fn bounds(
         }
         None => None,
     };
+
+    if let Some(window_ms) = rolling_ms(period) {
+        let end_ms = now.timestamp_millis();
+        let start_ms = end_ms
+            .checked_sub(window_ms)
+            .ok_or_else(|| format!("millisecond underflow for {period} period"))?;
+        if end_ms <= start_ms {
+            return Err("period end must be after start".to_owned());
+        }
+        let result_offset = match fixed_offset.as_ref() {
+            Some(offset) => offset.local_minus_utc() / 60,
+            None => {
+                let start = Utc
+                    .timestamp_millis_opt(start_ms)
+                    .single()
+                    .ok_or_else(|| format!("invalid start time for {period} period"))?;
+                start.with_timezone(&Local).offset().local_minus_utc() / 60
+            }
+        };
+        return Ok((start_ms, end_ms, result_offset));
+    }
 
     let today = match fixed_offset.as_ref() {
         Some(offset) => now.with_timezone(offset).date_naive(),

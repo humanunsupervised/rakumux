@@ -5,6 +5,10 @@ use chrono::NaiveDate;
 use serde_json::Value;
 use session_core::usage::UsageEvent;
 
+const CONSOLE_FALLBACK_REQUEST: &str = "opencode/deepseek-v4.1-flash#high";
+const CONSOLE_FALLBACK_MODEL: &str = "deepseek-v4.1-flash";
+const CONSOLE_FALLBACK_PROVIDER: &str = "opencode";
+
 pub fn valid_id(s: &str) -> bool {
     let b = s.as_bytes();
     b.len() == 26
@@ -58,6 +62,56 @@ fn milliseconds(value: &Value) -> Option<u64> {
         .then_some(ms as u64)
 }
 
+fn model_metadata(row: &Value) -> (Option<String>, Option<String>, Option<String>) {
+    let actual = &row["actual"];
+    if !actual.is_null() {
+        return (
+            catalog(&actual["providerID"]),
+            catalog(&actual["id"]),
+            catalog(&actual["variant"]),
+        );
+    }
+
+    let fallback = row["attempted"].as_bool() == Some(true)
+        && provenance(row) == Some("OpenCode Console")
+        && row["request"].as_str() == Some(CONSOLE_FALLBACK_REQUEST)
+        && row["response_model"].as_str() == Some(CONSOLE_FALLBACK_MODEL);
+    if fallback {
+        (
+            Some(CONSOLE_FALLBACK_PROVIDER.to_owned()),
+            Some(CONSOLE_FALLBACK_MODEL.to_owned()),
+            None,
+        )
+    } else {
+        (None, None, None)
+    }
+}
+
+fn request_count(row: &Value) -> Option<u64> {
+    if let Some(turns) = row
+        .get("turns")
+        .and_then(Value::as_array)
+        .filter(|turns| !turns.is_empty())
+    {
+        let mut count = 0_u64;
+        let mut complete = true;
+        for turn in turns {
+            match turn.get("attempted").and_then(Value::as_bool) {
+                Some(true) => count += 1,
+                Some(false) => {}
+                None => {
+                    complete = false;
+                    break;
+                }
+            }
+        }
+        if complete {
+            return Some(count);
+        }
+    }
+    row.get("attempted").and_then(Value::as_bool).map(u64::from)
+}
+
 pub fn parse(row: &Value, machine: &str) -> Option<UsageEvent> {
     let id = row["id"].as_str().filter(|s| valid_id(s))?;
     let task = row["retry_of"]
@@ -71,7 +125,7 @@ pub fn parse(row: &Value, machine: &str) -> Option<UsageEvent> {
         "starting" | "running" => "running",
         _ => "unknown",
     };
-    let actual = &row["actual"];
+    let (provider, model, effort) = model_metadata(row);
     let (reported_usd_micros, estimated_usd_micros) = costs(row);
     let cached = row["cached"].as_u64();
     let cache_write = row["cache_write"].as_u64();
@@ -93,13 +147,13 @@ pub fn parse(row: &Value, machine: &str) -> Option<UsageEvent> {
         machine: machine.into(),
         harness: "opencode".into(),
         delegated: true,
-        provider: catalog(&actual["providerID"]),
-        model: catalog(&actual["id"]),
-        effort: catalog(&actual["variant"]),
+        provider,
+        model,
+        effort,
         status: status.into(),
         at_ms: milliseconds(&row["started"])? as i64,
         duration_ms: milliseconds(&row["seconds"]),
-        requests: row["attempted"].as_bool().map(u64::from),
+        requests: request_count(row),
         retry: u32::try_from(row["retry_count"].as_u64().unwrap_or(0)).ok()?,
         input,
         cached,
