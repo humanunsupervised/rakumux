@@ -164,6 +164,7 @@ fn fixture_queries() -> Vec<UsageQuery> {
             to_ms: TO_MS,
             group_by: "day".into(),
             limit: 50,
+            breakdowns: true,
             ..UsageQuery::default()
         },
         UsageQuery {
@@ -171,6 +172,7 @@ fn fixture_queries() -> Vec<UsageQuery> {
             to_ms: TO_MS,
             group_by: "workspace".into(),
             limit: 50,
+            breakdowns: true,
             ..UsageQuery::default()
         },
         UsageQuery {
@@ -179,6 +181,7 @@ fn fixture_queries() -> Vec<UsageQuery> {
             group_by: "session".into(),
             workspace_id: Some(WORKSPACE_A.into()),
             limit: 50,
+            breakdowns: true,
             ..UsageQuery::default()
         },
         UsageQuery {
@@ -187,6 +190,7 @@ fn fixture_queries() -> Vec<UsageQuery> {
             group_by: "model".into(),
             delegated: Some(true),
             limit: 50,
+            breakdowns: true,
             ..UsageQuery::default()
         },
         UsageQuery {
@@ -194,6 +198,7 @@ fn fixture_queries() -> Vec<UsageQuery> {
             to_ms: FROM_MS + DAY_MS,
             group_by: "status".into(),
             limit: 50,
+            breakdowns: true,
             ..UsageQuery::default()
         },
         UsageQuery {
@@ -202,6 +207,7 @@ fn fixture_queries() -> Vec<UsageQuery> {
             group_by: "status".into(),
             offset: 0,
             limit: 2,
+            breakdowns: true,
             ..UsageQuery::default()
         },
         UsageQuery {
@@ -210,6 +216,7 @@ fn fixture_queries() -> Vec<UsageQuery> {
             group_by: "status".into(),
             offset: 2,
             limit: 3,
+            breakdowns: true,
             ..UsageQuery::default()
         },
     ]
@@ -358,6 +365,9 @@ fn usage_fixture_reports_are_consistent_and_exportable() {
     assert_eq!(page1.totals, all.totals);
     assert_eq!(page1.totals, page2.totals);
     assert_eq!(page1.groups, page2.groups);
+    assert!(page1.breakdowns.is_some());
+    assert_eq!(page1.breakdowns, page2.breakdowns);
+    assert_eq!(page1.breakdowns, all.breakdowns);
     assert_eq!(page1.groups.len(), 3);
     let group_keys: Vec<&str> = page1.groups.iter().map(|g| g.key.as_str()).collect();
     assert_eq!(group_keys, vec!["failed", "succeeded", "unknown"]);

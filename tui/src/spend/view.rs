@@ -11,6 +11,9 @@ use std::collections::HashMap;
 
 use super::Spend;
 
+#[path = "dashboard.rs"]
+mod dashboard;
+
 fn amount(micros: u64) -> String {
     let whole = micros / 1_000_000;
     let frac = micros % 1_000_000;
@@ -814,16 +817,29 @@ fn draw_detail(f: &mut Frame, area: Rect, s: &Spend, r: &UsageReport) {
     }
 }
 
-fn footer_lines(width: u16) -> Vec<&'static str> {
-    if width >= 70 {
+fn footer_lines(width: u16, dashboard: bool) -> Vec<&'static str> {
+    if dashboard {
+        if width >= 70 {
+            vec![
+                "d Details  m metric  1 today  2 7d  3 month  / custom",
+                "s session  w workspace  a all  Esc back  z zone  r refresh  p privacy",
+            ]
+        } else {
+            vec![
+                "d Details  m metric  Esc back  r refresh",
+                "1 today  2 7d  3 month  / custom",
+                "s session  w workspace  a all  z zone  p privacy",
+            ]
+        }
+    } else if width >= 70 {
         vec![
-            "←→ group  ↑↓ select  Enter drill  Esc back  [ ] page  1/2/3 period",
+            "←→ group  ↑↓ select  Enter drill  Esc back  [ ] page  d Dashboard  1/2/3 period",
             "/ range  z zone  s session  w workspace  a all  r refresh  p privacy",
         ]
     } else {
         vec![
-            "←→ group  ↑↓ select  Enter drill  Esc back",
-            "1/2/3 period  / range  z zone  [ ] page",
+            "←→ group  ↑↓ select  Enter drill  Esc back  [ ] page",
+            "1/2/3 period  / range  z zone  d Dashboard",
             "s session  w workspace  a all  r refresh  p privacy",
         ]
     }
@@ -834,7 +850,7 @@ pub fn draw(f: &mut Frame, s: &Spend) {
     if area.width == 0 || area.height == 0 {
         return;
     }
-    let footer = footer_lines(area.width);
+    let footer = footer_lines(area.width, s.dashboard);
     let footer_h = footer.len() as u16;
     let chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -845,7 +861,14 @@ pub fn draw(f: &mut Frame, s: &Spend) {
         ])
         .split(area);
     let width = chunks[0].width as usize;
-    let mode = if s.detail { "EVENT DETAIL" } else { "GROUPS" };
+    let mode = if s.dashboard {
+        let metric = if s.reported { "Reported USD" } else { "Tokens" };
+        format!("DASHBOARD · {metric}")
+    } else if s.detail {
+        "EVENT DETAIL".into()
+    } else {
+        "GROUPS".into()
+    };
     let period = if s.period.is_empty() {
         "custom"
     } else {
@@ -856,25 +879,28 @@ pub fn draw(f: &mut Frame, s: &Spend) {
     } else {
         s.query.group_by.as_str()
     };
+    let mut title = vec![
+        Span::styled(
+            "Usage & Spend",
+            Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::raw(" "),
+        Span::styled(format!("[{period}]"), Style::default().fg(Color::Yellow)),
+        Span::raw(" "),
+        Span::styled(
+            mode,
+            Style::default()
+                .fg(Color::Magenta)
+                .add_modifier(Modifier::BOLD),
+        ),
+    ];
+    if !s.dashboard {
+        title.push(Span::raw(format!("  group={group}")));
+    }
     let header = vec![
-        Line::from(vec![
-            Span::styled(
-                "Usage & Spend",
-                Style::default()
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw(" "),
-            Span::styled(format!("[{period}]"), Style::default().fg(Color::Yellow)),
-            Span::raw(" "),
-            Span::styled(
-                mode,
-                Style::default()
-                    .fg(Color::Magenta)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw(format!("  group={group}")),
-        ]),
+        Line::from(title),
         Line::from(fit(
             &format!(
                 "{} → {} | {} | scopes: {}",
@@ -893,7 +919,9 @@ pub fn draw(f: &mut Frame, s: &Spend) {
     let body = chunks[1];
     if body.width > 0 && body.height > 0 {
         if let Some(report) = &s.report {
-            if s.detail {
+            if s.dashboard {
+                dashboard::draw_dashboard(f, body, s, report);
+            } else if s.detail {
                 draw_detail(f, body, s, report);
             } else {
                 draw_overview(f, body, s, report);

@@ -14,6 +14,7 @@ use super::links::{workspace_at, Links, Match};
 use super::rollout::State;
 
 mod other;
+mod reconcile;
 
 const BYTE_BUDGET: usize = 16 * 1024 * 1024;
 const CHUNK_BUDGET: usize = 512 * 1024;
@@ -184,7 +185,7 @@ fn chunk(
             }
         }
         if let Some(mut event) = active.cursor.state.consume(&row, &thread, machine) {
-            match links.resolve("codex", &thread) {
+            match links.resolve_at("codex", &thread, event.at_ms) {
                 Match::Private => return,
                 Match::Unknown => {
                     event.session_id = None;
@@ -387,7 +388,7 @@ fn link_and_commit_jobs(
                     continue;
                 };
                 event.parent_run_id = Some(parent.run_id.clone());
-                match links.resolve("codex", &parent.thread) {
+                match links.resolve_at("codex", &parent.thread, event.at_ms) {
                     Match::Private => {
                         remove_delegate(ledger, &event)?;
                     }
@@ -447,6 +448,7 @@ pub fn tick(layout: &Layout, ledger: &mut Ledger, now_ms: i64) -> Result<bool, S
     let links = links
         .with_codex_children(home)
         .map_err(|_| registry_error())?;
+    let reconcile_partial = reconcile::run(ledger, &db, &links, now_ms)?;
 
     let threads = super::scan::codex(home)?;
     let mut seen = HashSet::new();
@@ -570,5 +572,5 @@ pub fn tick(layout: &Layout, ledger: &mut Ledger, now_ms: i64) -> Result<bool, S
     link_and_commit_jobs(ledger, home, &db, &links, &machine, &index, now_ms)?;
 
     let other_partial = other::collect(home, &machine, &db, &links, ledger, now_ms)?;
-    Ok(partial || other_partial)
+    Ok(partial || reconcile_partial || other_partial)
 }

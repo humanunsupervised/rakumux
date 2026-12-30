@@ -2,6 +2,10 @@ use serde::{Deserialize, Serialize};
 
 pub mod report;
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 /// One normalized usage event.
 ///
 /// Contains only opaque identifiers and safe catalog values, never raw content,
@@ -72,6 +76,9 @@ pub struct UsageQuery {
     pub offset: u32,
     /// Maximum number of events to return.
     pub limit: u32,
+    /// Whether to include per-model, per-harness, and per-session breakdowns.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub breakdowns: bool,
 }
 
 /// Aggregated usage metrics and known counts.
@@ -127,6 +134,14 @@ pub struct UsageGroup {
     pub totals: UsageTotals,
 }
 
+/// Per-dimension usage groups for a report.
+#[derive(Default, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsageBreakdowns {
+    pub model: Vec<UsageGroup>,
+    pub harness: Vec<UsageGroup>,
+    pub session: Vec<UsageGroup>,
+}
+
 /// Paged usage report.
 #[derive(Default, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsageReport {
@@ -136,6 +151,9 @@ pub struct UsageReport {
     /// Totals for delegated events.
     pub delegated: UsageTotals,
     pub groups: Vec<UsageGroup>,
+    /// Optional per-model, per-harness, and per-session breakdowns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub breakdowns: Option<UsageBreakdowns>,
     pub events: Vec<UsageEvent>,
     pub more: bool,
     pub partial: bool,

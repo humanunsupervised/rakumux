@@ -11,10 +11,36 @@ pub enum Match {
     Session(String),
 }
 
+struct Window {
+    session: String,
+    created_at: Option<i64>,
+    deleted_at: Option<i64>,
+    live: bool,
+}
+
+impl Window {
+    fn valid(&self) -> bool {
+        match (self.created_at, self.deleted_at) {
+            (Some(_), _) if self.live => true,
+            (Some(created), Some(deleted)) if !self.live => deleted > created,
+            _ => false,
+        }
+    }
+
+    fn active_at(&self, at_ms: i64) -> bool {
+        match (self.created_at, self.deleted_at) {
+            (Some(created), _) if self.live => at_ms >= created,
+            (Some(created), Some(deleted)) if !self.live => created <= at_ms && at_ms < deleted,
+            _ => false,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Links {
     by_agent: HashMap<String, HashMap<String, Match>>,
     codex_parents: HashMap<String, String>,
+    windows: HashMap<String, HashMap<String, Vec<Window>>>,
 }
 
 pub fn thread_id(s: &str) -> bool {
@@ -23,6 +49,14 @@ pub fn thread_id(s: &str) -> bool {
             8 | 13 | 18 | 23 => b == b'-',
             _ => b.is_ascii_hexdigit(),
         })
+}
+
+fn canonical_harness(harness: &str) -> &str {
+    if harness == "claude" {
+        "claude-code"
+    } else {
+        harness
+    }
 }
 
 fn resumed_thread(json: &str) -> Option<String> {
@@ -51,11 +85,29 @@ fn resumed_thread(json: &str) -> Option<String> {
 impl Links {
     pub fn load(db: &Connection) -> rusqlite::Result<Self> {
         let mut links = Self::default();
-        let mut stmt = db.prepare(
-            "SELECT id,private,agent_kind,agent_session_id,resume_json FROM sessions_v2
+        let live_created = if has_column(db, "sessions_v2", "created_at")? {
+            "created_at"
+        } else {
+            "NULL"
+        };
+        let deleted_created = if has_column(db, "deleted_sessions", "created_at")? {
+            "created_at"
+        } else {
+            "NULL"
+        };
+        let deleted_deleted = if has_column(db, "deleted_sessions", "deleted_at")? {
+            "deleted_at"
+        } else {
+            "NULL"
+        };
+        let sql = format!(
+            "SELECT id,private,agent_kind,agent_session_id,resume_json,{live_created},NULL,1
+             FROM sessions_v2
              UNION ALL
-             SELECT id,private,agent_kind,agent_session_id,resume_json FROM deleted_sessions",
-        )?;
+             SELECT id,private,agent_kind,agent_session_id,resume_json,{deleted_created},{deleted_deleted},0
+             FROM deleted_sessions"
+        );
+        let mut stmt = db.prepare(&sql)?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
             let session: String = row.get(0)?;
@@ -63,7 +115,7 @@ impl Links {
             let agent: Option<String> = row.get(2)?;
             let conversation: Option<String> = row.get(3)?;
             let key = match (agent, conversation) {
-                (Some(a), Some(c)) if !c.is_empty() => (a, c),
+                (Some(a), Some(c)) if !c.is_empty() => (canonical_harness(&a).to_owned(), c),
                 _ => {
                     let resume: Option<String> = row.get(4)?;
                     let Some(id) = resume.as_deref().and_then(resumed_thread) else {
@@ -72,6 +124,18 @@ impl Links {
                     ("codex".into(), id)
                 }
             };
+            links
+                .windows
+                .entry(key.0.clone())
+                .or_default()
+                .entry(key.1.clone())
+                .or_default()
+                .push(Window {
+                    session: session.clone(),
+                    created_at: timestamp_at(row, 5),
+                    deleted_at: timestamp_at(row, 6),
+                    live: row.get_ref(7).ok().and_then(|v| v.as_i64().ok()) == Some(1),
+                });
             let found = if private {
                 Match::Private
             } else {
@@ -222,10 +286,41 @@ impl Links {
 
     pub fn resolve(&self, harness: &str, conversation: &str) -> Match {
         self.by_agent
-            .get(harness)
+            .get(canonical_harness(harness))
             .and_then(|map| map.get(conversation))
             .cloned()
             .unwrap_or(Match::Unknown)
+    }
+
+    pub fn resolve_at(&self, harness: &str, conversation: &str, at_ms: i64) -> Match {
+        match self.resolve(harness, conversation) {
+            Match::Unknown => {}
+            found => return found,
+        }
+        let Some(candidates) = self
+            .windows
+            .get(canonical_harness(harness))
+            .and_then(|map| map.get(conversation))
+        else {
+            return Match::Unknown;
+        };
+        let mut active: Option<&str> = None;
+        for window in candidates {
+            if !window.valid() {
+                return Match::Unknown;
+            }
+            if window.active_at(at_ms) {
+                match active {
+                    None => active = Some(window.session.as_str()),
+                    Some(id) if id == window.session.as_str() => {}
+                    Some(_) => return Match::Unknown,
+                }
+            }
+        }
+        match active {
+            Some(id) => Match::Session(id.to_owned()),
+            None => Match::Unknown,
+        }
     }
 }
 
@@ -242,6 +337,22 @@ pub fn workspace_at(
     )
     .optional()
     .map(Option::flatten)
+}
+
+fn has_column(db: &Connection, table: &str, column: &str) -> rusqlite::Result<bool> {
+    let mut stmt = db.prepare(&format!("PRAGMA table_info({table})"))?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let name: String = row.get(1)?;
+        if name.eq_ignore_ascii_case(column) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn timestamp_at(row: &rusqlite::Row<'_>, index: usize) -> Option<i64> {
+    row.get_ref(index).ok().and_then(|v| v.as_i64().ok())
 }
 
 fn missing_table(err: &rusqlite::Error) -> bool {

@@ -24,6 +24,8 @@ pub struct Spend {
     pub input: Option<String>,
     pub names: Names,
     pub detail: bool,
+    pub dashboard: bool,
+    pub reported: bool,
     session: Scope,
     workspace: Scope,
     zone: Option<i32>,
@@ -39,11 +41,13 @@ impl Spend {
             session,
             workspace,
             api,
+            dashboard: true,
             ..Self::default()
         };
         spend.query.group_by = "session".into();
+        spend.query.breakdowns = true;
         spend.query.limit = 25;
-        spend.set_period("month".into(), None);
+        spend.set_period("7d".into(), None);
         spend.refresh();
         spend
     }
@@ -149,7 +153,7 @@ mod tests {
     }
 
     #[test]
-    fn initial_query_is_unscoped_current_month_grouped_by_session() {
+    fn initial_query_is_unscoped_seven_day_grouped_by_session() {
         let spend = Spend::new(
             None,
             Some("session-a".into()),
@@ -157,8 +161,12 @@ mod tests {
             Names::new(),
         );
         assert_eq!(spend.query.group_by, "session");
-        assert_eq!(spend.period, "month");
+        assert_eq!(spend.period, "7d");
         assert_eq!(spend.query.limit, 25);
+        assert!(spend.query.breakdowns);
+        assert!(spend.dashboard);
+        assert!(!spend.reported);
+        assert!(!spend.detail);
         assert!(spend.query.from_ms < spend.query.to_ms);
         assert!(spend.query.session_id.is_none());
         assert!(spend.query.workspace_id.is_none());
@@ -329,5 +337,180 @@ mod tests {
         assert!(!spend.key(press(KeyCode::Enter)));
         assert!(spend.input.is_none());
         assert_eq!(spend.error.as_deref(), Some("usage unavailable"));
+    }
+
+    #[test]
+    fn dashboard_and_metric_keys_toggle_without_losing_scope() {
+        let mut spend = Spend::new(
+            None,
+            Some("session-a".into()),
+            Some("workspace-a".into()),
+            Names::new(),
+        );
+        assert!(spend.set_period("2026-01-01..2026-01-07".into(), Some(60)));
+        let bounds = (
+            spend.query.from_ms,
+            spend.query.to_ms,
+            spend.query.offset_minutes,
+        );
+        spend.query.session_id = Some("session-b".into());
+        spend.query.workspace_id = Some("workspace-b".into());
+        spend.query.provider = Some("provider-a".into());
+        spend.query.group_by = "provider".into();
+        spend.query.offset = 25;
+        spend.detail = true;
+        spend.selected = 2;
+
+        assert!(!spend.key(press(KeyCode::Char('d'))));
+        assert!(!spend.dashboard);
+        assert!(spend.detail);
+        assert!(!spend.reported);
+        let after = (
+            spend.query.from_ms,
+            spend.query.to_ms,
+            spend.query.offset_minutes,
+        );
+        assert_eq!(after, bounds);
+        assert_eq!(spend.period, "2026-01-01..2026-01-07");
+        assert_eq!(spend.query.group_by, "provider");
+        assert_eq!(spend.query.session_id.as_deref(), Some("session-b"));
+        assert_eq!(spend.query.workspace_id.as_deref(), Some("workspace-b"));
+        assert_eq!(spend.query.provider.as_deref(), Some("provider-a"));
+        assert_eq!(spend.query.offset, 25);
+        assert_eq!(spend.selected, 2);
+        assert_eq!(spend.session.as_deref(), Some("session-a"));
+        assert_eq!(spend.workspace.as_deref(), Some("workspace-a"));
+
+        assert!(!spend.key(press(KeyCode::Char('m'))));
+        assert!(!spend.reported);
+        assert!(spend.detail);
+
+        assert!(!spend.key(press(KeyCode::Char('d'))));
+        assert!(spend.dashboard);
+        assert!(spend.detail);
+        assert_eq!(spend.query.session_id.as_deref(), Some("session-b"));
+        assert_eq!(spend.query.group_by, "provider");
+
+        assert!(!spend.key(press(KeyCode::Char('m'))));
+        assert!(spend.reported);
+        assert_eq!(spend.query.offset, 25);
+        assert!(!spend.key(press(KeyCode::Char('m'))));
+        assert!(!spend.reported);
+    }
+
+    #[test]
+    fn dashboard_supports_period_keys_custom_ranges_and_timezone() {
+        let mut spend = Spend::new(None, None, None, Names::new());
+        assert!(spend.dashboard);
+
+        assert!(!spend.key(press(KeyCode::Char('1'))));
+        assert_eq!(spend.period, "today");
+        assert!(spend.dashboard);
+        assert!(!spend.key(press(KeyCode::Char('2'))));
+        assert_eq!(spend.period, "7d");
+        assert!(!spend.key(press(KeyCode::Char('3'))));
+        assert_eq!(spend.period, "month");
+        assert!(spend.dashboard);
+
+        assert!(!spend.key(press(KeyCode::Char('/'))));
+        for character in "2026-01-01..2026-01-07".chars() {
+            assert!(!spend.key(press(KeyCode::Char(character))));
+        }
+        assert!(!spend.key(press(KeyCode::Enter)));
+        assert_eq!(spend.period, "2026-01-01..2026-01-07");
+        assert!(spend.dashboard);
+        assert!(spend.query.from_ms < spend.query.to_ms);
+
+        assert!(!spend.key(press(KeyCode::Char('z'))));
+        for character in "-120".chars() {
+            assert!(!spend.key(press(KeyCode::Char(character))));
+        }
+        assert!(!spend.key(press(KeyCode::Enter)));
+        assert_eq!(spend.zone, Some(-120));
+        assert_eq!(spend.query.offset_minutes, -120);
+        assert_eq!(spend.period, "2026-01-01..2026-01-07");
+        assert!(spend.query.from_ms < spend.query.to_ms);
+        assert!(spend.dashboard);
+    }
+
+    #[test]
+    fn grouping_scrolling_and_drill_still_work_on_dashboard() {
+        let mut spend = Spend::new(None, None, None, Names::new());
+        assert_eq!(spend.query.group_by, "session");
+
+        assert!(spend.dashboard);
+        assert!(!spend.key(press(KeyCode::Right)));
+        assert!(!spend.dashboard);
+        assert_eq!(spend.query.group_by, "provider");
+
+        spend.dashboard = true;
+        assert!(!spend.key(press(KeyCode::Left)));
+        assert!(!spend.dashboard);
+        assert_eq!(spend.query.group_by, "session");
+
+        spend.report = Some(report(&["one", "two"], 3));
+        spend.selected = 0;
+        spend.dashboard = true;
+        assert!(!spend.key(press(KeyCode::Down)));
+        assert!(!spend.dashboard);
+        assert_eq!(spend.selected, 1);
+
+        spend.dashboard = true;
+        assert!(!spend.key(press(KeyCode::Up)));
+        assert!(!spend.dashboard);
+        assert_eq!(spend.selected, 0);
+
+        spend.dashboard = true;
+        assert!(!spend.key(press(KeyCode::Enter)));
+        assert!(!spend.dashboard);
+        assert_eq!(spend.query.session_id.as_deref(), Some("one"));
+        assert_eq!(spend.query.group_by, "run");
+        assert!(!spend.detail);
+        assert!(!spend.dashboard);
+    }
+
+    #[test]
+    fn paging_switches_from_dashboard_to_details() {
+        let mut spend = Spend::new(None, None, None, Names::new());
+        let mut first = report(&["one"], 0);
+        first.more = true;
+        spend.report = Some(first);
+        spend.query.offset = 0;
+
+        assert!(!spend.key(press(KeyCode::Char(']'))));
+        assert!(!spend.dashboard);
+        assert_eq!(spend.query.offset, 25);
+
+        spend.dashboard = true;
+        spend.report = Some(report(&["one"], 0));
+        spend.query.offset = 25;
+        assert!(!spend.key(press(KeyCode::Char('['))));
+        assert!(!spend.dashboard);
+        assert_eq!(spend.query.offset, 0);
+
+        spend.dashboard = true;
+        spend.report = None;
+        assert!(!spend.key(press(KeyCode::Char('['))));
+        assert!(!spend.dashboard);
+        assert_eq!(spend.query.offset, 0);
+    }
+
+    #[test]
+    fn dashboard_shortcuts_ignore_input_mode() {
+        let mut spend = Spend::new(None, None, None, Names::new());
+        assert!(!spend.key(press(KeyCode::Char('z'))));
+        assert_eq!(spend.input.as_deref(), Some("z"));
+        assert!(!spend.key(press(KeyCode::Char('d'))));
+        assert!(!spend.key(press(KeyCode::Char('m'))));
+        assert!(!spend.key(press(KeyCode::Char(']'))));
+        assert_eq!(spend.input.as_deref(), Some("zdm]"));
+        assert!(spend.dashboard);
+        assert!(!spend.reported);
+        assert_eq!(spend.query.offset, 0);
+
+        assert!(!spend.key(press(KeyCode::Esc)));
+        assert!(spend.input.is_none());
+        assert!(spend.dashboard);
+        assert!(!spend.reported);
     }
 }

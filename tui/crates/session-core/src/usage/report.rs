@@ -31,20 +31,13 @@ pub fn report(events: &[UsageEvent], query: &UsageQuery) -> Result<UsageReport, 
     let delegated_events: Vec<&UsageEvent> =
         matched.iter().copied().filter(|e| e.delegated).collect();
 
-    let mut buckets: BTreeMap<String, Vec<&UsageEvent>> = BTreeMap::new();
-    for event in &matched {
-        buckets
-            .entry(group_key(event, query))
-            .or_default()
-            .push(*event);
-    }
-    let groups: Vec<UsageGroup> = buckets
-        .into_iter()
-        .map(|(key, events)| UsageGroup {
-            key,
-            totals: totals::summarize(&events),
-        })
-        .collect();
+    let groups = group_events(&matched, query);
+
+    let breakdowns = if query.breakdowns {
+        Some(build_breakdowns(&matched, query, &groups))
+    } else {
+        None
+    };
 
     let offset = query.offset as usize;
     let limit = if query.limit == 0 {
@@ -66,10 +59,57 @@ pub fn report(events: &[UsageEvent], query: &UsageQuery) -> Result<UsageReport, 
         direct: totals::summarize(&direct_events),
         delegated: totals::summarize(&delegated_events),
         groups,
+        breakdowns,
         events,
         more,
         ..UsageReport::default()
     })
+}
+
+fn group_events(events: &[&UsageEvent], query: &UsageQuery) -> Vec<UsageGroup> {
+    let mut buckets: BTreeMap<String, Vec<&UsageEvent>> = BTreeMap::new();
+    for event in events {
+        buckets
+            .entry(group_key(event, query))
+            .or_default()
+            .push(*event);
+    }
+    buckets
+        .into_iter()
+        .map(|(key, events)| UsageGroup {
+            key,
+            totals: totals::summarize(&events),
+        })
+        .collect()
+}
+
+fn build_breakdowns(
+    events: &[&UsageEvent],
+    query: &UsageQuery,
+    groups: &[UsageGroup],
+) -> UsageBreakdowns {
+    let mut breakdown_query = query.clone();
+    let mut groups_for = |group_by: &str| -> Vec<UsageGroup> {
+        if group_by_name(&query.group_by) == group_by {
+            groups.to_vec()
+        } else {
+            breakdown_query.group_by = group_by.to_string();
+            group_events(events, &breakdown_query)
+        }
+    };
+    UsageBreakdowns {
+        model: groups_for("model"),
+        harness: groups_for("harness"),
+        session: groups_for("session"),
+    }
+}
+
+fn group_by_name(group_by: &str) -> &str {
+    match group_by {
+        "workspace" | "session" | "machine" | "provider" | "model" | "effort" | "status"
+        | "run" | "delegated" | "day" | "hour" | "harness" => group_by,
+        _ => "harness",
+    }
 }
 
 fn matches(e: &UsageEvent, q: &UsageQuery) -> bool {
@@ -108,7 +148,7 @@ fn opt_key(value: &Option<String>) -> String {
 }
 
 fn group_key(e: &UsageEvent, q: &UsageQuery) -> String {
-    match q.group_by.as_str() {
+    match group_by_name(&q.group_by) {
         "workspace" => opt_key(&e.workspace_id),
         "session" => opt_key(&e.session_id),
         "machine" => e.machine.clone(),

@@ -28,22 +28,27 @@ impl Spend {
         match key.code {
             KeyCode::Esc => self.escape(),
             KeyCode::Left => {
+                self.dashboard = false;
                 self.cycle_group(-1);
                 false
             }
             KeyCode::Right => {
+                self.dashboard = false;
                 self.cycle_group(1);
                 false
             }
             KeyCode::Up => {
+                self.dashboard = false;
                 self.move_selection(-1);
                 false
             }
             KeyCode::Down => {
+                self.dashboard = false;
                 self.move_selection(1);
                 false
             }
             KeyCode::Enter => {
+                self.dashboard = false;
                 self.enter();
                 false
             }
@@ -85,6 +90,16 @@ impl Spend {
             }
             KeyCode::Char('p') => {
                 self.begin_input('p');
+                false
+            }
+            KeyCode::Char('d') => {
+                self.dashboard = !self.dashboard;
+                false
+            }
+            KeyCode::Char('m') => {
+                if self.dashboard {
+                    self.reported = !self.reported;
+                }
                 false
             }
             KeyCode::Char('[') => {
@@ -354,6 +369,7 @@ impl Spend {
     }
 
     fn page(&mut self, direction: isize) {
+        self.dashboard = false;
         let page = self.query.limit;
         if page == 0 {
             return;
