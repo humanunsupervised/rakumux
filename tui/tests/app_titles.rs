@@ -112,6 +112,248 @@ fn a_program_started_at_the_prompt_titles_its_session_after_a_second() {
     let _ = client.shutdown();
 }
 
+#[test]
+fn a_chat_refresh_replays_the_transcript_even_while_idle() {
+    let world = World::new();
+    let _daemon = world.start_daemon();
+    let client = world.client();
+
+    let conversation = "5d6f8e7c-5b4a-4c3d-9e2f-1a2b3c4d5e6f";
+    let prompt = "Where does the parser keep its state?";
+    let answer = "The parser keeps its state in parser/src/state.rs.";
+    let stamp = {
+        let output = Command::new("date")
+            .args(["-u", "+%Y-%m-%dT%H:%M:%S.000Z"])
+            .output()
+            .unwrap();
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    let config = world.home.join(".claude");
+    let project = config.join("projects").join(slug(&world.work));
+    let sessions = config.join("sessions");
+    for dir in [&project, &sessions] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let transcript = project.join(format!("{conversation}.jsonl"));
+    let user_uuid = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+    let assistant_uuid = "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e";
+    let user = json!({
+        "parentUuid": null,
+        "isSidechain": false,
+        "userType": "external",
+        "cwd": world.work.to_str().unwrap(),
+        "sessionId": conversation,
+        "version": "2.1.296",
+        "gitBranch": "main",
+        "type": "user",
+        "message": {"role": "user", "content": prompt},
+        "uuid": user_uuid,
+        "timestamp": stamp.clone(),
+    });
+    let assistant = json!({
+        "parentUuid": user_uuid,
+        "isSidechain": false,
+        "userType": "external",
+        "cwd": world.work.to_str().unwrap(),
+        "sessionId": conversation,
+        "version": "2.1.296",
+        "gitBranch": "main",
+        "type": "assistant",
+        "message": {
+            "id": "msg_01E2Erefresh0001",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-opus-5-5",
+            "content": [{"type": "text", "text": answer}],
+            "stop_reason": "end_turn",
+            "usage": {"input_tokens": 4, "output_tokens": 12},
+        },
+        "uuid": assistant_uuid,
+        "timestamp": stamp,
+    });
+    std::fs::write(&transcript, format!("{user}\n{assistant}\n")).unwrap();
+
+    let bin = world.root.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let claude = bin.join("claude");
+    let started_at = now_ms();
+    let script = format!(
+        r#"#!/bin/bash
+set -u
+printf '{{"pid":%d,"sessionId":"{conversation}","cwd":"%s","startedAt":{started_at}}}\n' "$$" "$PWD" > "$CLAUDE_CONFIG_DIR/sessions/$$.json"
+printf 'stand-in for claude\n'
+read -r _
+"#
+    );
+    std::fs::write(&claude, script).unwrap();
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let session = client
+        .create(CreateSession {
+            scope: Some(ScopeRoot::resolve(&world.work).unwrap()),
+            name: None,
+            cwd: None,
+            argv: Some(vec![claude.to_str().unwrap().to_owned()]),
+            startup_cmds: Vec::new(),
+            env: vec![
+                ("HOME".into(), world.home.to_str().unwrap().into()),
+                ("CLAUDE_CONFIG_DIR".into(), config.to_str().unwrap().into()),
+            ],
+            cols: 80,
+            rows: 24,
+            machine: None,
+            prefill: None,
+            existing_prefill: None,
+            first_input: None,
+            workspace: None,
+        })
+        .unwrap();
+    world.wait("the claude stand-in in the foreground", || {
+        world.foreground_is(&client, &session.id, "claude")
+    });
+    world.wait("the claude agent detected", || {
+        client.get(&session.id).is_ok_and(|view| {
+            view.agent
+                .as_ref()
+                .is_some_and(|agent| agent.kind == "claude")
+        })
+    });
+    let mut service = world.start_service();
+    world.wait("the account service to list the session", || {
+        world.cloud.state().sessions.as_ref().is_some_and(|list| {
+            list["sessions"].as_array().is_some_and(|sessions| {
+                sessions
+                    .iter()
+                    .any(|listed| listed["id"] == session.id.as_str())
+            })
+        })
+    });
+    world.wait("the transcript's messages to upload", || {
+        let state = world.cloud.state();
+        let text: String = state
+            .messages
+            .iter()
+            .map(|message| message.to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        text.contains(prompt) && text.contains(answer)
+    });
+    std::thread::sleep(Duration::from_millis(500));
+
+    let before = world.cloud.state().message_posts.len();
+    let expected: Vec<String> = {
+        let state = world.cloud.state();
+        let mut ids: Vec<String> = state.messages.iter().filter_map(message_id).collect();
+        ids.sort();
+        ids.dedup();
+        ids
+    };
+    assert!(
+        expected.len() >= 2,
+        "the transcript's messages did not upload\n{}",
+        world.diagnostics()
+    );
+
+    let refresh_id = ulid();
+    {
+        let mut state = world.cloud.state();
+        state.chat_refresh = Some(json!({
+            "id": refresh_id,
+            "session_id": session.id.as_str(),
+            "agent": "claude-code",
+            "conversation_id": conversation,
+        }));
+    }
+    world.wait("the refreshed transcript to upload", || {
+        let state = world.cloud.state();
+        state.message_posts.len() > before
+            && state.message_posts[before..]
+                .iter()
+                .any(|post| post.get("refresh").is_some())
+    });
+    std::thread::sleep(Duration::from_millis(500));
+
+    let fresh: Vec<Value> = {
+        let state = world.cloud.state();
+        if state.message_posts.len() > before {
+            state.message_posts[before..].to_vec()
+        } else {
+            Vec::new()
+        }
+    };
+    let (last, earlier) = fresh
+        .split_last()
+        .unwrap_or_else(|| panic!("no refreshed upload\n{}", world.diagnostics()));
+    for post in earlier {
+        assert!(
+            post.get("refresh").is_none(),
+            "a refresh marker on a non-final batch: {post}\n{}",
+            world.diagnostics()
+        );
+    }
+    let refresh = last.get("refresh").unwrap_or_else(|| {
+        panic!(
+            "no refresh marker on the final batch\n{}",
+            world.diagnostics()
+        )
+    });
+    assert_eq!(
+        refresh["id"],
+        json!(refresh_id),
+        "wrong refresh id\n{}",
+        world.diagnostics()
+    );
+    let ids: Vec<String> = refresh["ids"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no refresh ids: {refresh}\n{}", world.diagnostics()))
+        .iter()
+        .map(|id| {
+            id.as_str()
+                .unwrap_or_else(|| panic!("refresh id is not a string: {id}"))
+                .to_owned()
+        })
+        .collect();
+    let mut distinct = ids.clone();
+    distinct.sort();
+    distinct.dedup();
+    assert_eq!(
+        ids.len(),
+        distinct.len(),
+        "refresh ids repeat: {refresh}\n{}",
+        world.diagnostics()
+    );
+    assert_eq!(
+        distinct,
+        expected,
+        "refresh ids are not the transcript's\n{}",
+        world.diagnostics()
+    );
+    let mut uploaded: Vec<String> = fresh
+        .iter()
+        .flat_map(|post| post["messages"].as_array().into_iter().flatten())
+        .filter_map(message_id)
+        .collect();
+    uploaded.sort();
+    uploaded.dedup();
+    assert_eq!(
+        uploaded,
+        expected,
+        "the refreshed upload is not the former transcript\n{}",
+        world.diagnostics()
+    );
+    let text: String = fresh
+        .iter()
+        .map(|post| post.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        text.contains(prompt) && text.contains(answer),
+        "the refreshed upload lost the transcript's text\n{}",
+        world.diagnostics()
+    );
+    service.stop();
+    let _ = client.shutdown();
+}
+
 /// Everything the test runs, in one temp dir.
 struct World {
     _dir: tempfile::TempDir,
@@ -237,13 +479,6 @@ impl World {
     /// A new session at its login shell's prompt, with a generated name.
     fn start_shell(&self, client: &Client) -> SessionView {
         let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".into());
-        let env = [
-            ("PATH", path.as_str()),
-            ("HOME", self.home.to_str().unwrap()),
-            ("SHELL", "/bin/bash"),
-        ]
-        .map(|(name, value)| (name.to_owned(), value.to_owned()))
-        .to_vec();
         let created = client
             .create(CreateSession {
                 scope: Some(ScopeRoot::resolve(&self.work).unwrap()),
@@ -251,7 +486,11 @@ impl World {
                 cwd: None,
                 argv: None,
                 startup_cmds: Vec::new(),
-                env,
+                env: vec![
+                    ("PATH".into(), path),
+                    ("HOME".into(), self.home.to_str().unwrap().into()),
+                    ("SHELL".into(), "/bin/bash".into()),
+                ],
                 cols: 80,
                 rows: 24,
                 machine: None,
@@ -346,9 +585,29 @@ impl World {
             .iter()
             .map(|(at, body)| format!("{at} {body}"))
             .collect();
+        let registrations = self.home.join(".claude/sessions");
+        let registration = std::fs::read_dir(&registrations)
+            .map(|entries| {
+                let mut files: Vec<PathBuf> = entries
+                    .filter_map(Result::ok)
+                    .map(|entry| entry.path())
+                    .collect();
+                files.sort();
+                if files.is_empty() {
+                    format!("{}: no registration files", registrations.display())
+                } else {
+                    files
+                        .iter()
+                        .map(|path| format!("{} exists: {}", path.display(), read(path.clone())))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                }
+            })
+            .unwrap_or_else(|error| format!("{}: {error}", registrations.display()));
         format!(
-            "--- sessions:\n{}\n--- title requests:\n{}\n--- requests:\n{}\n\
-             --- status-service log:\n{}\n--- daemon log:\n{}",
+            "--- sessions:\n{}\n--- stand-in registration:\n{registration}\n\
+             --- title requests:\n{}\n--- requests:\n{}\n--- status-service log:\n{}\n\
+             --- daemon log:\n{}",
             sessions.join("\n"),
             titles.join("\n"),
             tail(state.log.join("\n"), 30),
@@ -392,6 +651,24 @@ impl Drop for Running {
 fn private(path: &Path, value: &Value) {
     std::fs::write(path, value.to_string()).unwrap();
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+}
+
+/// The Claude Code project folder for `path`: its characters other than
+/// ASCII letters and digits become `-`.
+fn slug(path: &Path) -> String {
+    path.to_str()
+        .unwrap()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect()
+}
+
+/// A chat message's id, when it has one.
+fn message_id(message: &Value) -> Option<String> {
+    message
+        .get("id")
+        .and_then(Value::as_str)
+        .map(|id| id.to_owned())
 }
 
 /// The `rakumux-ptyd` of this build, next to the `tui` under test (built

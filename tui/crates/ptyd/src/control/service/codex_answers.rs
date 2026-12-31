@@ -258,6 +258,76 @@ fn matching_option_panel(
     option_panel(panel, &item.question, options)
 }
 
+fn custom_answer_visible(
+    panel: &str,
+    question: &str,
+    options: &[String],
+    ordinal: Option<(usize, usize)>,
+    wanted: &str,
+) -> bool {
+    if ordinal.is_some_and(|expected| question_number(panel) != Some(expected)) {
+        return false;
+    }
+    let Some(mut lines) = lines_after_title(panel, question) else {
+        return false;
+    };
+    if lines.first().is_some_and(|line| line.trim().is_empty()) {
+        lines.remove(0);
+    }
+    let mut labels: Vec<(String, bool)> = Vec::new();
+    let mut selected = None;
+    for line in lines {
+        if line.trim().is_empty() {
+            return false;
+        }
+        if labels.len() <= options.len() {
+            if let Some((number, highlighted, label)) = numbered_option(line) {
+                if number != labels.len() + 1 || (highlighted && selected.is_some()) {
+                    return false;
+                }
+                if highlighted {
+                    selected = Some(labels.len());
+                }
+                labels.push((compact(label), highlighted));
+                continue;
+            }
+            if line.trim_start().starts_with('›') {
+                return false;
+            }
+            let Some((current, _)) = labels.last_mut() else {
+                return false;
+            };
+            current.push_str(&compact(line));
+            continue;
+        }
+        if line.trim_start().starts_with('›') {
+            return false;
+        }
+        let Some((current, _)) = labels.last_mut() else {
+            return false;
+        };
+        current.push_str(&compact(line));
+    }
+    if labels.len() != options.len() + 1 || selected != Some(options.len()) {
+        return false;
+    }
+    if options
+        .iter()
+        .zip(&labels)
+        .any(|(option, (shown, _))| shown.is_empty() || shown != &compact(option))
+    {
+        return false;
+    }
+    wanted != "Other"
+        && !wanted.is_empty()
+        && labels[..options.len()]
+            .iter()
+            .all(|(shown, _)| shown.as_str() != wanted)
+        && labels
+            .last()
+            .is_some_and(|(shown, _)| shown.as_str() == wanted)
+}
+
 fn empty_question(panel: &str, question: &str) -> bool {
     input_after_title(panel, question).is_some_and(|input| {
         input == "Typeyouranswer" || (input.starts_with("›1.") && input.ends_with(".Other"))
@@ -349,7 +419,11 @@ impl Inner {
             return Err(question_gone("the Codex question is no longer pending"));
         }
         let mut option_target = None;
+        let mut custom = false;
         for (item, options) in items.iter().zip(&offered) {
+            if options.is_empty() {
+                continue;
+            }
             let wanted = item.answer.trim();
             let compact_wanted = compact(wanted);
             let hits = options
@@ -358,13 +432,35 @@ impl Inner {
                 .filter_map(|(index, option)| (option.trim() == wanted).then_some(index))
                 .collect::<Vec<_>>();
             if hits.is_empty() {
+                if items.len() != 1
+                    || option_target.is_some()
+                    || custom
+                    || compact_wanted.is_empty()
+                    || compact_wanted == "Other"
+                    || options
+                        .iter()
+                        .any(|option| compact(option) == compact_wanted)
+                {
+                    if only_open {
+                        return Err(session_blocked());
+                    }
+                    return Err(question_gone(
+                        "the Codex answer does not identify one distinct custom option",
+                    ));
+                }
+                custom = true;
                 continue;
             }
             let compact_hits = options
                 .iter()
                 .filter(|option| compact(option) == compact_wanted)
                 .count();
-            if items.len() != 1 || hits.len() != 1 || compact_hits != 1 || option_target.is_some() {
+            if items.len() != 1
+                || hits.len() != 1
+                || compact_hits != 1
+                || option_target.is_some()
+                || custom
+            {
                 if only_open {
                     return Err(session_blocked());
                 }
@@ -373,6 +469,18 @@ impl Inner {
                 ));
             }
             option_target = hits.into_iter().next();
+        }
+        if custom {
+            return self.answer_codex_custom(
+                terminal,
+                &items[0],
+                &offered[0],
+                &pending,
+                screen,
+                quiet,
+                foreground,
+                only_open,
+            );
         }
         if only_open && option_target.is_none() {
             return Err(session_blocked());
@@ -528,6 +636,190 @@ impl Inner {
         Err(question_gone(
             "Codex is showing a different question or an unfinished answer",
         ))
+    }
+
+    fn answer_codex_custom(
+        &self,
+        terminal: TerminalId,
+        item: &Selection,
+        options: &[String],
+        pending: &[QuestionPreview],
+        screen: &str,
+        quiet: Option<Duration>,
+        foreground: &str,
+        only_open: bool,
+    ) -> Result<(), ApiError> {
+        let wanted = compact(&item.answer);
+        if wanted.is_empty()
+            || wanted == "Other"
+            || options.iter().any(|option| compact(option) == wanted)
+        {
+            if only_open {
+                return Err(session_blocked());
+            }
+            return Err(question_gone(
+                "the Codex custom answer is empty or ambiguous",
+            ));
+        }
+        let same_title = pending
+            .iter()
+            .filter(|open| compact(&open.question) == compact(&item.question))
+            .count();
+        let ordinal = if same_title > 1 {
+            if pending.iter().any(|open| open.call_id != item.call_id) {
+                if only_open {
+                    return Err(session_blocked());
+                }
+                return Err(question_gone("the Codex questions look identical"));
+            }
+            Some((
+                1 + pending
+                    .iter()
+                    .take_while(|open| !matches(item, open))
+                    .count(),
+                pending.len(),
+            ))
+        } else {
+            None
+        };
+        let pause = quiet.unwrap_or_default();
+        let open = active_option_picker(screen);
+        let mut opened = None;
+        if let Some(panel) = open {
+            if !self.same_codex(terminal, foreground) {
+                if only_open {
+                    return Err(session_blocked());
+                }
+                return Err(host_error(HostError::ForegroundChanged));
+            }
+            let choice = matching_option_panel(&panel, item, options, ordinal);
+            let Some(choice) = choice else {
+                if only_open {
+                    return Err(session_blocked());
+                }
+                return Err(question_gone(
+                    "a different or drafted Codex option picker is already open",
+                ));
+            };
+            opened = Some(choice);
+        }
+        if opened.is_none() {
+            if only_open {
+                return Err(session_blocked());
+            }
+            if !models::empty("codex", screen) {
+                return Err(question_gone("the Codex prompt is not empty"));
+            }
+            if !active_picker_available(screen) {
+                return Err(question_gone("the Codex option picker is not active"));
+            }
+        }
+        let deadline = Instant::now() + PICKER_WAIT;
+        let mut previous = String::new();
+        let attempts = if opened.is_some() { 0 } else { pending.len() };
+        for _ in 0..attempts {
+            if !self.same_codex(terminal, foreground) {
+                return Err(host_error(HostError::ForegroundChanged));
+            }
+            let keys = ["shift+left".to_owned()];
+            self.host
+                .send_keys_when_quiet(terminal, &keys, None, pause)
+                .map_err(host_error)?;
+            let (panel, next) = loop {
+                if Instant::now() >= deadline {
+                    return Err(question_gone("Codex did not open the selected question"));
+                }
+                std::thread::sleep(POLL);
+                let current = self
+                    .host
+                    .read(terminal, ReadSource::Visible, None, TextFormat::Text)
+                    .map_err(host_error)?
+                    .text;
+                if let Some(panel) =
+                    option_picker(&current).filter(|panel| panel.as_str() != previous.as_str())
+                {
+                    break (panel, current.contains("shift+← next question"));
+                }
+            };
+            if lines_after_title(&panel, &item.question).is_some()
+                && ordinal.is_none_or(|expected| question_number(&panel) == Some(expected))
+            {
+                let Some(choice) = option_panel(&panel, &item.question, options) else {
+                    return Err(question_gone(
+                        "the Codex option picker is incomplete, changed, or drafts an answer",
+                    ));
+                };
+                opened = Some(choice);
+                break;
+            }
+            if !next {
+                break;
+            }
+            previous = panel;
+        }
+        let Some(state) = opened else {
+            return Err(question_gone(
+                "Codex is not showing the selected option question",
+            ));
+        };
+        if !self.same_codex(terminal, foreground) {
+            return Err(host_error(HostError::ForegroundChanged));
+        }
+        let number = state.number;
+        let host = Arc::downgrade(&self.host);
+        let expected = item.clone();
+        let expected_options = options.to_vec();
+        let (sent, entered) = std::sync::mpsc::channel();
+        let until = Instant::now() + PICKER_WAIT;
+        let enter = Box::new(move || {
+            let confirmed = loop {
+                if Instant::now() >= until {
+                    break false;
+                }
+                let Some(read) = host.upgrade().and_then(|host| {
+                    host.read(terminal, ReadSource::Visible, None, TextFormat::Text)
+                        .ok()
+                }) else {
+                    break false;
+                };
+                let Some(panel) = option_picker(&read.text) else {
+                    // A clipped picker can briefly lose both its heading and
+                    // footer mid-repaint; wait within the existing deadline.
+                    std::thread::sleep(POLL);
+                    continue;
+                };
+                if question_number(&panel) != number {
+                    break false;
+                }
+                if custom_answer_visible(
+                    &panel,
+                    &expected.question,
+                    &expected_options,
+                    ordinal,
+                    &wanted,
+                ) {
+                    break Instant::now() < until;
+                }
+                // Wait for the paste to finish repainting. The positive
+                // branch above is the only state that permits Enter.
+                std::thread::sleep(POLL);
+            };
+            let _ = sent.send(confirmed);
+            confirmed
+        });
+        self.host
+            .submit_checked(terminal, &item.answer, quiet, Some(foreground), enter)
+            .map_err(host_error)?;
+        if entered.recv_timeout(PICKER_WAIT + POLL) != Ok(true) {
+            return Err(ApiError::new(
+                ErrorCode::NotTaken,
+                "Codex did not confirm the custom answer in the selected question",
+            ));
+        }
+        if pending.len() > 1 {
+            self.back_to_prompt(terminal, pending, foreground, pause);
+        }
+        Ok(())
     }
 
     fn select_codex_option(

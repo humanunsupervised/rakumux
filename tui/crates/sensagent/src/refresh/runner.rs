@@ -1219,6 +1219,20 @@ fn own<S, A, C>(
             }
             Message::ReplyDone(mut completion) => {
                 let current = refresher.is_current(completion.revision);
+                let mut refresh = None;
+                if matches!(&completion.outcome, Ok(FeedResult::RepliesWithRefresh(..))) {
+                    let outcome = std::mem::replace(
+                        &mut completion.outcome,
+                        Err(FeedFailure::Unavailable(None)),
+                    );
+                    match outcome {
+                        Ok(FeedResult::RepliesWithRefresh(read, chat_refresh)) => {
+                            refresh = Some(chat_refresh);
+                            completion.outcome = Ok(FeedResult::Replies(read));
+                        }
+                        outcome => completion.outcome = outcome,
+                    }
+                }
                 // New sessions asked of this machine come with its replies read.
                 if let Ok(FeedResult::Replies(read)) = &mut completion.outcome {
                     new_sessions.read(current, std::mem::take(&mut read.new_sessions));
@@ -1294,6 +1308,12 @@ fn own<S, A, C>(
                     work,
                     now,
                 );
+                if let Some(refresh) = refresh {
+                    if current && sessions.confirmed() {
+                        chats.request_refresh(refresh);
+                        follow_chats(&refresher, &mut chats, replies.watched(), work, now);
+                    }
+                }
             }
             Message::NewSessionCreated(id, result) => {
                 if let Ok(view) = &result {

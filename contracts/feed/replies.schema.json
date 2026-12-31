@@ -72,6 +72,30 @@
       "type": "array",
       "maxItems": 1,
       "items": { "$ref": "urn:rakumux:feed:v1:common#/$defs/machineUpdate" }
+    },
+    "chat_refresh": {
+      "description": "Chat refresh details for this replies page; absent when none.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "session_id", "agent", "conversation_id"],
+      "properties": {
+        "id": {
+          "description": "ULID of the chat refresh.",
+          "$ref": "urn:rakumux:feed:v1:common#/$defs/ulid"
+        },
+        "session_id": {
+          "description": "ULID of the session.",
+          "$ref": "urn:rakumux:feed:v1:common#/$defs/ulid"
+        },
+        "agent": {
+          "description": "Name of the agent.",
+          "$ref": "urn:rakumux:feed:v1:common#/$defs/agent"
+        },
+        "conversation_id": {
+          "description": "Conversation identifier.",
+          "$ref": "urn:rakumux:feed:v1:common#/$defs/conversationId"
+        }
+      }
     }
   }
 }

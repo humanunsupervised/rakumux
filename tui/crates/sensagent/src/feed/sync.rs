@@ -314,6 +314,7 @@ impl FeedSync {
                 | FeedResult::Reply(_)
                 | FeedResult::Message(_)
                 | FeedResult::Replies(_)
+                | FeedResult::RepliesWithRefresh(..)
                 | FeedResult::SessionsStored(_)
                 | FeedResult::ResourcesStored(_)
                 | FeedResult::SpendStored

@@ -1428,7 +1428,19 @@ fn codex_option_answers_drive_the_real_picker_and_never_fall_back_to_text() {
 
     const TOOL: &str = "request_user_input_async";
     for mode in [
-        "default", "second", "third", "up", "changed", "idle", "wide", "clipped", "open",
+        "default",
+        "second",
+        "third",
+        "up",
+        "changed",
+        "idle",
+        "wide",
+        "clipped",
+        "open",
+        "custom",
+        "custom_open",
+        "custom_clipped",
+        "custom_changed",
     ] {
         let home = TestHome::new();
         let (codex, _open) = shared_codex(&home, &home.work);
@@ -1457,7 +1469,7 @@ fn codex_option_answers_drive_the_real_picker_and_never_fall_back_to_text() {
             r#"#!/bin/bash
 stty raw -echo
 mode=$1
-if [[ $mode = open ]]; then
+if [[ $mode = open || $mode = custom_open ]]; then
     printf '\033]0;[ ! ] Action Required | Review | repo\007\033[?2004h\033[2J\033[H'
 else
     printf '\033]0;Review | repo\007\033[?2004h\033[2J\033[H'
@@ -1480,7 +1492,7 @@ expect_bytes() {
 picker() {
     local index=$1 wrapped=${2:-} i label
     case $mode in
-        wide|clipped|open)
+        wide|clipped|open|custom_open|custom_clipped)
             printf '\033[2J\033[H• Working (10s • esc to interrupt)\r\n'
             if [[ $mode = wide ]]; then
                 printf '• Queued follow-up inputs\r\n'
@@ -1509,6 +1521,25 @@ picker() {
     done
     printf '  enter submit  ^] skip  shift+→ main prompt'
 }
+custom_header() {
+    case $mode in
+        custom_open|custom_clipped)
+            printf '\033[2J\033[H• Working (10s • esc to interrupt)\r\n  Branch?\r\n\r\n'
+            ;;
+        *)
+            printf '\033[2J\033[H• Queued follow-up inputs\r\n  1 of 1\r\n  Branch?\r\n'
+            ;;
+    esac
+}
+custom_partial() {
+    custom_header
+    printf '    1. Main\r\n    2. Develop\r\n    3. Release\r\n  › 4. Use\r\n'
+}
+custom_picker() {
+    custom_header
+    printf '    1. Main\r\n    2. Develop\r\n    3. Release\r\n  › 4. Use tr\r\n       unk\r\n'
+    printf '  enter submit  ^] skip  shift+→ main prompt'
+}
 if [[ $mode = idle ]]; then
     if IFS= read -r -N 1 -t 1 unexpected; then
         printf '\r\nUNEXPECTED_FALLBACK %q' "$unexpected"
@@ -1519,8 +1550,12 @@ if [[ $mode = idle ]]; then
     sleep 20
     exit
 fi
-if [[ $mode = open ]]; then
-    picker 1
+if [[ $mode = open || $mode = custom_open ]]; then
+    if [[ $mode = custom_open ]]; then
+        picker 2
+    else
+        picker 1
+    fi
 else
     expect_bytes $'\033[1;2D'
 fi
@@ -1577,6 +1612,35 @@ case $mode in
         picker 2
         expect_bytes $'\n'
         ;;
+    custom|custom_open|custom_clipped)
+        if [[ $mode = custom ]]; then
+            picker 3
+        elif [[ $mode = custom_clipped ]]; then
+            picker 1
+        fi
+        expect_bytes $'\033[200~Use trunk\033[201~'
+        custom_partial
+        if IFS= read -r -N 1 -t 0.3 early; then
+            printf '\r\nEARLY_ENTER %q' "$early"
+            sleep 20
+            exit 2
+        fi
+        custom_picker
+        expect_bytes $'\n'
+        ;;
+    custom_changed)
+        picker 3
+        expect_bytes $'\033[200~Use trunk\033[201~'
+        printf '\033[2J\033[H• Queued follow-up inputs\r\n  Folder?\r\n  Type your answer\r\n  enter submit  ^] skip  shift+→ main prompt'
+        if IFS= read -r -N 1 -t 1 unexpected; then
+            printf '\r\nSTRAY_KEY %q' "$unexpected"
+            sleep 20
+            exit 2
+        fi
+        printf '\r\nNO_STRAY_KEY'
+        sleep 20
+        exit
+        ;;
 esac
 if IFS= read -r -N 1 -t 1 extra; then
     printf '\r\nEXTRA_INPUT %q' "$extra"
@@ -1603,6 +1667,7 @@ sleep 20
         let answer = match mode {
             "default" | "wide" => "Main",
             "second" | "up" | "idle" | "clipped" | "open" => "Develop",
+            "custom" | "custom_open" | "custom_clipped" | "custom_changed" => "Use trunk",
             _ => "Release",
         };
         let selection = json!([{"question": "Branch?", "answer": answer,
@@ -1619,12 +1684,21 @@ sleep 20
         let response = client.request(&submit);
         if matches!(
             mode,
-            "default" | "second" | "third" | "up" | "wide" | "clipped" | "open"
+            "default"
+                | "second"
+                | "third"
+                | "up"
+                | "wide"
+                | "clipped"
+                | "open"
+                | "custom"
+                | "custom_open"
+                | "custom_clipped"
         ) {
             assert_eq!(response, Response::Ok, "{mode}");
             wait_read(&mut client, &id, &format!("OPTION_ACCEPTED {mode}"));
         } else {
-            let marker = if mode == "changed" {
+            let marker = if mode == "changed" || mode == "custom_changed" {
                 "NO_STRAY_KEY"
             } else {
                 "NO_FALLBACK"

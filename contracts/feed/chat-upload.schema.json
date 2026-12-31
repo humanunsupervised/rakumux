@@ -29,6 +29,28 @@
       "items": {
         "$ref": "urn:rakumux:feed:v1:common#/$defs/message"
       }
+    },
+    "refresh": {
+      "description": "Present only on the final successful batch of a fresh transcript tail replay; absent otherwise.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "ids"],
+      "properties": {
+        "id": {
+          "description": "ULID of the replay.",
+          "$ref": "urn:rakumux:feed:v1:common#/$defs/ulid"
+        },
+        "ids": {
+          "description": "All 1 to 100 distinct sanitized main chat message IDs in the replay across its batches.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "urn:rakumux:feed:v1:common#/$defs/messageId"
+          }
+        }
+      }
     }
   }
 }

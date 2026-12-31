@@ -26,6 +26,9 @@ use session_core::model::{SessionStatus, SessionView};
 
 use super::wire::{self, FeedFailure, FeedRequest};
 
+mod refresh;
+pub(crate) use refresh::ChatRefresh;
+
 /// How much of a chat's log is read at once.
 pub(crate) const READ_BYTES: u32 = 512 * 1024;
 /// A changing chat is read again at most this often…
@@ -136,6 +139,9 @@ pub(crate) struct ChatSync {
     subagents: bool,
     busy: bool,
     pending: Option<Pending>,
+    refresh: refresh::Refresh,
+    /// A chat refresh's read or upload is out; its callback goes to it.
+    refresh_in_flight: bool,
     retry_at: Duration,
     retry: Duration,
 }
@@ -154,6 +160,8 @@ impl ChatSync {
             subagents: false,
             busy: false,
             pending: None,
+            refresh: refresh::Refresh::default(),
+            refresh_in_flight: false,
             retry_at: Duration::ZERO,
             retry: RETRY_MIN,
         }
@@ -167,6 +175,9 @@ impl ChatSync {
         }
         self.enabled = enabled;
         self.pending = None;
+        if !enabled {
+            self.refresh.cancel();
+        }
         self.retry = RETRY_MIN;
         self.retry_at = now;
         if enabled {
@@ -182,6 +193,7 @@ impl ChatSync {
         self.machine = machine;
         self.cursors.clear();
         self.pending = None;
+        self.refresh.cancel();
         for session in self.sessions.values_mut() {
             session.due = true;
             session.next = now;
@@ -214,10 +226,19 @@ impl ChatSync {
         self.subagents = subagents;
     }
 
+    /// A manual chat refresh from rakumux.com: read and replay that chat.
+    /// Ignored while the feed is off or the daemon can't read chats.
+    pub fn request_refresh(&mut self, request: ChatRefresh) {
+        if self.enabled && self.supported {
+            self.refresh.request(request);
+        }
+    }
+
     /// The daemon (re)connected: these are its sessions, each read again.
     pub fn connected(&mut self, views: &[SessionView]) {
         self.supported = true;
         self.sessions.clear();
+        self.refresh.cancel();
         for view in views {
             self.observe(view);
         }
@@ -226,6 +247,9 @@ impl ChatSync {
     /// A session appeared or changed: its chat is read again soon.
     pub fn observe(&mut self, view: &SessionView) {
         let live = view.status == SessionStatus::Live;
+        if !live || crate::shared_elsewhere(view) {
+            self.refresh.forget(&view.id);
+        }
         let next = self
             .sessions
             .get(&view.id)
@@ -245,6 +269,7 @@ impl ChatSync {
 
     pub fn forget(&mut self, session: &SessionId) {
         self.sessions.remove(session);
+        self.refresh.forget(session);
         if self
             .pending
             .as_ref()
@@ -272,6 +297,11 @@ impl ChatSync {
         }
         if !self.supported {
             return None;
+        }
+        if let Some(work) = self.refresh.next_work(&self.machine, &self.sessions) {
+            self.busy = true;
+            self.refresh_in_flight = true;
+            return Some(work);
         }
         let session = self
             .sessions
@@ -307,6 +337,22 @@ impl ChatSync {
         now: Duration,
     ) {
         self.busy = false;
+        if self.refresh_in_flight {
+            self.refresh_in_flight = false;
+            if let Err(code) = &result {
+                if !matches!(
+                    code,
+                    ErrorCode::Unsupported
+                        | ErrorCode::Unknown
+                        | ErrorCode::NotFound
+                        | ErrorCode::SessionNotLive
+                ) {
+                    self.retry_at = now + READ_RETRY;
+                }
+            }
+            self.refresh.read_done(session, result);
+            return;
+        }
         let page = match result {
             Ok(page) => page,
             // An older daemon: not asked again until it reconnects.
@@ -370,6 +416,27 @@ impl ChatSync {
     /// still signed in.
     pub fn upload_done(&mut self, current: bool, outcome: Result<(), FeedFailure>, now: Duration) {
         self.busy = false;
+        if self.refresh_in_flight {
+            self.refresh_in_flight = false;
+            let success = current && self.enabled && outcome.is_ok();
+            if current && self.enabled {
+                match outcome {
+                    Ok(()) => self.retry = RETRY_MIN,
+                    Err(failure) => {
+                        let wait = match failure {
+                            FeedFailure::RateLimited(Some(delay))
+                            | FeedFailure::Unavailable(Some(delay)) => delay,
+                            FeedFailure::Off => OFF_WAIT,
+                            _ => self.retry,
+                        };
+                        self.retry = self.retry.saturating_mul(2).min(RETRY_MAX);
+                        self.retry_at = now + crate::jitter::later(wait.min(LONGEST_WAIT));
+                    }
+                }
+            }
+            self.refresh.upload_done(success);
+            return;
+        }
         if !current || !self.enabled {
             self.pending = None;
             return;
@@ -643,3 +710,6 @@ pub(crate) fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Re
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod refresh_tests;

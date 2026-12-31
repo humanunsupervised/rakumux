@@ -7,6 +7,7 @@ use crate::auth::{
 use crate::cloud::{Cancellation, CloudAIClient, CloudAIError, FeedHttp};
 
 use super::cache::FeedReply;
+use super::chats::ChatRefresh;
 use super::wire::{self, Download, FeedFailure, FeedRequest, PageRead, RepliesRead, TurnRead};
 
 /// One feed request, run off the owner thread. It borrows the bearer only for
@@ -36,6 +37,8 @@ pub(crate) enum FeedResult {
     Message(wire::SessionMessage),
     /// The account's changed replies.
     Replies(RepliesRead),
+    /// The account's changed replies, with a chat to refresh.
+    RepliesWithRefresh(RepliesRead, ChatRefresh),
     /// This machine's session list was stored: how many sessions it holds,
     /// and what more the cloud takes.
     SessionsStored(wire::SessionsStored),
@@ -162,7 +165,12 @@ impl<A: CredentialStore, C: WallClock> FeedJob<A, C> {
                             wire::Received::Message(message) => FeedResult::Message(message),
                         })
                     }
-                    FeedRequest::Replies { .. } => wire::replies(&reply).map(FeedResult::Replies),
+                    FeedRequest::Replies { .. } => {
+                        wire::replies(&reply).map(|read| match chat_refresh(&reply.body) {
+                            Some(refresh) => FeedResult::RepliesWithRefresh(read, refresh),
+                            None => FeedResult::Replies(read),
+                        })
+                    }
                     FeedRequest::Sessions { .. } => {
                         wire::sessions_stored(&reply).map(FeedResult::SessionsStored)
                     }
@@ -223,6 +231,21 @@ impl<A: CredentialStore, C: WallClock> FeedJob<A, C> {
             outcome,
         }
     }
+}
+
+/// The replies page's optional chat refresh, parsed only when its key is
+/// present so ordinary replies pages cost no more.
+fn chat_refresh(body: &[u8]) -> Option<ChatRefresh> {
+    const MARKER: &[u8] = br#""chat_refresh""#;
+    if !body.windows(MARKER.len()).any(|window| window == MARKER) {
+        return None;
+    }
+    #[derive(serde::Deserialize)]
+    struct Aux {
+        #[serde(default)]
+        chat_refresh: Option<ChatRefresh>,
+    }
+    serde_json::from_slice::<Aux>(body).ok()?.chat_refresh
 }
 
 fn transport(error: CloudAIError) -> FeedFailure {

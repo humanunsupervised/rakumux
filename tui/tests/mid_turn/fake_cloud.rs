@@ -278,8 +278,13 @@ pub struct State {
     pub entries: Vec<Value>,
     /// Chat messages uploaded (`POST /api/v1/feed/messages`), as sent.
     pub messages: Vec<Value>,
+    /// Whole chat uploads (`POST /api/v1/feed/messages`), as sent, with
+    /// their top-level fields (`refresh`).
+    pub message_posts: Vec<Value>,
     /// The latest session list, as sent.
     pub sessions: Option<Value>,
+    /// The next replies read's `chat_refresh`, once asked for.
+    pub chat_refresh: Option<Value>,
     /// Replies reads, Unix ms each.
     pub reads: Vec<u64>,
     /// Attachments fetched, by id.
@@ -980,6 +985,9 @@ impl Served {
                 if !pending.is_empty() {
                     read["updates"] = json!(pending);
                 }
+                if let Some(refresh) = state.chat_refresh.take() {
+                    read["chat_refresh"] = refresh;
+                }
                 if let Some(phone) = &state.signer {
                     sign_read(phone, &self.machine.id, &state.files, &mut read);
                 }
@@ -1132,6 +1140,7 @@ impl Served {
                 let messages = body["messages"].as_array().cloned().unwrap_or_default();
                 let count = messages.len();
                 state.messages.extend(messages);
+                state.message_posts.push(body);
                 answer(200, json!({"version": 1, "accepted": count}))
             }
             ("GET", path) if path.starts_with("/api/v1/feed/replies/attachments/") => {
