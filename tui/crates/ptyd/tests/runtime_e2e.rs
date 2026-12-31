@@ -1427,7 +1427,9 @@ fn codex_option_answers_drive_the_real_picker_and_never_fall_back_to_text() {
     use std::os::unix::fs::PermissionsExt;
 
     const TOOL: &str = "request_user_input_async";
-    for mode in ["default", "second", "third", "up", "changed", "idle"] {
+    for mode in [
+        "default", "second", "third", "up", "changed", "idle", "wide", "clipped", "open",
+    ] {
         let home = TestHome::new();
         let (codex, _open) = shared_codex(&home, &home.work);
         let path = codex.join(format!("rollout-date-{REVIEW_THREAD}.jsonl"));
@@ -1454,11 +1456,16 @@ fn codex_option_answers_drive_the_real_picker_and_never_fall_back_to_text() {
             &script,
             r#"#!/bin/bash
 stty raw -echo
-printf '\033]0;Review | repo\007\033[?2004h\033[2J\033[H'
-if [[ $1 != idle ]]; then
-    printf '• Working (1s • esc to interrupt)\r\n'
+mode=$1
+if [[ $mode = open ]]; then
+    printf '\033]0;[ ! ] Action Required | Review | repo\007\033[?2004h\033[2J\033[H'
+else
+    printf '\033]0;Review | repo\007\033[?2004h\033[2J\033[H'
+    if [[ $mode != idle ]]; then
+        printf '• Working (1s • esc to interrupt)\r\n'
+    fi
+    printf '• Queued follow-up inputs\r\n  ? 1 question\r\n    shift+← to answer\r\n› Ask Codex to do anything'
 fi
-printf '• Queued follow-up inputs\r\n  ? 1 question\r\n    shift+← to answer\r\n› Ask Codex to do anything'
 expect_bytes() {
     local actual
     IFS= read -r -N "${#1}" -t 15 actual
@@ -1472,7 +1479,18 @@ expect_bytes() {
 }
 picker() {
     local index=$1 wrapped=${2:-} i label
-    printf '\033[2J\033[H• Queued follow-up inputs\r\n  1 of 1\r\n  Branch?\r\n'
+    case $mode in
+        wide|clipped|open)
+            printf '\033[2J\033[H• Working (10s • esc to interrupt)\r\n'
+            if [[ $mode = wide ]]; then
+                printf '• Queued follow-up inputs\r\n'
+            fi
+            printf '  Branch?\r\n\r\n'
+            ;;
+        *)
+            printf '\033[2J\033[H• Queued follow-up inputs\r\n  1 of 1\r\n  Branch?\r\n'
+            ;;
+    esac
     for i in 1 2 3 4; do
         case $i in
             1) label=Main ;;
@@ -1491,7 +1509,7 @@ picker() {
     done
     printf '  enter submit  ^] skip  shift+→ main prompt'
 }
-if [[ $1 = idle ]]; then
+if [[ $mode = idle ]]; then
     if IFS= read -r -N 1 -t 1 unexpected; then
         printf '\r\nUNEXPECTED_FALLBACK %q' "$unexpected"
         sleep 20
@@ -1501,8 +1519,12 @@ if [[ $1 = idle ]]; then
     sleep 20
     exit
 fi
-expect_bytes $'\033[1;2D'
-case $1 in
+if [[ $mode = open ]]; then
+    picker 1
+else
+    expect_bytes $'\033[1;2D'
+fi
+case $mode in
     default)
         picker 1
         expect_bytes $'\n'
@@ -1540,13 +1562,28 @@ case $1 in
         sleep 20
         exit
         ;;
+    wide)
+        picker 1
+        expect_bytes $'\n'
+        ;;
+    clipped)
+        picker 1
+        expect_bytes $'\033[B'
+        picker 2
+        expect_bytes $'\n'
+        ;;
+    open)
+        expect_bytes $'\033[B'
+        picker 2
+        expect_bytes $'\n'
+        ;;
 esac
 if IFS= read -r -N 1 -t 1 extra; then
     printf '\r\nEXTRA_INPUT %q' "$extra"
     sleep 20
     exit 2
 fi
-printf '\r\nOPTION_ACCEPTED %s' "$1"
+printf '\r\nOPTION_ACCEPTED %s' "$mode"
 sleep 20
 "#,
         )
@@ -1564,8 +1601,8 @@ sleep 20
                 .is_some_and(|t| t.questions.len() == 1 && t.questions[0].question == "Branch?")
         });
         let answer = match mode {
-            "default" => "Main",
-            "second" | "up" | "idle" => "Develop",
+            "default" | "wide" => "Main",
+            "second" | "up" | "idle" | "clipped" | "open" => "Develop",
             _ => "Release",
         };
         let selection = json!([{"question": "Branch?", "answer": answer,
@@ -1580,7 +1617,10 @@ sleep 20
             refuse_if_blocked: true,
         };
         let response = client.request(&submit);
-        if matches!(mode, "default" | "second" | "third" | "up") {
+        if matches!(
+            mode,
+            "default" | "second" | "third" | "up" | "wide" | "clipped" | "open"
+        ) {
             assert_eq!(response, Response::Ok, "{mode}");
             wait_read(&mut client, &id, &format!("OPTION_ACCEPTED {mode}"));
         } else {

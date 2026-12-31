@@ -2401,38 +2401,53 @@ impl Inner {
             // screen shows it now: an Enter would answer what it asks.
             let info = self.host.info(terminal);
             let (detection, screen) = detect_screen(&*self.host, self.detector, terminal);
-            if lifecycle == Some(Lifecycle::Blocked)
+            let blocked = lifecycle == Some(Lifecycle::Blocked)
                 || detection
                     .as_ref()
-                    .is_some_and(|detection| detection.lifecycle == Lifecycle::Blocked)
-            {
-                return Err(ApiError::new(
-                    ErrorCode::SessionBlocked,
-                    "the session's agent is asking something",
-                ));
-            }
-            // Its screen shows no prompt, though its agent's screen has one
-            // to show: it's still starting (a start hook may say idle before
-            // it takes keys, and its Enter would be lost) or shows a menu of
-            // its own. Refused the same way, so the caller tries again.
-            if detection.as_ref().is_some_and(shows_no_prompt) {
-                return Err(ApiError::new(
-                    ErrorCode::SessionBlocked,
-                    "the session's agent isn't at its prompt yet",
-                ));
-            }
+                    .is_some_and(|detection| detection.lifecycle == Lifecycle::Blocked);
+            let no_prompt = detection.as_ref().is_some_and(shows_no_prompt);
+            let only_open = blocked || no_prompt;
             if caller.is_user() {
                 if let Some(items) = session_core::codex_reply::selections(text) {
-                    let process = info
+                    let matching = info
                         .as_ref()
                         .and_then(|info| info.foreground.as_ref())
                         .filter(|process| {
                             crate::detect::agent_label(process) == Some("codex")
                                 && Some(process.name.as_str()) == foreground
-                        })
-                        .ok_or_else(|| question_gone("the Codex terminal has changed"))?;
-                    self.codex_answer(id, terminal, &items, &screen, quiet, &process.name)?;
-                    answered = true;
+                        });
+                    if let Some(process) = matching {
+                        self.codex_answer(
+                            id,
+                            terminal,
+                            &items,
+                            &screen,
+                            quiet,
+                            &process.name,
+                            only_open,
+                        )?;
+                        answered = true;
+                    } else if !only_open {
+                        return Err(question_gone("the Codex terminal has changed"));
+                    }
+                }
+            }
+            if !answered {
+                if blocked {
+                    return Err(ApiError::new(
+                        ErrorCode::SessionBlocked,
+                        "the session's agent is asking something",
+                    ));
+                }
+                // Its screen shows no prompt, though its agent's screen has one
+                // to show: it's still starting (a start hook may say idle before
+                // it takes keys, and its Enter would be lost) or shows a menu of
+                // its own. Refused the same way, so the caller tries again.
+                if no_prompt {
+                    return Err(ApiError::new(
+                        ErrorCode::SessionBlocked,
+                        "the session's agent isn't at its prompt yet",
+                    ));
                 }
             }
             checked = Some((info, detection));

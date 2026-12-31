@@ -105,7 +105,8 @@ fn lines_after_title<'a>(panel: &'a str, question: &str) -> Option<Vec<&'a str>>
     let question = compact(question);
     let mut seen = String::new();
     while seen.len() < question.len() {
-        seen.push_str(&compact(lines.next()?));
+        let part = compact(lines.next()?);
+        seen.push_str(&part);
     }
     (seen == question).then(|| lines.collect())
 }
@@ -141,7 +142,10 @@ struct ChoicePanel {
 }
 
 fn option_panel(panel: &str, question: &str, options: &[String]) -> Option<ChoicePanel> {
-    let lines = lines_after_title(panel, question)?;
+    let mut lines = lines_after_title(panel, question)?;
+    if lines.first().is_some_and(|line| line.trim().is_empty()) {
+        lines.remove(0);
+    }
     let mut labels: Vec<String> = Vec::new();
     let mut selected = None;
     for line in lines {
@@ -190,6 +194,70 @@ fn option_panel(panel: &str, question: &str, options: &[String]) -> Option<Choic
     })
 }
 
+fn working_indicator(line: &str) -> bool {
+    let line = line.trim();
+    let rest = line.strip_prefix('•').or_else(|| line.strip_prefix('◦'));
+    rest.and_then(|rest| rest.strip_prefix(" Working ("))
+        .and_then(|rest| rest.strip_suffix(" • esc to interrupt)"))
+        .is_some_and(|elapsed| !elapsed.is_empty())
+}
+
+fn exact_option_footer(line: &str) -> bool {
+    compact(line) == "entersubmit^]skipshift+→mainprompt"
+}
+
+fn clipped_option_picker(screen: &str) -> Option<String> {
+    if screen.contains("Queued follow-up inputs") {
+        return None;
+    }
+    let lines = screen.lines().collect::<Vec<_>>();
+    let footer = lines.iter().rposition(|line| !line.trim().is_empty())?;
+    if !exact_option_footer(lines[footer]) {
+        return None;
+    }
+    let working = lines[..footer]
+        .iter()
+        .rposition(|line| working_indicator(line))?;
+    let panel = lines[working + 1..footer].join("\n");
+    let panel = panel.trim();
+    (!panel.is_empty()).then(|| panel.to_owned())
+}
+
+fn option_picker(screen: &str) -> Option<String> {
+    picker(screen)
+        .map(str::to_owned)
+        .or_else(|| clipped_option_picker(screen))
+}
+
+fn active_option_picker(screen: &str) -> Option<String> {
+    if let Some(panel) = clipped_option_picker(screen) {
+        return Some(panel);
+    }
+    let (before, _) = screen.rsplit_once("Queued follow-up inputs")?;
+    let before_header = before.rsplit_once('\n').map_or("", |(lines, _)| lines);
+    let last = before_header
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())?;
+    if !working_indicator(last) {
+        return None;
+    }
+    picker(screen).map(str::to_owned)
+}
+
+fn matching_option_panel(
+    panel: &str,
+    item: &Selection,
+    options: &[String],
+    ordinal: Option<(usize, usize)>,
+) -> Option<ChoicePanel> {
+    lines_after_title(panel, &item.question)?;
+    if !ordinal.is_none_or(|expected| question_number(panel) == Some(expected)) {
+        return None;
+    }
+    option_panel(panel, &item.question, options)
+}
+
 fn empty_question(panel: &str, question: &str) -> bool {
     input_after_title(panel, question).is_some_and(|input| {
         input == "Typeyouranswer" || (input.starts_with("›1.") && input.ends_with(".Other"))
@@ -233,6 +301,13 @@ fn matches(item: &Selection, open: &QuestionPreview) -> bool {
         && open.question == item.question.trim()
 }
 
+fn session_blocked() -> ApiError {
+    ApiError::new(
+        ErrorCode::SessionBlocked,
+        "the session's agent is asking something",
+    )
+}
+
 impl Inner {
     /// The same guarded submit handles both cases. A completed turn can
     /// retain a question in history after Codex has closed the picker.
@@ -244,6 +319,7 @@ impl Inner {
         screen: &str,
         quiet: Option<Duration>,
         foreground: &str,
+        only_open: bool,
     ) -> Result<(), ApiError> {
         if !items.iter().all(Selection::can_type) {
             return Err(invalid("the Codex answer contains controls or is too long"));
@@ -289,11 +365,17 @@ impl Inner {
                 .filter(|option| compact(option) == compact_wanted)
                 .count();
             if items.len() != 1 || hits.len() != 1 || compact_hits != 1 || option_target.is_some() {
+                if only_open {
+                    return Err(session_blocked());
+                }
                 return Err(question_gone(
                     "the Codex answer does not identify one offered option",
                 ));
             }
             option_target = hits.into_iter().next();
+        }
+        if only_open && option_target.is_none() {
+            return Err(session_blocked());
         }
         if let Some(target) = option_target {
             let Some(item) = items.first() else {
@@ -302,14 +384,21 @@ impl Inner {
             let Some(options) = offered.first() else {
                 return Err(question_gone("the Codex option question is missing"));
             };
-            if !models::empty("codex", screen) {
-                return Err(question_gone("the Codex prompt is not empty"));
+            let open = active_option_picker(screen);
+            if open.is_none() {
+                if only_open {
+                    return Err(session_blocked());
+                }
+                if !models::empty("codex", screen) {
+                    return Err(question_gone("the Codex prompt is not empty"));
+                }
+                if !active_picker_available(screen) {
+                    return Err(question_gone("the Codex option picker is not active"));
+                }
             }
-            if !active_picker_available(screen) {
-                return Err(question_gone("the Codex option picker is not active"));
-            }
-            return self
-                .select_codex_option(terminal, item, options, target, &pending, quiet, foreground);
+            return self.select_codex_option(
+                terminal, item, options, target, &pending, open, quiet, foreground, only_open,
+            );
         }
         if !models::empty("codex", screen) {
             return Err(host_error(HostError::Typing));
@@ -448,8 +537,10 @@ impl Inner {
         options: &[String],
         target: usize,
         pending: &[QuestionPreview],
+        open: Option<String>,
         quiet: Option<Duration>,
         foreground: &str,
+        only_open: bool,
     ) -> Result<(), ApiError> {
         if target >= options.len() {
             return Err(question_gone("the Codex option is no longer offered"));
@@ -460,6 +551,9 @@ impl Inner {
             .count();
         let ordinal = if same_title > 1 {
             if pending.iter().any(|open| open.call_id != item.call_id) {
+                if only_open {
+                    return Err(session_blocked());
+                }
                 return Err(question_gone("the Codex questions look identical"));
             }
             Some((
@@ -473,10 +567,25 @@ impl Inner {
             None
         };
         let quiet = quiet.unwrap_or_default();
+        let mut opened = None;
+        if let Some(panel) = open {
+            if !self.same_codex(terminal, foreground) {
+                return Err(host_error(HostError::ForegroundChanged));
+            }
+            let Some(choice) = matching_option_panel(&panel, item, options, ordinal) else {
+                if only_open {
+                    return Err(session_blocked());
+                }
+                return Err(question_gone(
+                    "a different Codex option picker is already open",
+                ));
+            };
+            opened = Some(choice);
+        }
         let deadline = Instant::now() + PICKER_WAIT;
         let mut previous = String::new();
-        let mut opened = None;
-        for _ in 0..pending.len() {
+        let attempts = if opened.is_some() { 0 } else { pending.len() };
+        for _ in 0..attempts {
             if !self.same_codex(terminal, foreground) {
                 return Err(host_error(HostError::ForegroundChanged));
             }
@@ -494,8 +603,9 @@ impl Inner {
                     .read(terminal, ReadSource::Visible, None, TextFormat::Text)
                     .map_err(host_error)?
                     .text;
-                if let Some(panel) = picker(&current).filter(|panel| *panel != previous) {
-                    let panel = panel.to_owned();
+                if let Some(panel) =
+                    option_picker(&current).filter(|panel| panel.as_str() != previous.as_str())
+                {
                     let next = current.contains("shift+← next question");
                     break (panel, next);
                 }
@@ -553,10 +663,10 @@ impl Inner {
             .read(terminal, ReadSource::Visible, None, TextFormat::Text)
             .map_err(host_error)?
             .text;
-        let Some(panel) = picker(&current) else {
+        let Some(panel) = option_picker(&current) else {
             return Err(question_gone("the Codex option picker closed"));
         };
-        let Some(confirmed) = option_panel(panel, &item.question, options) else {
+        let Some(confirmed) = option_panel(&panel, &item.question, options) else {
             return Err(question_gone("the Codex option picker changed"));
         };
         if confirmed.number != expected_number || confirmed.selected != target {
@@ -599,13 +709,13 @@ impl Inner {
                 .read(terminal, ReadSource::Visible, None, TextFormat::Text)
                 .map_err(host_error)?
                 .text;
-            let Some(panel) = picker(&current) else {
+            let Some(panel) = option_picker(&current) else {
                 if painting_picker(&current) {
                     continue;
                 }
                 return Err(question_gone("the Codex option picker closed"));
             };
-            let Some(choice) = option_panel(panel, &item.question, options) else {
+            let Some(choice) = option_panel(&panel, &item.question, options) else {
                 return Err(question_gone("the Codex option picker changed"));
             };
             if choice.number != expected_number {
