@@ -23,6 +23,7 @@ mod certs;
 mod fake_cloud;
 
 use fake_cloud::{now_ms, ulid, FakeCloud, Machine};
+use rakumux_sensagent::owner::{OwnerClient, OwnerLayout};
 use serde_json::{json, Value};
 use session_core::api::CreateSession;
 use session_core::client::{AuthMode, Client, ClientConfig, SessionApi};
@@ -110,6 +111,46 @@ fn a_program_started_at_the_prompt_titles_its_session_after_a_second() {
     );
     service.stop();
     let _ = client.shutdown();
+}
+
+#[test]
+fn an_owner_gets_a_feed_turn_suggestion_from_the_cloud() {
+    const SUGGESTION: &str = "Check the build logs before rerunning the suite.";
+    let world = World::new();
+    let _daemon = world.start_daemon();
+    let entry = ulid();
+    world
+        .cloud
+        .state()
+        .turn_suggestions
+        .insert(entry.clone(), SUGGESTION.into());
+    let mut service = world.start_service();
+    let owner_layout = OwnerLayout::new(&world.layout);
+    let deadline = Instant::now() + BOUND;
+    let mut owner = loop {
+        match OwnerClient::connect(&owner_layout, "tui") {
+            Ok(owner) => break owner,
+            Err(_) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(error) => panic!(
+                "connecting to the owner socket: {error:?}\n{}",
+                world.diagnostics()
+            ),
+        }
+    };
+    let suggestion = owner.feed_suggestion(&entry).unwrap();
+    assert_eq!(suggestion.as_deref(), Some(SUGGESTION));
+    let turns = world.cloud.state().turns.clone();
+    assert_eq!(turns.len(), 1, "{}", world.diagnostics());
+    let turn = &turns[0];
+    assert_eq!(turn["method"], json!("POST"));
+    assert_eq!(turn["path"], json!("/api/v1/feed/turn"));
+    assert_eq!(turn["entry"], json!(entry));
+    assert_eq!(turn["suggest"], json!(1));
+    assert_eq!(turn["body_bytes"], json!(0));
+    drop(owner);
+    service.stop();
 }
 
 #[test]

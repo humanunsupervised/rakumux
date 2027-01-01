@@ -1174,7 +1174,11 @@ impl App {
             AppMode::Renaming(dialog) => dialog.input.insert_str(text),
             AppMode::NewHeartbeat(form) => form.paste(text),
             // Lines run on as one: the box holds one.
-            AppMode::FeedReply(dialog) => dialog.input.insert_str(&text.replace(['\r', '\n'], " ")),
+            AppMode::FeedReply(dialog) => {
+                dialog.input.insert_str(&text.replace(['\r', '\n'], " "));
+                dialog.suggestion = None;
+                dialog.suggestion_request = None;
+            }
             AppMode::AuthEmail(dialog) => dialog.input.insert_str(text),
             AppMode::AuthCode(dialog) => dialog.input.insert_str(text),
             AppMode::Sprite(SpriteDialog {

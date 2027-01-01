@@ -306,6 +306,12 @@ pub struct State {
     /// AI session-status requests (`POST /api/v1/ai/session-status`): when
     /// (Unix ms), and the body as sent.
     pub titles: Vec<(u64, Value)>,
+    /// Suggestions for `POST /api/v1/feed/turn?entry=<ULID>&suggest=1`, by
+    /// entry id.
+    pub turn_suggestions: HashMap<String, String>,
+    /// Feed turn requests seen, with method, path, entry, suggest and body
+    /// bytes.
+    pub turns: Vec<Value>,
     /// How many of the next status reports meet a security checkpoint.
     pub checkpoints: usize,
     /// New sessions asked for (`newSession`), as stored.
@@ -1157,6 +1163,30 @@ impl Served {
                     _ => error(404, "invalid_request"),
                 }
             }
+            ("POST", "/api/v1/feed/turn") => {
+                let entry = request
+                    .query
+                    .get("entry")
+                    .map(String::as_str)
+                    .unwrap_or_default();
+                if request.query.get("suggest").map(String::as_str) != Some("1")
+                    || !is_ulid(entry)
+                    || !request.body.is_empty()
+                {
+                    return error(400, "invalid_request");
+                }
+                let Some(suggestion) = state.turn_suggestions.get(entry).cloned() else {
+                    return error(404, "invalid_request");
+                };
+                state.turns.push(json!({
+                    "method": request.method,
+                    "path": request.path,
+                    "entry": entry,
+                    "suggest": 1,
+                    "body_bytes": request.body.len(),
+                }));
+                answer(200, json!({"entry": entry, "suggestion": suggestion}))
+            }
             // No pokes: replies are read at `poll_ms`.
             _ => error(404, "invalid_request"),
         }
@@ -1226,4 +1256,13 @@ pub fn now_ms() -> u64 {
 /// A new ULID, as the cloud makes its ids.
 pub fn ulid() -> String {
     session_core::ids::SessionId::generate().as_str().to_owned()
+}
+
+/// Whether `text` is a ULID: 26 Crockford base32 characters.
+fn is_ulid(text: &str) -> bool {
+    const ALPHABET: &str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    text.len() == 26
+        && text
+            .bytes()
+            .all(|byte| ALPHABET.as_bytes().contains(&byte.to_ascii_uppercase()))
 }

@@ -102,6 +102,9 @@ pub enum OwnerRequest {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         background: bool,
     },
+    /// A suggestion for feed entry `entry` (its ULID), when there is one.
+    /// Answered with `FeedSuggestion`.
+    FeedSuggestion { entry: String },
     /// Make a new AI title (and description) of `session` now, from its
     /// agent's latest prompt and outputs since, or its screen for other
     /// programs; the title renames the session whatever its name. Answered
@@ -206,6 +209,9 @@ pub enum OwnerResponse {
     },
     Feed {
         feed: FeedPage,
+    },
+    FeedSuggestion {
+        suggestion: Option<String>,
     },
     FeedTurn {
         turn: FeedTurn,

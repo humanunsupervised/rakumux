@@ -120,6 +120,11 @@ pub struct FeedReplyDialog {
     /// a time-out, say, when rakumux.com may have stored it all the same)
     /// reuses the id, so it's stored and typed in once.
     pub sent: Option<(String, String)>,
+    /// Suggested reply from the account service, if one arrived.
+    pub suggestion: Option<String>,
+    /// The in-flight suggestion request for this open; `None` when none is
+    /// pending or the fetch completed.
+    pub suggestion_request: Option<String>,
 }
 
 /// Actions that need a yes/no confirmation.

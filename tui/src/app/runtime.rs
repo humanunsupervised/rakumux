@@ -226,6 +226,13 @@ pub enum AppEvent {
         generation: u64,
         result: Result<rakumux_sensagent::feed::ReplyWrite, String>,
     },
+    /// A suggested reply for a feed entry, when the account service has one.
+    FeedSuggestion {
+        generation: u64,
+        request: String,
+        entry: String,
+        result: Option<String>,
+    },
     /// The feed entries that changed since this window last asked.
     Feed {
         generation: u64,

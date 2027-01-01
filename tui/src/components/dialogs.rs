@@ -288,7 +288,26 @@ pub fn draw_rename_dialog(f: &mut Frame, dialog: &RenameDialog, area: Rect) {
 pub fn draw_feed_reply_dialog(f: &mut Frame, dialog: &FeedReplyDialog, area: Rect) {
     let keys = [("Enter", "Send"), ("Esc", "Cancel")];
     let width = popup_width(area.width, 72);
-    let height = 9 + key_rows(&keys, width);
+    let suggestion =
+        if !dialog.busy && dialog.error_message.is_none() && dialog.input.value().is_empty() {
+            dialog
+                .suggestion
+                .as_deref()
+                .filter(|suggestion| !suggestion.is_empty())
+        } else {
+            None
+        };
+    let input_width = width.saturating_sub(4).max(1);
+    let suggestion_rows = suggestion
+        .map(|suggestion| wrapped_rows(suggestion, usize::from(input_width)))
+        .unwrap_or(0);
+    let input_height = u16::try_from(suggestion_rows)
+        .unwrap_or(u16::MAX)
+        .saturating_add(2)
+        .max(3);
+    let height = 6u16
+        .saturating_add(input_height)
+        .saturating_add(key_rows(&keys, width));
     let popup = popup_area_fixed_height(area, 72, height);
     let inner = dialog_frame(f, popup, "Reply", palette().accent_primary);
     let above = draw_keys(f, inner, &keys);
@@ -297,7 +316,7 @@ pub fn draw_feed_reply_dialog(f: &mut Frame, dialog: &FeedReplyDialog, area: Rec
         .constraints([
             Constraint::Length(1),
             Constraint::Length(1),
-            Constraint::Length(3),
+            Constraint::Length(input_height),
             Constraint::Length(1),
             Constraint::Min(0),
         ])
@@ -327,10 +346,28 @@ pub fn draw_feed_reply_dialog(f: &mut Frame, dialog: &FeedReplyDialog, area: Rec
         rows[2],
         "Your reply",
         &dialog.input,
-        "Write back to the agent",
+        if suggestion.is_some() {
+            ""
+        } else {
+            "Write back to the agent"
+        },
         !dialog.busy,
         false,
     );
+    if let Some(suggestion) = suggestion {
+        let suggestion_area = Rect {
+            x: rows[2].x.saturating_add(1),
+            y: rows[2].y.saturating_add(1),
+            width: rows[2].width.saturating_sub(2),
+            height: rows[2].height.saturating_sub(2),
+        };
+        f.render_widget(
+            Paragraph::new(suggestion)
+                .wrap(Wrap { trim: true })
+                .style(muted),
+            suggestion_area,
+        );
+    }
     let message = if dialog.busy {
         Line::from(Span::styled(
             format!(" {} Sending…", get_spinner_char()),
@@ -338,6 +375,11 @@ pub fn draw_feed_reply_dialog(f: &mut Frame, dialog: &FeedReplyDialog, area: Rec
         ))
     } else if let Some(error) = &dialog.error_message {
         error_line(error)
+    } else if suggestion.is_some() {
+        Line::from(Span::styled(
+            "Press Space to accept this suggestion.",
+            muted,
+        ))
     } else {
         Line::from("")
     };

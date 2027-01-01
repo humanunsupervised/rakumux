@@ -101,6 +101,8 @@ enum Command {
     Summarize(SessionId, Sender<()>),
     SetFeatures(FeatureChange, Reply<()>),
     FeedTurn(String, Option<u64>, Sender<Result<TurnRead, FeedFailure>>),
+    /// A suggested reply for a feed entry (its id).
+    FeedSuggestion(String, Sender<Option<String>>),
     FeedOlder(u64, Sender<Result<PageRead, FeedFailure>>),
     /// A reply: entry, text, and its id when the TUI made one.
     FeedReply(
@@ -758,6 +760,15 @@ impl RefreshClient {
         answer.recv().map_err(|_| RefreshError::Stopped)
     }
 
+    /// A suggested reply for feed entry `entry`, when the feed is active.
+    /// `None` when there is none: invalid entry, signed out, busy, failed or
+    /// timed out.
+    pub fn feed_suggestion(&self, entry: String) -> Result<Option<String>, RefreshError> {
+        let (reply, answer) = mpsc::channel();
+        self.send(Command::FeedSuggestion(entry, reply))?;
+        answer.recv().map_err(|_| RefreshError::Stopped)
+    }
+
     /// An older page of feed entries before `before` (50 at a time), from rakumux.com.
     pub(crate) fn feed_older(
         &self,
@@ -833,6 +844,8 @@ fn own<S, A, C>(
         state: SignInState::Idle,
     };
     let mut renewal = Renewal::default();
+    // Only one suggested reply runs at a time, on a thread of its own.
+    let suggestion_running = Arc::new(AtomicBool::new(false));
     let mut identity = refresher.take_machine();
     let mut machine = identity.name();
     let mut renamed_at: Option<Duration> = None;
@@ -1815,6 +1828,32 @@ fn own<S, A, C>(
                     }
                 }
             }
+            Message::Command(Command::FeedSuggestion(entry, reply)) => {
+                if !crate::feed::is_entry_id(&entry) {
+                    let _ = reply.send(None);
+                } else {
+                    match refresher.feed_job(FeedRequest::Turn { entry, after: None }) {
+                        Some(job) => {
+                            if suggestion_running.swap(true, Ordering::AcqRel) {
+                                let _ = reply.send(None);
+                            } else {
+                                let fallback = reply.clone();
+                                let running = suggestion_running.clone();
+                                let started = spawn("rakumux-status-suggestion", move || {
+                                    suggest(job, reply, running);
+                                });
+                                if started.is_err() {
+                                    suggestion_running.store(false, Ordering::Release);
+                                    let _ = fallback.send(None);
+                                }
+                            }
+                        }
+                        None => {
+                            let _ = reply.send(None);
+                        }
+                    }
+                }
+            }
             Message::Command(Command::FeedOlder(before, reply)) => {
                 match refresher.feed_job(FeedRequest::Older { before }) {
                     Some(job) => {
@@ -1912,6 +1951,7 @@ fn control<S, A, C>(
         // Answered by the owner loop, which holds the feed.
         Command::Feed(..)
         | Command::FeedTurn(..)
+        | Command::FeedSuggestion(..)
         | Command::FeedOlder(..)
         | Command::FeedReply(..)
         | Command::SessionMessage(..)
@@ -2751,6 +2791,18 @@ fn replace_sign_in(sign_in: &mut SignIn, state: SignInState) {
     sign_in.cancel = Arc::new(AtomicBool::new(false));
     sign_in.attempt += 1;
     sign_in.state = state;
+}
+
+/// Run one suggested reply on its own thread, apart from the ordinary
+/// workers. Failures, timeouts and panics answer with no suggestion.
+fn suggest<A, C>(job: FeedJob<A, C>, reply: Sender<Option<String>>, running: Arc<AtomicBool>)
+where
+    A: CredentialStore,
+    C: WallClock,
+{
+    let outcome = panic::catch_unwind(AssertUnwindSafe(|| job.run_suggestion())).unwrap_or(None);
+    running.store(false, Ordering::Release);
+    let _ = reply.send(outcome);
 }
 
 /// A worker: captures and requests, one at a time, returned to the owner.

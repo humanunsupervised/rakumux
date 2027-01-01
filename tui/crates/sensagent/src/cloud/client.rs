@@ -53,6 +53,8 @@ const MAX_ORIGIN_BYTES: usize = 2048;
 const MAX_AUTHORIZATION_BYTES: usize = 8192;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(15);
+/// A reply suggestion can take longer to generate: about 27 seconds.
+const SUGGESTION_TIMEOUT: Duration = Duration::from_secs(27);
 /// An attached file's download, up to 4 MiB: about 70 KB/s at the least.
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -166,6 +168,8 @@ pub(crate) enum FeedHttp<'a> {
     Messages(&'a [u8]),
     /// `GET /api/v1/feed/turn` with this query (`entry=…`).
     Turn(&'a str),
+    /// `POST /api/v1/feed/turn?entry=<ULID>&suggest=1`: a suggestion for this entry.
+    Suggestion(&'a str),
     /// `POST /api/v1/feed/replies` with this reply.
     ReplyUpload(&'a [u8]),
     /// `GET /api/v1/feed/replies` with this query (`after=…`).
@@ -592,6 +596,19 @@ impl CloudAIClient {
                 url.set_query(Some(query));
                 Request::new(Method::GET, url)
             }
+            FeedHttp::Suggestion(entry) => {
+                if !crate::feed::is_entry_id(entry) {
+                    return Err(CloudAIError::InvalidRequest);
+                }
+                let query = format!("entry={entry}&suggest=1");
+                let mut url = self.config.feed_turn.clone();
+                url.set_query(Some(&query));
+                let mut outgoing = Request::new(Method::POST, url);
+                outgoing
+                    .headers_mut()
+                    .insert(header::CONTENT_LENGTH, HeaderValue::from(0u64));
+                outgoing
+            }
             FeedHttp::Realtime => Request::new(Method::GET, self.config.feed_realtime.clone()),
             FeedHttp::MachineEnrol(body) => {
                 let mut outgoing =
@@ -623,7 +640,10 @@ impl CloudAIClient {
             }
             FeedHttp::Attachment { .. } => return Err(CloudAIError::InvalidRequest),
         };
-        *outgoing.timeout_mut() = Some(TOTAL_TIMEOUT);
+        *outgoing.timeout_mut() = Some(match request {
+            FeedHttp::Suggestion(_) => SUGGESTION_TIMEOUT,
+            _ => TOTAL_TIMEOUT,
+        });
         let headers = outgoing.headers_mut();
         headers.insert(header::AUTHORIZATION, bearer_header(access_token)?);
         headers.insert(header::ACCEPT, HeaderValue::from_static("application/json"));

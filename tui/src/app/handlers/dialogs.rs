@@ -197,12 +197,33 @@ fn handle_feed_reply_key(app: &mut App, key: KeyEvent) {
     if dialog.busy {
         return;
     }
+    let accept_suggestion = key.code == KeyCode::Char(' ')
+        && key.modifiers == KeyModifiers::NONE
+        && dialog.error_message.is_none()
+        && dialog.input.value().is_empty()
+        && dialog
+            .suggestion
+            .as_deref()
+            .is_some_and(|suggestion| !suggestion.is_empty());
+    if accept_suggestion {
+        if let Some(suggestion) = dialog.suggestion.take() {
+            dialog.input.insert_str(&suggestion);
+        }
+        dialog.suggestion_request = None;
+        return;
+    }
     match key.code {
         KeyCode::Esc => app.mode = AppMode::Normal,
-        KeyCode::Enter => app.submit_feed_reply(),
+        KeyCode::Enter => {
+            dialog.suggestion = None;
+            dialog.suggestion_request = None;
+            app.submit_feed_reply();
+        }
         _ => {
             if dialog.input.handle_key(&key) {
                 dialog.error_message = None;
+                dialog.suggestion = None;
+                dialog.suggestion_request = None;
             }
         }
     }

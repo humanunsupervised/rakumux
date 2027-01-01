@@ -2050,3 +2050,289 @@ async fn catchup_offers_the_blocking_choice_without_an_entry_or_inline_send() {
     h.event("A", SessionEvent::Updated { session: asking });
     assert_eq!(h.app.feed.unread_count(), 0);
 }
+
+fn seed_reply_suggestion(h: &mut Harness, suggestion: &str, request: &str) {
+    let AppMode::FeedReply(dialog) = &mut h.app.mode else {
+        panic!("no reply box");
+    };
+    assert!(dialog.input.value().is_empty());
+    dialog.suggestion = Some(suggestion.into());
+    dialog.suggestion_request = Some(request.into());
+}
+
+#[tokio::test]
+async fn space_accepts_a_reply_suggestion_without_submitting_and_stays_editable() {
+    let (mut h, account) = feed_harness(FakeAccount::with_feed(), SessionLayout::Tabs);
+    account.queue_feed(page(1, 1, vec![conversing("A")], false));
+    show_feed(&mut h).await;
+    tick(&mut h, Duration::from_secs(3));
+    h.press(KeyCode::Char('r')).await;
+    seed_reply_suggestion(&mut h, "Draft the reply", "request-1");
+
+    h.press(KeyCode::Char(' ')).await;
+    let AppMode::FeedReply(dialog) = &h.app.mode else {
+        panic!("Space submitted instead of accepting the suggestion");
+    };
+    assert_eq!(dialog.input.value(), "Draft the reply");
+    assert!(account.replies_written.lock().unwrap().is_empty());
+
+    h.type_text(" edited").await;
+    let AppMode::FeedReply(dialog) = &h.app.mode else {
+        panic!("typing after accepting closed the dialog");
+    };
+    assert_eq!(dialog.input.value(), "Draft the reply edited");
+
+    account.reply_answers.lock().unwrap().push_back(ReplyWrite {
+        status: ReplyWriteStatus::Sent,
+        reply: Some(written("R1", "A", "A", 2_000, ReplyStatus::Pending)),
+    });
+    h.press(KeyCode::Enter).await;
+    h.app.process_pending();
+    assert!(matches!(h.app.mode, AppMode::Normal));
+    assert_eq!(
+        *account.replies_written.lock().unwrap(),
+        [("A".to_owned(), "Draft the reply edited".to_owned())]
+    );
+}
+
+#[tokio::test]
+async fn typing_or_pasting_clears_a_reply_suggestion_and_pending_request() {
+    let (mut h, account) = feed_harness(FakeAccount::with_feed(), SessionLayout::Tabs);
+    account.queue_feed(page(1, 1, vec![conversing("A")], false));
+    show_feed(&mut h).await;
+    tick(&mut h, Duration::from_secs(3));
+
+    h.press(KeyCode::Char('r')).await;
+    seed_reply_suggestion(&mut h, "Suggested reply", "request-2");
+    h.type_text("hello world").await;
+    let AppMode::FeedReply(dialog) = &h.app.mode else {
+        panic!("typing closed the reply dialog");
+    };
+    assert_eq!(dialog.input.value(), "hello world");
+    assert!(dialog.suggestion.is_none());
+    assert!(dialog.suggestion_request.is_none());
+    h.press(KeyCode::Esc).await;
+    assert!(matches!(h.app.mode, AppMode::Normal));
+
+    h.press(KeyCode::Char('r')).await;
+    seed_reply_suggestion(&mut h, "Suggested reply", "request-3");
+    h.app.handle_paste("pasted words");
+    let AppMode::FeedReply(dialog) = &h.app.mode else {
+        panic!("paste closed the reply dialog");
+    };
+    assert_eq!(dialog.input.value(), "pasted words");
+    assert!(dialog.suggestion.is_none());
+    assert!(dialog.suggestion_request.is_none());
+}
+
+#[tokio::test]
+async fn a_configured_reply_suggestion_renders_and_space_accepts_it_editable() {
+    let (mut h, account) = feed_harness(FakeAccount::with_feed(), SessionLayout::Tabs);
+    account.queue_feed(page(1, 1, vec![conversing("A")], false));
+    *account.feed_suggestion.lock().unwrap() = Some("Draft the reply".into());
+    show_feed(&mut h).await;
+    tick(&mut h, Duration::from_secs(3));
+
+    h.press(KeyCode::Char('r')).await;
+    h.app.process_pending();
+    let AppMode::FeedReply(dialog) = &h.app.mode else {
+        panic!("no reply box");
+    };
+    assert!(dialog.input.value().is_empty());
+    let text = screen(&mut h);
+    assert!(text.contains("Draft the reply"), "{text}");
+    assert!(
+        text.contains("Press Space to accept this suggestion."),
+        "{text}"
+    );
+
+    h.press(KeyCode::Char(' ')).await;
+    let AppMode::FeedReply(dialog) = &h.app.mode else {
+        panic!("Space submitted instead of accepting the suggestion");
+    };
+    assert_eq!(dialog.input.value(), "Draft the reply");
+    assert!(account.replies_written.lock().unwrap().is_empty());
+    assert!(account.messages_written.lock().unwrap().is_empty());
+
+    h.type_text(" edited").await;
+    let AppMode::FeedReply(dialog) = &h.app.mode else {
+        panic!("typing after accepting closed the dialog");
+    };
+    assert_eq!(dialog.input.value(), "Draft the reply edited");
+    assert!(account.replies_written.lock().unwrap().is_empty());
+    assert!(account.messages_written.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_open_turn_offers_no_reply_suggestion() {
+    let (mut h, account) = feed_harness(FakeAccount::with_feed(), SessionLayout::Tabs);
+    let mut read = page(1, 1, Vec::new(), false);
+    read.open = Some(vec![open_turn("p2", "S", 2_000, "Now add a test")]);
+    account.queue_feed(read);
+    show_feed(&mut h).await;
+    tick(&mut h, Duration::from_secs(3));
+    h.press(KeyCode::Char('r')).await;
+    let AppMode::FeedReply(dialog) = &h.app.mode else {
+        panic!("no reply box");
+    };
+    assert!(dialog.suggestion.is_none());
+    assert!(dialog.suggestion_request.is_none());
+}
+
+fn live_coding_session(
+    lifecycle: session_core::model::Lifecycle,
+) -> session_core::model::SessionView {
+    let mut session = view("A", "api", 20);
+    session.lifecycle = lifecycle;
+    session.agent = Some(session_core::model::AgentInfo {
+        kind: "claude-code".into(),
+        agent_session_id: None,
+        agent_session_path: None,
+    });
+    session.agent_turn = Some(session_core::model::AgentTurn {
+        id: 1,
+        messages: 2,
+        conversation_id: Some("chat-1".into()),
+    });
+    session
+}
+
+fn live_feed_entry(session: &str, conversation: &str) -> FeedEntry {
+    let mut entry = entry("E_live", session, 2_000, Some(1));
+    entry.conversation_id = Some(conversation.into());
+    entry
+}
+
+fn sync_feed_and_enter(h: &mut Harness, at: &mut u64) {
+    *at += 11_000;
+    tick(h, Duration::from_millis(*at));
+    h.app
+        .go_into(session_core::ids::SessionId::from_string("A"));
+    h.app.process_pending();
+    assert_eq!(h.app.focus, Focus::Session);
+}
+
+fn dwell_for_suggestion(h: &mut Harness, at: &mut u64) {
+    *at += 100;
+    tick(h, Duration::from_millis(*at));
+    *at += 500;
+    tick(h, Duration::from_millis(*at));
+    *at += 100;
+    tick(h, Duration::from_millis(*at));
+}
+
+#[tokio::test]
+async fn live_idle_session_offers_f6_while_the_suggestion_is_visible() {
+    let (mut h, account) = feed_harness_with(
+        FakeAccount::with_feed(),
+        SessionLayout::Sidebar,
+        vec![live_coding_session(session_core::model::Lifecycle::Idle)],
+    );
+    *account.feed_suggestion.lock().unwrap() = Some("Draft the reply".into());
+    let mut other = entry("E_other", "B", 3_000, Some(2));
+    other.conversation_id = Some("other-chat".into());
+    account.queue_feed(page(
+        1,
+        1,
+        vec![live_feed_entry("A", "chat-1"), other],
+        false,
+    ));
+    let mut at = 0;
+    sync_feed_and_enter(&mut h, &mut at);
+    assert_eq!(h.app.live_suggestion(), None, "not before the dwell");
+    dwell_for_suggestion(&mut h, &mut at);
+    assert_eq!(h.app.live_suggestion(), Some("Draft the reply"));
+    let text = screen(&mut h);
+    assert!(text.contains("Draft the reply"), "{text}");
+    assert!(text.contains("F6"), "{text}");
+
+    // While the suggestion is visible, a plain F6 opens the normal reply box
+    // prefilled for the matching entry, without sending.
+    h.press(KeyCode::F(6)).await;
+    let AppMode::FeedReply(dialog) = &h.app.mode else {
+        panic!("F6 did not open the reply box");
+    };
+    assert_eq!(dialog.input.value(), "Draft the reply");
+    assert!(account.replies_written.lock().unwrap().is_empty());
+    assert!(account.messages_written.lock().unwrap().is_empty());
+
+    h.type_text(" edited").await;
+    let AppMode::FeedReply(dialog) = &h.app.mode else {
+        panic!("typing after F6 closed the reply box");
+    };
+    assert_eq!(dialog.input.value(), "Draft the reply edited");
+    assert!(account.replies_written.lock().unwrap().is_empty());
+    h.press(KeyCode::Enter).await;
+    h.app.process_pending();
+    assert!(matches!(h.app.mode, AppMode::Normal));
+    assert_eq!(
+        *account.replies_written.lock().unwrap(),
+        [("E_live".to_owned(), "Draft the reply edited".to_owned())]
+    );
+    assert!(account.messages_written.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn live_done_session_offers_the_suggestion_and_space_forwards_and_dismisses_it() {
+    let (mut h, account) = feed_harness_with(
+        FakeAccount::with_feed(),
+        SessionLayout::Sidebar,
+        vec![live_coding_session(session_core::model::Lifecycle::Done)],
+    );
+    *account.feed_suggestion.lock().unwrap() = Some("Draft the reply".into());
+    account.queue_feed(page(1, 1, vec![live_feed_entry("A", "chat-1")], false));
+    let mut at = 0;
+    sync_feed_and_enter(&mut h, &mut at);
+    dwell_for_suggestion(&mut h, &mut at);
+    assert_eq!(h.app.live_suggestion(), Some("Draft the reply"));
+
+    // Ordinary Space still goes to the session's agent, never accepting the
+    // suggestion, and dismisses it.
+    let (attach, _) = h.last_attach();
+    let _ = h.fake.outgoing(attach);
+    h.press(KeyCode::Char(' ')).await;
+    assert_eq!(h.app.live_suggestion(), None, "Space dismisses it");
+    assert!(
+        matches!(h.app.mode, AppMode::Normal),
+        "Space opened a dialog"
+    );
+    assert!(
+        !h.fake.outgoing(attach).is_empty(),
+        "Space did not reach the session"
+    );
+    assert!(account.replies_written.lock().unwrap().is_empty());
+    assert!(account.messages_written.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn working_and_other_conversation_sessions_get_no_live_suggestion() {
+    use session_core::model::Lifecycle;
+    for (lifecycle, entry_conversation) in [
+        (Lifecycle::Working, "chat-1"),
+        (Lifecycle::Idle, "other-chat"),
+    ] {
+        let (mut h, account) = feed_harness_with(
+            FakeAccount::with_feed(),
+            SessionLayout::Sidebar,
+            vec![live_coding_session(lifecycle)],
+        );
+        *account.feed_suggestion.lock().unwrap() = Some("Draft the reply".into());
+        account.queue_feed(page(
+            1,
+            1,
+            vec![live_feed_entry("A", entry_conversation)],
+            false,
+        ));
+        let mut at = 0;
+        sync_feed_and_enter(&mut h, &mut at);
+        dwell_for_suggestion(&mut h, &mut at);
+        assert_eq!(
+            h.app.live_suggestion(),
+            None,
+            "{lifecycle:?} with {entry_conversation}"
+        );
+        let text = screen(&mut h);
+        assert!(!text.contains("Draft the reply"), "{text}");
+        assert!(!text.contains("F6"), "{text}");
+    }
+}

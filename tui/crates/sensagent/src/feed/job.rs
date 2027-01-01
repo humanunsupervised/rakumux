@@ -231,6 +231,33 @@ impl<A: CredentialStore, C: WallClock> FeedJob<A, C> {
             outcome,
         }
     }
+
+    /// Ask for one suggestion on this turn, once, with the turn's lease.
+    /// Only a `200` for the exact entry with a safe suggestion is returned;
+    /// every other status, failure or malformed body gives no suggestion.
+    pub(crate) fn run_suggestion(self) -> Option<String> {
+        let entry = match &self.request {
+            FeedRequest::Turn { entry, after: None } => entry,
+            _ => return None,
+        };
+        if !crate::feed::is_entry_id(entry) {
+            return None;
+        }
+        let entry = entry.clone();
+        let cancel = Cancellation::new();
+        let reply = self
+            .account
+            .consume_access_token(self.lease, |token| {
+                self.cloud
+                    .feed(token, FeedHttp::Suggestion(&entry), &cancel)
+            })
+            .ok()?
+            .and_then(Result::ok)?;
+        if reply.status != 200 {
+            return None;
+        }
+        parse_suggestion(&entry, &reply.body)
+    }
 }
 
 /// The replies page's optional chat refresh, parsed only when its key is
@@ -246,6 +273,66 @@ fn chat_refresh(body: &[u8]) -> Option<ChatRefresh> {
         chat_refresh: Option<ChatRefresh>,
     }
     serde_json::from_slice::<Aux>(body).ok()?.chat_refresh
+}
+
+const MAX_SUGGESTION_BODY_BYTES: usize = 8 * 1024;
+const MAX_SUGGESTION_CHARS: usize = 120;
+
+/// Parse a suggestion reply for `entry`: exactly the two fields `entry` and
+/// `suggestion` (a string or null), for this same entry, with a short,
+/// trimmed, single-line suggestion free of control, bidi and question marks.
+pub(crate) fn parse_suggestion(entry: &str, body: &[u8]) -> Option<String> {
+    if body.len() > MAX_SUGGESTION_BODY_BYTES {
+        return None;
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Wire {
+        entry: String,
+        suggestion: serde_json::Value,
+    }
+    let wire: Wire = serde_json::from_slice(body).ok()?;
+    if wire.entry != entry {
+        return None;
+    }
+    match wire.suggestion {
+        serde_json::Value::Null => None,
+        serde_json::Value::String(text) => clean_suggestion(&text),
+        _ => None,
+    }
+}
+
+fn clean_suggestion(text: &str) -> Option<String> {
+    if text.is_empty()
+        || text.trim() != text
+        || text.chars().count() > MAX_SUGGESTION_CHARS
+        || text.chars().any(forbidden_suggestion_char)
+    {
+        return None;
+    }
+    Some(text.to_owned())
+}
+
+fn forbidden_suggestion_char(ch: char) -> bool {
+    ch.is_control()
+        || matches!(
+            ch,
+            '\u{00ad}'
+                | '\u{061c}'
+                | '\u{200b}'..='\u{200f}'
+                | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{2066}'..='\u{206f}'
+                | '\u{feff}'
+                | '\u{fff9}'..='\u{fffb}'
+                | '?'
+                | '\u{00bf}'
+                | '\u{061f}'
+                | '\u{2047}'..='\u{2049}'
+                | '\u{fe16}'
+                | '\u{fe56}'
+                | '\u{ff1f}'
+        )
 }
 
 fn transport(error: CloudAIError) -> FeedFailure {
@@ -269,5 +356,110 @@ impl fmt::Debug for FeedCompletion {
             .debug_struct("FeedCompletion")
             .field("ok", &self.outcome.is_ok())
             .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{json, Value};
+
+    use super::*;
+
+    const ENTRY: &str = "entry-1";
+
+    fn reply(suggestion: Value) -> Option<String> {
+        let body = serde_json::to_vec(&json!({
+            "entry": ENTRY,
+            "suggestion": suggestion,
+        }))
+        .expect("encode reply");
+        parse_suggestion(ENTRY, &body)
+    }
+
+    #[test]
+    fn accepts_matching_entry_with_single_line_text() {
+        assert_eq!(
+            reply(json!("Try this next.")),
+            Some("Try this next.".to_owned())
+        );
+    }
+
+    #[test]
+    fn rejects_null_and_mismatched_entry() {
+        assert_eq!(reply(json!(null)), None);
+        let body = serde_json::to_vec(&json!({
+            "entry": "other-entry",
+            "suggestion": "Try this next.",
+        }))
+        .expect("encode reply");
+        assert_eq!(parse_suggestion(ENTRY, &body), None);
+    }
+
+    #[test]
+    fn rejects_extraneous_fields() {
+        let body = serde_json::to_vec(&json!({
+            "entry": ENTRY,
+            "suggestion": "Try this next.",
+            "extra": true,
+        }))
+        .expect("encode reply");
+        assert_eq!(parse_suggestion(ENTRY, &body), None);
+    }
+
+    #[test]
+    fn rejects_bidi_text() {
+        for suggestion in ["ok\u{202e}", "ok\u{200f}", "ok\u{2066}"] {
+            assert_eq!(reply(json!(suggestion)), None, "{suggestion:?}");
+        }
+    }
+
+    #[test]
+    fn rejects_control_characters() {
+        for suggestion in ["ok\u{0007}", "ok\t"] {
+            assert_eq!(reply(json!(suggestion)), None, "{suggestion:?}");
+        }
+    }
+
+    #[test]
+    fn rejects_multiline_text() {
+        assert_eq!(reply(json!("first\nsecond")), None);
+    }
+
+    #[test]
+    fn rejects_questions() {
+        for suggestion in ["next?", "next\u{00bf}", "next\u{ff1f}"] {
+            assert_eq!(reply(json!(suggestion)), None, "{suggestion:?}");
+        }
+    }
+
+    #[test]
+    fn enforces_suggestion_length_boundary_and_trimming() {
+        let max = "a".repeat(MAX_SUGGESTION_CHARS);
+        assert_eq!(reply(json!(&max)), Some(max.clone()));
+        let over = "a".repeat(MAX_SUGGESTION_CHARS + 1);
+        assert_eq!(reply(json!(over)), None);
+        assert_eq!(reply(json!("")), None);
+        assert_eq!(reply(json!(" padded")), None);
+    }
+
+    #[test]
+    fn enforces_body_size_boundary() {
+        let mut body = serde_json::to_vec(&json!({
+            "entry": ENTRY,
+            "suggestion": "ok",
+        }))
+        .expect("encode reply");
+        body.resize(MAX_SUGGESTION_BODY_BYTES, b' ');
+        assert_eq!(parse_suggestion(ENTRY, &body), Some("ok".to_owned()));
+        body.push(b' ');
+        assert_eq!(parse_suggestion(ENTRY, &body), None);
+    }
+
+    #[test]
+    fn rejects_malformed_or_mistyped_replies() {
+        assert_eq!(parse_suggestion(ENTRY, b""), None);
+        assert_eq!(parse_suggestion(ENTRY, b"{"), None);
+        assert_eq!(parse_suggestion(ENTRY, br#"{"entry":"entry-1"}"#), None);
+        assert_eq!(reply(json!(42)), None);
     }
 }

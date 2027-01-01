@@ -1255,6 +1255,8 @@ pub struct FakeAccount {
     /// What `feed_turn` answers in turn, then an empty turn; and what it was asked.
     pub turns: Mutex<std::collections::VecDeque<rakumux_sensagent::feed::FeedTurn>>,
     pub turn_asks: Mutex<Vec<(String, Option<u64>)>>,
+    /// What `feed_suggestion` answers; `None` unless set.
+    pub feed_suggestion: Mutex<Option<String>>,
     /// What `feed_reply` answers in turn (else that it was sent, with no
     /// reply); and the entries and texts it was given.
     pub reply_answers: Mutex<std::collections::VecDeque<rakumux_sensagent::feed::ReplyWrite>>,
@@ -1432,6 +1434,10 @@ impl crate::account::AccountAccess for FakeAccount {
         self.summarized.lock().unwrap().push(session.clone());
         self.refreshing.lock().unwrap().insert(session.clone());
         Ok(())
+    }
+
+    fn feed_suggestion(&self, _entry: &str) -> Option<String> {
+        self.feed_suggestion.lock().unwrap().clone()
     }
 
     fn feed_reply(

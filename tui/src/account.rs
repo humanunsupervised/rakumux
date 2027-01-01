@@ -101,6 +101,13 @@ pub trait AccountAccess: Send + Sync {
             has_older: false,
         })
     }
+    /// A suggestion for feed entry `entry`, when there is one; none when the
+    /// service is not running or cannot answer.
+    fn feed_suggestion(&self, entry: &str) -> Option<String> {
+        let _ = entry;
+        None
+    }
+
     /// Write `text` back to feed entry `entry`, for its machine to type into
     /// the entry's session (this machine at once, when it runs here), as
     /// reply `id` (a ULID): sent again with the same id, it's stored once.
@@ -368,6 +375,13 @@ impl AccountAccess for LocalAccount {
     fn feed_older(&self, before: u64) -> Result<FeedOlder, String> {
         self.with(false, |client| client.feed_older(before))?
             .ok_or_else(|| "the account service isn't running".into())
+    }
+
+    fn feed_suggestion(&self, entry: &str) -> Option<String> {
+        OwnerClient::connect(&OwnerLayout::new(&self.layout), self.client_name)
+            .ok()?
+            .feed_suggestion(entry)
+            .ok()?
     }
 
     fn feed_reply(&self, entry: &str, text: &str, id: &str) -> Result<ReplyWrite, String> {

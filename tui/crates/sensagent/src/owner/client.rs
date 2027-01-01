@@ -203,6 +203,16 @@ impl OwnerClient {
         }
     }
 
+    /// A suggestion for feed entry `entry`, when the owner has one.
+    pub fn feed_suggestion(&self, entry: &str) -> Result<Option<String>, OwnerError> {
+        match self.request(&OwnerRequest::FeedSuggestion {
+            entry: entry.to_owned(),
+        })? {
+            OwnerResponse::FeedSuggestion { suggestion } => Ok(suggestion),
+            _ => Err(OwnerError::Protocol),
+        }
+    }
+
     /// The whole turn feed entry `entry` finished, past `after` when given.
     pub fn feed_turn(&self, entry: &str, after: Option<u64>) -> Result<FeedTurn, OwnerError> {
         match self.request(&OwnerRequest::FeedTurn {

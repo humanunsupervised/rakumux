@@ -416,6 +416,17 @@ pub struct App {
     title_asks: HashSet<SessionId>,
     /// The agent feed (`app/feed`).
     pub feed: feed::FeedStore,
+    /// The feed reply input hasn't been edited since the dialog opened.
+    feed_reply_untouched: bool,
+    /// The feed entry waiting to show a live reply suggestion, with when
+    /// its dwell began (`app/feed/reply.rs`).
+    live_suggestion_candidate: Option<(String, Instant)>,
+    /// The in-flight live suggestion request id and the entry it is for.
+    live_suggestion_pending: Option<(String, String)>,
+    /// The shown live suggestion: its entry id and text.
+    live_suggestion_shown: Option<(String, String)>,
+    /// Entries already asked for (or hidden by typing): never ask again.
+    live_suggestion_asked: HashSet<String>,
     /// The left column's tab (`app/left.rs`): the sessions, the Inbox or
     /// Heartbeats. This window only: every start shows the sessions.
     left_tab: left::LeftTab,
@@ -603,6 +614,11 @@ impl App {
             titles_refreshing: HashSet::new(),
             title_asks: HashSet::new(),
             feed: feed::FeedStore::new(rakumux_sensagent::feed::machine_name()),
+            feed_reply_untouched: true,
+            live_suggestion_candidate: None,
+            live_suggestion_pending: None,
+            live_suggestion_shown: None,
+            live_suggestion_asked: HashSet::new(),
             left_tab: left::LeftTab::Sessions,
             drawer_open: false,
             drawer_focused: false,
@@ -799,6 +815,16 @@ impl App {
     pub fn keys_go_to_session(&self) -> bool {
         matches!(self.focus, Focus::Session | Focus::Terminal)
             && matches!(self.mode, AppMode::Normal)
+    }
+
+    /// A live reply suggestion for the session on screen, when one is ready
+    /// and still eligible.
+    pub fn live_suggestion(&self) -> Option<&str> {
+        let (entry, text) = self.live_suggestion_shown.as_ref()?;
+        if self.live_suggestion_target().as_deref() != Some(entry.as_str()) {
+            return None;
+        }
+        Some(text.as_str())
     }
 
     /// An attach that should take focus is still on its way: only while the
@@ -1334,6 +1360,7 @@ impl App {
         self.account_timers(now);
         self.devices_timers(now);
         self.feed_timers(now);
+        changed |= self.tick_live_suggestion(now);
         self.beats_timers(now);
         self.rtop_timers(now);
         changed |= self.update_timers(now);
@@ -1460,6 +1487,12 @@ impl App {
             AppEvent::FeedReplied { generation, result } => {
                 self.on_feed_replied(generation, result)
             }
+            AppEvent::FeedSuggestion {
+                generation,
+                request,
+                entry,
+                result,
+            } => self.on_feed_suggestion(generation, request, entry, result),
             AppEvent::SettingsSaved(Some(message)) => self.set_status(message),
             AppEvent::SettingsSaved(None) => {}
             AppEvent::UsageFlushed => self.on_usage_flushed(),
@@ -1511,6 +1544,12 @@ impl App {
                 AppResult::Continue
             }
             Event::Paste(text) => {
+                if matches!(self.mode, AppMode::FeedReply(_)) {
+                    self.feed_reply_untouched = false;
+                }
+                if self.focus == Focus::Session && matches!(self.mode, AppMode::Normal) {
+                    self.dismiss_live_suggestion_on_input();
+                }
                 self.handle_paste(&text);
                 AppResult::Continue
             }
@@ -1574,6 +1613,9 @@ impl App {
         if key.kind == KeyEventKind::Release {
             return AppResult::Continue;
         }
+        if matches!(self.mode, AppMode::FeedReply(_)) {
+            self.feed_reply_untouched = false;
+        }
         if let Some(view) = self.spend.as_mut() {
             if view.key(key) {
                 self.spend = None;
@@ -1604,6 +1646,9 @@ impl App {
             )
         {
             self.open_spend();
+            return AppResult::Continue;
+        }
+        if self.handle_live_suggestion_key(&key) {
             return AppResult::Continue;
         }
         match self.focus {

@@ -411,6 +411,11 @@ fn handle(
             })
             .map(|()| OwnerResponse::Done)
             .map_err(|error| OwnerErrorCode::from(&error)),
+        OwnerRequest::FeedSuggestion { entry } if crate::feed::is_entry_id(&entry) => client
+            .feed_suggestion(entry)
+            .map(|suggestion| OwnerResponse::FeedSuggestion { suggestion })
+            .map_err(|error| OwnerErrorCode::from(&error)),
+        OwnerRequest::FeedSuggestion { .. } => Err(OwnerErrorCode::InvalidRequest),
         OwnerRequest::FeedTurn { entry, after } if crate::feed::is_entry_id(&entry) => client
             .feed_turn(entry, after)
             .map(|outcome| OwnerResponse::FeedTurn {

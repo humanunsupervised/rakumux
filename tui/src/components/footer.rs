@@ -83,6 +83,48 @@ const TIP_SPACE: usize = 2;
 /// [`theme::Palette::faded`]).
 const BUTTON_SHADE: f32 = 0.2;
 
+/// The `F6 Edit` hint before a live suggestion.
+const SUGGESTION_HINT: &str = " F6 Edit ";
+
+/// The footer while a live session has a suggestion: the `F6 Edit` hint and
+/// as much of the suggestion as fits (cut with an ellipsis), then the
+/// Rakumux key on the right while there is room for it too. F6 edits the
+/// suggestion in full.
+fn suggestion_footer(app: &App, width: usize) -> Option<(Line<'static>, Vec<FooterTarget>)> {
+    let suggestion = app.live_suggestion()?;
+    let p = theme::palette();
+    let hint = Span::styled(
+        SUGGESTION_HINT,
+        Style::default()
+            .fg(p.accent_primary)
+            .bg(p.background)
+            .add_modifier(Modifier::BOLD),
+    );
+    let text = Span::styled(suggestion.to_owned(), Style::default().fg(p.text_bright));
+    let key = Button::new(app.rakumux_key.label(), "", FooterKey::Rakumux);
+    // The key's chip and the space after it, as the footer ends its buttons.
+    let key_zone = key.width() + 1;
+    let prefix = str_width(SUGGESTION_HINT);
+    // Keep the way back while at least one column of the suggestion shows.
+    let show_key = width >= prefix + GAP + key_zone + 1;
+    let (left_room, key_at) = if show_key {
+        let at = width - key_zone;
+        (at.saturating_sub(GAP), Some(at))
+    } else {
+        (width, None)
+    };
+    let mut spans = fit(vec![hint, text], left_room);
+    let mut targets = Vec::new();
+    if let Some(at) = key_at {
+        let used = spans_width(&spans);
+        spans.push(Span::raw(" ".repeat(at.saturating_sub(used))));
+        let x = spans_width(&spans);
+        targets.extend(push_buttons(&mut spans, &[key], x, app.focus));
+        spans.push(Span::raw(" "));
+    }
+    Some((Line::from(spans), targets))
+}
+
 /// A footer button: its keys, what it opens, and what a tap on it does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Button {
@@ -649,6 +691,9 @@ fn footer(app: &App, width: usize) -> (Line<'static>, Vec<FooterTarget>) {
 
 /// [`footer`] on `day`, whose tip it shows.
 fn footer_on(app: &App, width: usize, day: i32) -> (Line<'static>, Vec<FooterTarget>) {
+    if let Some(line) = suggestion_footer(app, width) {
+        return line;
+    }
     let label = centre_label(app, width);
     let label_width = str_width(&label.content);
     let message = message(app);
